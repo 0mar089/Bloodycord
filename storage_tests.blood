@@ -1,0 +1,21 @@
+namespace bloodycord.storage_tests
+
+test "seed and load cache headless" {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory } {
+        bloodycord.storage.ensure_schema()?
+        bloodycord.storage.seed_cache()?
+        let state = bloodycord.storage.load_cache()?
+        assert state.servers.len() == 2u64
+        assert state.channels.len() == 4u64
+        assert state.messages.len() == 20u64
+        assert state.messages[0].content == "Welcome to Blood Labs"
+    }
+}
+
+test "migrations apply in order and become idempotent" {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory } {
+        assert sql.migrate(bloodycord.storage.migrations())? == 2u64
+        assert sql.migrate(bloodycord.storage.migrations())? == 0u64
+        assert sql.scalar<i64>("SELECT count(*) FROM schema_migrations", [])? == 2i64
+    }
+}
