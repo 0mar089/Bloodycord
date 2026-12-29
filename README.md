@@ -76,6 +76,15 @@ blood build -o bloodycord
 
 The first run creates the local cache and seeds it when it is empty. The app does not contact Discord.
 
+#### Linux GPU build
+
+For a real native window, install `wgpu-native v29` and place its headers and library under `/usr/local` as described in [docs/INVESTIGACION.md](docs/INVESTIGACION.md). Then build with the repository wrapper:
+
+```sh
+BLOOD_CC="$PWD/wgpu-clang" blood build -o bloodycord
+./bloodycord
+```
+
 ### Development commands
 
 ```sh
@@ -147,6 +156,15 @@ blood build -o bloodycord
 ```
 
 La primera ejecución crea la caché local y la rellena si está vacía. La aplicación no contacta con Discord.
+
+#### Build con GPU en Linux
+
+Para abrir una ventana nativa, instala `wgpu-native v29` y coloca sus headers y librería en `/usr/local` siguiendo [docs/INVESTIGACION.md](docs/INVESTIGACION.md). Después compila con el wrapper del repositorio:
+
+```sh
+BLOOD_CC="$PWD/wgpu-clang" blood build -o bloodycord
+./bloodycord
+```
 
 ### Seguridad y límites
 

@@ -3,6 +3,7 @@
 - No hay autenticación real de Discord ni tokens de usuario.
 - No hay conexión real al gateway, HTTP operativo ni TLS.
 - No se usa `std.crypto` ni TLS de Blood para credenciales.
+- Blood Browser demuestra que Blood puede realizar HTTPS/TLS, pero su propia documentación advierte que ese TLS no ha sido auditado. Eso no es suficiente para autenticación real de Bloodycord.
 - Voz, video, screen share, cancelación de eco, supresión de ruido y Go Live requieren FFI a WebRTC/Audio nativo auditado.
 - Plugins QuickJS, Rich Presence, Matrix, auto-update, captchas y multi-cuenta real no están implementados.
 - La UI es una carcasa nativa mínima; no declara paridad funcional con Yapfast.

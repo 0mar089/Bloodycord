@@ -25,6 +25,14 @@ La referencia de UI de Bloodycord conserva esa jerarquía, pero esta fase solo i
 
 Blood declara `std.crypto`, TLS y componentes relacionados como pre-alpha y no auditados. No se usan para credenciales. Cualquier conexión TLS real requerirá FFI a una librería auditada, como OpenSSL o rustls. Voz/video requiere FFI a WebRTC y códecs nativos.
 
+## Renderer Linux instalado
+
+Para esta sesión se instaló `wgpu-native v29.0.1.1` y se verificó Vulkan con una AMD Radeon integrada. El wrapper `wgpu-clang` activa `UI_LINUX_HAS_WGPU=1`; los headers y `libwgpu_native.so` se colocan en `/usr/local`, porque el compilador de Blood confina los includes de paquetes externos a su package root.
+
+## Blood Browser y TLS
+
+Se inspeccionó [blood-browser](https://github.com/context-dot-dev/blood-browser). El proyecto usa módulos `tls`/`tls12` de Blood para HTTPS y documenta explícitamente que el TLS de Blood no ha sido auditado. Por tanto, blood-browser confirma que Blood puede realizar handshakes TLS técnicamente, pero no cambia la decisión de Bloodycord: no usar ese TLS para tokens o credenciales; una futura autenticación requerirá FFI a OpenSSL, rustls u otra implementación auditada.
+
 ## Decisiones de eficiencia
 
-Se evita una aplicación web embebida, un runtime JS y la materialización completa del historial. La UI usa una estructura fija y el módulo de caché declara una política acotada y lista virtualizada. RAM, CPU idle y arranque siguen sin medirse de forma válida porque falta el renderer Linux.
+Se evita una aplicación web embebida, un runtime JS y la materialización completa del historial. La UI usa una estructura fija y el módulo de caché declara una política acotada y lista virtualizada. RAM, CPU idle y arranque siguen pendientes de medición formal con el renderer activo.
