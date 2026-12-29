@@ -15,6 +15,10 @@ blood run
 
 En Linux, abrir la ventana requiere `wgpu-native v29` y las dependencias indicadas por `pkg/ui/README.md`. Sin ellas, Blood puede comprobar el código, pero `ui.run` no puede mostrar el renderer.
 
+## Estado actual
+
+Fase 2 cerrada: la caché SQLite se abre en `~/.local/share/bloodycord/cache.db`, aplica migraciones, siembra datos locales cuando está vacía y carga servidores, canales y mensajes antes de construir la UI. La Fase 3 está pendiente. La ventana sigue bloqueada en este entorno por la ausencia de `wgpu-native v29`; el código y los tests headless sí se verifican.
+
 ## Seguridad
 
 No pongas tokens de Discord en este proyecto. TLS y criptografía de Blood son pre-alpha y no auditados. Una futura conexión real debe usar FFI a OpenSSL, rustls u otra librería auditada.

@@ -12,12 +12,16 @@ blood build -o "$ROOT/bloodycord-bench" >/tmp/bloodycord-build.log 2>&1 || {
     exit 1
 }
 
-if command -v timeout >/dev/null 2>&1; then
-    timeout 10 "$ROOT/bloodycord-bench" >/tmp/bloodycord-run.log 2>&1 || true
+"$ROOT/bloodycord-bench" >/tmp/bloodycord-run.log 2>&1 &
+PID=$!
+sleep 1
+if [ -r "/proc/$PID/status" ]; then
+    RSS=$(awk '/VmRSS:/ {print $2 " " $3}' "/proc/$PID/status")
+    echo "RSS after 1s: $RSS"
+    kill "$PID" 2>/dev/null || true
 else
-    "$ROOT/bloodycord-bench" >/tmp/bloodycord-run.log 2>&1 || true
+    echo "RSS: no medido: wgpu-native v29 ausente"
 fi
-
-echo "RSS: no medido de forma válida si el proceso terminó antes de 10s"
+wait "$PID" 2>/dev/null || true
 echo "CPU idle: no medido"
 echo "Logs: /tmp/bloodycord-run.log"
