@@ -1,0 +1,17 @@
+namespace bloodycord.mock_bus
+
+@derive(Copy, Eq)
+pub enum Event { TypingStart, MessageCreate, TypingStop, MessageUpdate, PresenceUpdate, VoiceStateUpdate, GuildCreate, MessageDelete }
+
+pub fn event(step: u64) -> Event {
+    match step % 8 {
+        0 => .TypingStart
+        1 => .MessageCreate
+        2 => .TypingStop
+        3 => .MessageUpdate
+        4 => .PresenceUpdate
+        5 => .VoiceStateUpdate
+        6 => .GuildCreate
+        _ => .MessageDelete
+    }
+}

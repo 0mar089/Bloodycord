@@ -1,0 +1,6 @@
+namespace bloodycord.stubs
+
+// TODO: Connect REST, gateway and login only after an audited native transport exists.
+// TODO: Connect audio, video, screen capture, PTT and activity to native services.
+// TODO: Use dedicated hosts for plugin execution, update delivery, CAPTCHA and Matrix.
+pub fn unavailable(feature: str) -> str { "${feature} · not implemented in the UI phase" }
