@@ -55,24 +55,3 @@ fn run_local() -> u8 needs { sql.Db, std.sys.Fs, std.sys.Env, std.sys.Process, u
     }
     0u8
 }
-
-pub fn main() -> u8 {
-    provide { std.sys.Host } {
-        let args = std.os.args()
-        if args.len() > 0u64 && args[0] == "--headless-render" {
-            return try {
-                provide { ui.WindowHost } { headless_render(args)? }
-            } catch { error => {
-                std.sys.Stdio.eprintln("Bloodycord: could not prepare the render fixture: ${std.text.show(error)}")
-                1u8
-            } }
-        }
-        let path = bloodycord.storage.database_path()
-        try {
-            provide { sql.sqlite.Open(path, .{}), ui.WindowHost } { run_local()? }
-        } catch { error => {
-            std.sys.Stdio.eprintln("Bloodycord: could not open local workspace: ${std.text.show(error)}")
-            1u8
-        } }
-    }
-}
