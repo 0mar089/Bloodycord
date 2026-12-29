@@ -1,6 +1,53 @@
-# Repository inventory before the reorganization
+# Inventario de la reorganización
 
-Repository: `/home/omar/Documentos/OMAR/Bloodycord`. Baseline: `2640030` on `master`. The existing `origin` uses SSH. Blood 0.0.26 resolves symbols by `namespace` across the package, including nested directories. The import scan found zero `import` statements.
+La referencia previa es el commit `2640030` en `master`. Las rutas de la primera columna son las que existían antes del traslado. La clasificación se cotejó con `git ls-tree --name-only 2640030` y `git log --summary --find-renames 2640030..v0.0.4-repo-organizado`.
+
+## Archivos Blood de la raíz original
+
+| Archivo actual | Área destino | Justificación |
+| --- | --- | --- |
+| `app.blood` | `src/app/app.blood` | Identidad, versión y orden de arranque. |
+| `cache.blood` | `src/storage/policy.blood` | Define la política de caché. El nombre lo distingue de las consultas en `src/storage/cache.blood`. |
+| `discord_api.blood` | `src/stubs/discord_api.blood` | Agrupa el contrato pendiente de la API. |
+| `gateway.blood` | `src/stubs/gateway.blood` | Agrupa el contrato pendiente del gateway. |
+| `main.blood` | `bloodycord.blood` y `src/app/desktop.blood` | El símbolo de entrada queda en raíz. El bucle de escritorio pasa a la aplicación. |
+| `mock_bus.blood` | `src/mock/mock_bus.blood` | Aísla la secuencia de eventos simulados. |
+| `models.blood` | `src/core/models.blood` | Contiene los tipos compartidos y las filas de caché. |
+| `package.blood` | Raíz | Blood descubre el manifiesto desde la raíz y selecciona `bloodycord.main`. |
+| `performance.blood` | `src/platform/performance.blood` | Conserva los objetivos de rendimiento junto a la instrumentación. |
+| `storage.blood` | `src/storage/db.blood` | Reúne las rutas de base de datos, las migraciones y la carga inicial. |
+| `storage_tests.blood` | `tests/storage_tests.blood` | Mantiene juntas las pruebas de esquema y caché. |
+| `stubs.blood` | `src/stubs/stubs.blood` | Centraliza los mensajes de servicios pendientes. |
+| `theme.blood` | `themes/theme.blood` | Separa las constantes de catálogo del tema de presentación. |
+| `ui.blood` | `src/ui/contracts.blood` | Conserva los contratos de layout y virtualización junto a las vistas. |
+| `ui_tests.blood` | `tests/{keybinds,markdown,mock,preferences,themes,ui,virtualize}_tests.blood` | Distribuye las pruebas existentes por responsabilidad. |
+
+## Otras rutas
+
+| Archivo actual | Área destino | Justificación |
+| --- | --- | --- |
+| `ui/state.blood`, `ui/update.blood` | `src/app/` y `src/core/events.blood` | Separa estado, reductor y tipos de eventos. |
+| `ui/i18n.blood` | `src/core/i18n.blood` y `locales/catalog.blood` | Separa la función de traducción de los datos. |
+| `ui/local_store.blood` | `src/storage/cache.blood` y `src/storage/settings_store.blood` | Agrupa las consultas de caché y extrae el guardado de preferencias. |
+| `ui/components.blood` y las demás vistas | `src/ui/` y `src/ui/components/` | Agrupa las vistas y sus controles reutilizables. Los selectores y las acciones de mensajes tienen archivos propios. |
+| `ui/themes.blood` | `src/ui/themes.blood` y `themes/builtins.blood` | Separa la resolución de colores del catálogo. |
+| `ui/telemetry.blood` | `src/platform/linux.blood` | Agrupa las lecturas de procfs de Linux. |
+| `wgpu-clang`, `scripts/bench.sh` | `scripts/` | Coloca el wrapper junto al build y el benchmark. |
+| `docs/`, `assets/` | Sus carpetas originales | La documentación y el icono ya estaban separados. |
+| `bloodycord`, `bloodycord-bench` | Fuera del índice de Git | Son ejecutables generados y se mantienen ignorados. |
+
+## Colisiones de nombres resueltas
+
+El archivo raíz `cache.blood` y el módulo `ui/local_store.blood` habrían competido por el nombre `src/storage/cache.blood`. Las consultas quedaron en `cache.blood` y la política en `policy.blood`. Blood 0.0.26 resuelve los símbolos por `namespace`, y el inventario no encontró declaraciones `import` por ruta.
+
+## Archivos que quedaron en raíz
+
+- `package.blood` y `package.lock` definen la identidad del paquete y fijan las dependencias.
+- `bloodycord.blood` expone `bloodycord.main` como punto de entrada.
+- `README.md`, `PROGRESO.md` y `AGENTS.md` quedan como puntos de acceso para usuarios y colaboradores.
+- `.gitattributes` y `.gitignore` aplican al repositorio completo. `CHANGELOG.md`, `CONTRIBUTING.md`, `SECURITY.md`, `LICENSE`, `THIRD-PARTY-NOTICES.md` y `TODO.md` se añadieron en raíz para que su alcance sea visible.
+
+## Listado original
 
 ```text
 .
@@ -66,23 +113,3 @@ Repository: `/home/omar/Documentos/OMAR/Bloodycord`. Baseline: `2640030` on `mas
 
 Import statements
 ```
-
-| Existing files | Destination or disposition |
-| --- | --- |
-| `main.blood` | `bloodycord.blood`, the root entry point. The manifest still selects `bloodycord.main`. |
-| `package.blood`, `package.lock`, Git metadata, `AGENTS.md`, `README.md`, `PROGRESO.md` | Repository root |
-| `app.blood`, `ui/state.blood`, `ui/update.blood` | `src/app/` |
-| `models.blood`; panel, picker and action enums from `ui/state.blood` | `src/core/models.blood`, `src/core/events.blood` |
-| Language names/translations and the translation functions in `ui/i18n.blood` | Catalog data in `locales/`, lookup in `src/core/i18n.blood` |
-| `discord_api.blood`, `gateway.blood` | `src/stubs/`, beside `stubs.blood` |
-| `storage.blood`, `cache.blood`, `ui/local_store.blood` | `src/storage/`, with database setup, cache queries and preferences in separate files |
-| `ui.blood`, all other `ui/*.blood` | `src/ui/`, with shared controls in `src/ui/components/`. Composer pickers and modal message actions are extracted as separate files. |
-| Built-in palette data from `ui/themes.blood`, `theme.blood` | `themes/`, keeping appearance resolution in `src/ui/themes.blood` |
-| `mock_bus.blood` | `src/mock/` |
-| `performance.blood`, `ui/telemetry.blood` | `src/platform/`, keeping Linux procfs sampling together |
-| `storage_tests.blood`, `ui_tests.blood` | `tests/`, split by responsibility |
-| `wgpu-clang`, `scripts/bench.sh` | `scripts/`, beside a build entry point |
-| All files already in `docs/` and `assets/` | Stay in their current directories |
-| `bloodycord`, `bloodycord-bench` | Ignored build artifacts. The older executables may be preserved outside the repository. |
-
-The initial file listing includes ignored artifacts for completeness. The final tree lists tracked source and project files separately from generated files.
