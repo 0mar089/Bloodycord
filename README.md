@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/0mar089/Bloodycord/releases/tag/v0.0.2-alpha"><img src="https://img.shields.io/badge/version-0.0.2--alpha-cb3154" alt="Version 0.0.2 alpha"></a>
+  <a href="docs/UI.md"><img src="https://img.shields.io/badge/version-0.0.3--ui--alpha-cb3154" alt="Version 0.0.3 UI alpha"></a>
   <a href="https://github.com/anomalyco/blood"><img src="https://img.shields.io/badge/Blood-0.0.26-7b61ff" alt="Built with Blood 0.0.26"></a>
   <a href="docs/LIMITACIONES.md"><img src="https://img.shields.io/badge/status-pre--alpha-f0b232" alt="Pre-alpha status"></a>
 </p>
@@ -35,7 +35,7 @@ This repository is deliberately small. It is not a finished Discord client and i
 
 ### Current state
 
-**Phase 2 is closed.** The current build provides:
+**Offline UI alpha.** The current build expands the Phase 2 foundation. Phase 3 remains pending.
 
 - A native window layout with a server rail, channel sidebar, message area and member panel.
 - A file-backed SQLite cache at `~/.local/share/bloodycord/cache.db`.
@@ -45,26 +45,26 @@ This repository is deliberately small. It is not a finished Discord client and i
 - Headless storage tests for seed/load and migration idempotency.
 - Separate modules for app, UI, theme, gateway, API, models, storage, cache and performance.
 
-The UI renderer is currently blocked on Linux because `wgpu-native v29` is not installed in the development environment. The code still checks, builds and runs its headless storage tests.
+The native GPU build has been verified with `wgpu-native v29.0.1.1`. The offline UI includes navigation, local chat and DMs, message actions, search, drafts, profiles, settings, 21 palettes and a simulated event stream. See the [UI inventory](docs/UI.md) and [remaining gaps](docs/LIMITACIONES.md).
 
 ### Performance goals
 
-These are targets, not claims:
+These are the performance targets:
 
 | Goal | Target | Current measurement |
 |---|---:|---|
-| Idle RSS | `< 30 MB` | Not measured: `wgpu-native v29` absent |
-| First visible content | `< 1 second` | Not measured: renderer absent |
-| Idle CPU | `< 0.1%` | Not measured |
+| Startup RSS | `< 30 MB` idle budget | 127,472 KiB at 2 s on Wayland |
+| First visible content | `< 1 second` | Not measured |
+| Idle CPU | `< 0.1%` | 0.043% of one logical core over 8 s |
 
-No benchmark number is invented. See [docs/BENCHMARKS.md](docs/BENCHMARKS.md).
+See [benchmark results and conditions](docs/BENCHMARKS.md).
 
 ### Quick start
 
 Requirements: Linux x86-64, Clang, Blood 0.0.26 and, for an actual window, `wgpu-native v29` plus the native dependencies listed in Blood's [`pkg/ui` guide](https://github.com/anomalyco/blood/blob/dev/pkg/ui/README.md).
 
 ```sh
-git clone git@github.com:0mar089/Bloodycord.git
+git clone https://github.com/0mar089/Bloodycord.git
 cd Bloodycord
 
 export PATH="$HOME/.blood/bin:$PATH"
@@ -106,8 +106,8 @@ Voice, video, screen sharing, noise suppression, echo cancellation, plugins and 
 |---|---|
 | `main.blood` | Native window and first-frame UI |
 | `storage.blood` | SQLite path, migrations, seed and typed loading |
-| `models.blood` | Cached rows and `AppState` |
-| `storage_tests.blood` | Headless cache and migration tests |
+| `models.blood`, `ui/state.blood` | Cached rows and UI state |
+| `storage_tests.blood`, `ui_tests.blood` | Cache, reducer and headless scene tests |
 | `docs/ARQUITECTURA.md` | Module boundaries and startup order |
 | `docs/INVESTIGACION.md` | Blood/Yapfast research and verified APIs |
 | `docs/LIMITACIONES.md` | Explicit non-goals and security limits |
@@ -115,8 +115,8 @@ Voice, video, screen sharing, noise suppression, echo cancellation, plugins and 
 
 ### Roadmap
 
-1. Install and validate the Linux renderer; measure startup, RSS and idle CPU.
-2. Expand the local UI with virtualized message rendering and navigation state.
+1. Measure first paint and frame latency with the Linux renderer active.
+2. Expand offline coverage in Markdown, media previews, forum cards and interaction tests.
 3. Design a network boundary without using Blood TLS for credentials.
 4. Evaluate audited FFI options before any gateway, auth or voice implementation.
 
@@ -130,7 +130,7 @@ El proyecto es pre-alpha. No es un cliente completo de Discord y no afirma serlo
 
 ### Estado actual
 
-**La Fase 2 está cerrada.** El build actual incluye:
+**Alpha de interfaz offline.** El build amplía la base de Fase 2. La Fase 3 queda pendiente.
 
 - Ventana nativa con rail de servidores, sidebar de canales, mensajes y miembros.
 - Caché SQLite en `~/.local/share/bloodycord/cache.db`.
@@ -140,12 +140,12 @@ El proyecto es pre-alpha. No es un cliente completo de Discord y no afirma serlo
 - Tests headless de seed/load e idempotencia de migraciones.
 - Módulos separados para app, UI, tema, gateway, API, modelos, storage, caché y rendimiento.
 
-El renderer está bloqueado en Linux porque falta `wgpu-native v29` en este entorno. El código sí comprueba, compila y ejecuta los tests de storage sin ventana.
+El build GPU se verificó con `wgpu-native v29.0.1.1`. La interfaz offline incluye navegación, chat, DMs, búsqueda, borradores, perfiles, ajustes, 21 paletas y eventos simulados. Consulta el [inventario de la interfaz](docs/UI.md) y las [limitaciones](docs/LIMITACIONES.md).
 
 ### Arranque rápido
 
 ```sh
-git clone git@github.com:0mar089/Bloodycord.git
+git clone https://github.com/0mar089/Bloodycord.git
 cd Bloodycord
 
 export PATH="$HOME/.blood/bin:$PATH"

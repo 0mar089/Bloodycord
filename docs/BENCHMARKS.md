@@ -1,6 +1,15 @@
 # Benchmarks
 
-## 2026-12-29
+## 2026-12-29 · Offline UI alpha
+
+- Linux x86-64 on Wayland, Blood 0.0.26, `wgpu-native v29.0.1.1`, AMD Radeon integrated graphics.
+- `./scripts/bench.sh /absolute/path/to/bloodycord` used an isolated freshly seeded database, with mock events disabled.
+- Startup RSS at 2 s and process CPU during the following 8 s are sampled from `/proc`.
+- Startup RSS was **127,472 KiB** (approximately **124.5 MiB**). The 30 MB target was not reached.
+- Idle CPU was **0.043% of one logical core** in this run. This is a single sample with the window open and no input.
+- First visible content and frame latency with 1,000 messages remain unmeasured. The 1,000-message test exercises the memory and query window bounds.
+
+## 2026-12-29 · Phase 2 before renderer installation
 
 - Blood: `0.0.26`.
 - Plataforma: Linux x86-64, entorno compartido del agente.

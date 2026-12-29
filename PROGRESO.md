@@ -1,30 +1,20 @@
 # Progreso
 
-## Completado
+## Alpha de interfaz offline
 
-- Investigación inicial de Blood 0.0.26 y de la estructura de releases de Yapfast.
-- Instalación del compilador Blood 0.0.26.
-- Esqueleto de package con dependencias `ui`, `http`, `sql` y `sql.sqlite`.
-- UI nativa mínima con rail, canales, mensajes y panel de miembros.
-- SQLite file-backed en `~/.local/share/bloodycord/cache.db`, migraciones v1/v2, seed de 2 servidores, 4 canales y 20 mensajes, y carga antes de la UI.
-- Tests headless de seed/load e idempotencia de migraciones: 2 pasados.
-- Renderer Linux `wgpu-native v29.0.1.1` instalado y binario GPU generado en `/home/omar/Documentos/bloodycord`.
-- Módulos separados y documentación de arquitectura, limitaciones y roadmap.
-- Script inicial de benchmark sin números inventados.
+- La aplicación abre SQLite antes de la ventana. Las migraciones v3/v4 incorporan preferencias e historial local de demostración.
+- La interfaz enlaza navegación, chat, búsqueda, borradores, DMs, amistades, perfiles y ajustes. Los 21 temas cambian en vivo y hay catálogos de navegación para 12 idiomas.
+- La caché y el renderizado del chat usan una ventana acotada. Los eventos simulados se activan en ajustes avanzados.
+- Entradas y preferencias viajan por el mismo reductor local. Los handlers de servicios pendientes reportan su estado en la UI.
+- La Fase 3 queda pendiente.
+
+## Verificación
+
+- `blood check` y `blood test --show-output` con Blood 0.0.26. 11 pruebas pasaron.
+- `BLOOD_CC="$PWD/wgpu-clang" blood build -o bloodycord` con renderer GPU.
+- Ventana real verificada en Xvfb a 1280 × 800. Validación con una base aislada para el envío y los ajustes.
+- La muestra Wayland usa una base aislada. RSS a los 2 s de 127.472 KiB y CPU de 0,043 % de un núcleo lógico en los 8 s siguientes. Los tiempos de primer frame y render siguen pendientes.
 
 ## Pendiente
 
-- Confirmar visualmente la ventana en la sesión del usuario y medir RSS/CPU con renderer activo.
-- Implementar integraciones de red solo con FFI TLS auditado.
-
-## Último build
-
-- Comando: `blood check && blood build -o bloodycord`.
-- Resultado: correcto; `ok: check` y binario generado. `blood test --show-output`: `executed=2 passed=2 failed=0`.
-- `blood lint`: correcto, 0 hallazgos.
-- `blood test`: no había tests seleccionables en el esqueleto (`listed=0`); no se inventa cobertura.
-- Ejecución: Blood informó que el renderer Linux está ausente (`wgpu-native v29`), por lo que no se mostró una ventana.
-
-## Próximo paso
-
-Instalar `wgpu-native v29` y repetir el benchmark de RSS/CPU/arranque; después comenzar Fase 3 solo con una nueva decisión explícita de alcance.
+Validar scroll con alturas variables y medir el objetivo de 16 ms. Completar markdown, medios y los flujos locales restantes antes de declarar paridad. El inventario y los límites están en [UI](docs/UI.md) y [Limitaciones](docs/LIMITACIONES.md).
