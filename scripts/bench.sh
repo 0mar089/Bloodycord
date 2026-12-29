@@ -9,7 +9,7 @@ pid=
 trap 'if [ -n "$pid" ]; then kill "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true; fi' EXIT
 
 if [ "$#" -eq 0 ]; then
-    (cd "$root" && BLOOD_CC="${BLOOD_CC:-$root/wgpu-clang}" blood build -o "$binary")
+    "$root/scripts/build.sh" -o "$binary"
 fi
 printf 'Bloodycord benchmark %s\n' "$(date +%F)"
 blood --version

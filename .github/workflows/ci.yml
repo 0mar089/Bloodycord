@@ -1,0 +1,34 @@
+name: Blood checks
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  headless:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install native build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang-19 lld libwayland-dev libxkbcommon-dev libxcb1-dev libxcb-randr0-dev libfreetype-dev libharfbuzz-dev libfontconfig1-dev
+      - name: Install Blood 0.0.26
+        run: |
+          curl --fail --silent --show-error --location \
+            https://raw.githubusercontent.com/anomalyco/blood/v0.0.26/tools/install/install.sh \
+            -o "$RUNNER_TEMP/install-blood.sh"
+          sh "$RUNNER_TEMP/install-blood.sh" --version 0.0.26
+          printf '%s\n' "$HOME/.blood/bin" >> "$GITHUB_PATH"
+      - name: Check, test and build
+        env:
+          BLOOD_CC: /usr/bin/clang-19
+        run: |
+          blood --version
+          blood check
+          blood test
+          blood build -o "$RUNNER_TEMP/bloodycord"
