@@ -3,22 +3,6 @@ namespace bloodycord
 @derive(Copy, Eq)
 pub enum Label { Home, Channels, Friends, Search, Members, Settings, Send, Inbox, Help, Appearance, Language, Themes, Dms, Close }
 
-pub const LANGUAGES: [str; 12] = ["English", "Español", "Deutsch", "Français", "Português", "Italiano", "Русский", "Polski", "Українська", "Беларуская", "日本語", "中文"]
-const CATALOG: [[str; 14]; 12] = [
-    ["Home", "Channels", "Friends", "Search", "Members", "Settings", "Send", "Inbox", "Help", "Appearance", "Language", "Themes", "Direct messages", "Close"],
-    ["Inicio", "Canales", "Amigos", "Buscar", "Miembros", "Ajustes", "Enviar", "Bandeja", "Ayuda", "Apariencia", "Idioma", "Temas", "Mensajes directos", "Cerrar"],
-    ["Start", "Kanäle", "Freunde", "Suche", "Mitglieder", "Einstellungen", "Senden", "Postfach", "Hilfe", "Darstellung", "Sprache", "Designs", "Direktnachrichten", "Schließen"],
-    ["Accueil", "Salons", "Amis", "Rechercher", "Membres", "Paramètres", "Envoyer", "Réception", "Aide", "Apparence", "Langue", "Thèmes", "Messages privés", "Fermer"],
-    ["Início", "Canais", "Amigos", "Buscar", "Membros", "Configurações", "Enviar", "Caixa de entrada", "Ajuda", "Aparência", "Idioma", "Temas", "Mensagens diretas", "Fechar"],
-    ["Home", "Canali", "Amici", "Cerca", "Membri", "Impostazioni", "Invia", "Posta in arrivo", "Aiuto", "Aspetto", "Lingua", "Temi", "Messaggi diretti", "Chiudi"],
-    ["Главная", "Каналы", "Друзья", "Поиск", "Участники", "Настройки", "Отправить", "Входящие", "Помощь", "Внешний вид", "Язык", "Темы", "Личные сообщения", "Закрыть"],
-    ["Start", "Kanały", "Znajomi", "Szukaj", "Członkowie", "Ustawienia", "Wyślij", "Skrzynka", "Pomoc", "Wygląd", "Język", "Motywy", "Wiadomości prywatne", "Zamknij"],
-    ["Головна", "Канали", "Друзі", "Пошук", "Учасники", "Налаштування", "Надіслати", "Вхідні", "Допомога", "Зовнішній вигляд", "Мова", "Теми", "Особисті повідомлення", "Закрити"],
-    ["Галоўная", "Каналы", "Сябры", "Пошук", "Удзельнікі", "Налады", "Адправіць", "Уваходныя", "Даведка", "Выгляд", "Мова", "Тэмы", "Асабістыя паведамленні", "Закрыць"],
-    ["ホーム", "チャンネル", "フレンド", "検索", "メンバー", "設定", "送信", "受信トレイ", "ヘルプ", "外観", "言語", "テーマ", "ダイレクトメッセージ", "閉じる"],
-    ["主页", "频道", "好友", "搜索", "成员", "设置", "发送", "收件箱", "帮助", "外观", "语言", "主题", "私信", "关闭"],
-]
-
 pub fn translated(language: u64, key: Label) -> str {
     let index: u64 = match key {
         .Home => 0
