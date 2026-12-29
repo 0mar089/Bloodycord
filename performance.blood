@@ -1,0 +1,7 @@
+namespace bloodycord.performance
+
+pub const RAM_TARGET_MB: u64 = 30
+pub const STARTUP_TARGET_MS: u64 = 1000
+pub const CPU_IDLE_TARGET_PERCENT: f64 = 0.1
+
+pub fn measurement_status() -> str { "not measured: renderer is unavailable in this Linux environment" }

@@ -1,0 +1,4 @@
+namespace bloodycord.discord_api
+
+pub fn status() -> str { "stub: no Discord authentication or network requests" }
+pub fn tls_requirement() -> str { "FFI to audited OpenSSL or rustls is required" }

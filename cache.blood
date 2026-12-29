@@ -1,0 +1,4 @@
+namespace bloodycord.cache
+
+pub const POLICY: str = "bounded cache; virtualized messages; no eager history materialization"
+pub const IDLE_TARGET: str = "< 30 MB RSS"

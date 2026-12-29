@@ -1,0 +1,4 @@
+namespace bloodycord.ui
+
+pub const LAYOUT: str = "rail > channels > messages > members"
+pub const VIRTUALIZATION: str = "message-list-window"

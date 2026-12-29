@@ -1,0 +1,7 @@
+namespace bloodycord.storage
+
+pub const DATABASE_PATH: str = "~/.local/share/bloodycord/cache.db"
+pub const TABLES: str = "servers, channels, messages"
+
+pub fn load_before_network() -> bool { true }
+pub fn persistence_status() -> str { "contract defined; file-backed sql wiring follows after API smoke tests" }

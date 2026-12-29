@@ -1,0 +1,4 @@
+namespace bloodycord.gateway
+
+pub fn status() -> str { "stub: gateway not connected" }
+pub fn voice_status() -> str { "stub: voice requires audited native FFI/WebRTC" }

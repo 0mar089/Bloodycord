@@ -1,0 +1,4 @@
+namespace bloodycord.theme
+
+pub const DEFAULT: str = "Bonfire"
+pub const BUILTIN_COUNT: u64 = 21

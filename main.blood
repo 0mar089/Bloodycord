@@ -1,0 +1,69 @@
+namespace bloodycord
+
+@derive(Copy, Eq) enum Msg { SelectHome, SelectChannel, ToggleMembers }
+@derive(Copy) struct State { members: bool = true }
+
+fn draw(s: State, mut v: ui.View<Msg>) {
+    let t = ui.Theme.dark()
+    let bg = v.style(ui.Style { bg: .Some(t.bg), pad: ui.Insets.all(0.0) })
+    let rail = v.style(ui.Style { bg: .Some(t.surface), pad: ui.Insets.all(12.0) })
+    let sidebar = v.style(ui.Style { bg: .Some(t.bg), pad: ui.Insets.all(16.0) })
+    let header = v.style(ui.Style { bg: .Some(t.surface), pad: ui.Insets.all(16.0) })
+    let muted = v.style(ui.Style { color: .Some(t.muted) })
+    let title = v.style(ui.Style { font: ui.Font.sized(18.0, ui.FACE_SEMIBOLD) })
+    let card = v.style(ui.Style { bg: .Some(t.surface), radius: 10.0, pad: ui.Insets.all(16.0) })
+    v.row("window", ui.Box { h: .Fill, style: bg }) { mut v =>
+        v.col("rail", ui.Box { w: .Fixed(72.0), h: .Fill, gap: 12.0, style: rail }) { mut v =>
+            v.button("home", "●", .SelectHome)
+            v.button("server", "BC", .SelectHome)
+            v.button("server2", "+", .SelectHome)
+        }
+        v.col("channels", ui.Box { w: .Fixed(220.0), h: .Fill, gap: 14.0, style: sidebar }) { mut v =>
+            v.text("server-name", "Bloodycord", title)
+            v.text("category", "TEXT CHANNELS", muted)
+            v.button("general", "#  general", .SelectChannel)
+            v.button("announcements", "#  announcements", .SelectChannel)
+            v.text("voice-category", "VOICE CHANNELS", muted)
+            v.button("lounge", "◖  lounge   0", .SelectChannel)
+            v.space()
+            v.text("user", "omar  ·  online", muted)
+        }
+        v.col("content", ui.Box { h: .Fill, gap: 0.0 }) { mut v =>
+            v.row("header", ui.Box { h: .Fixed(58.0), align: .Center, style: header }) { mut v =>
+                v.text("channel", "#  general", title)
+                v.space()
+                v.button("members", if s.members { "Hide members" } else { "Show members" }, .ToggleMembers)
+            }
+            v.col("messages", ui.Box { h: .Fill, gap: 12.0, style: sidebar }) { mut v =>
+                v.text("welcome", "Welcome to Bloodycord", title)
+                v.text("note", "A lightweight Blood client shell. Network access is intentionally disabled in this phase.", muted)
+                v.col("message-card", ui.Box { style: card }) { mut v =>
+                    v.text("author", "Bloodycord", title)
+                    v.text("body", "The UI is native, modular, and ready for audited FFI-backed integrations.", muted)
+                }
+                v.space()
+                v.text("composer", "Message #general  ·  local demo", muted)
+            }
+        }
+        if s.members {
+            v.col("members-panel", ui.Box { w: .Fixed(190.0), h: .Fill, gap: 12.0, style: sidebar }) { mut v =>
+                v.text("members-title", "MEMBERS — 1", muted)
+                v.text("member", "●  omar", title)
+                v.text("status", "online", muted)
+            }
+        }
+    }
+}
+
+fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
+    match msg {
+        .ToggleMembers => s.members = !s.members
+        .SelectHome => ()
+        .SelectChannel => ()
+    }
+    move cmds
+}
+
+pub fn main() -> u8 {
+    provide { ui.WindowHost } { ui.run("Bloodycord", 1180.0, 720.0, State {}, draw, on) }
+}
