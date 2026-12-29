@@ -48,18 +48,6 @@ pub fn initial_state() -> AppState needs { sql.Db } fails { sql.Error } {
     move s
 }
 
-pub fn save_pref(mut s: AppState, key: str, value: str) needs { sql.Db } fails { sql.Error } {
-    if preference(s, key, "\u{1}") == value { return }
-    let _ = sql"INSERT INTO ui_preferences(key,value) VALUES($key,$value) ON CONFLICT(key) DO UPDATE SET value=excluded.value".exec()?
-    for row in mut s.prefs {
-        if row.key == key {
-            row.value = value.clone()
-            return
-        }
-    }
-    s.prefs.push(Preference { key: key.clone(), value: value.clone() })
-}
-
 pub fn select_channel(mut s: AppState, id: i64) needs { sql.Db } fails { sql.Error } {
     for channel in s.channels {
         if channel.id == id {
