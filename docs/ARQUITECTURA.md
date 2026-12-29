@@ -1,20 +1,20 @@
 # Arquitectura
 
-`main.blood` opens SQLite before the native window. Blood 0.0.26 requires a pure UI event callback for the external UI package, so the callback queues actions and the desktop loop applies them with the database open. The next frame reads the updated application state.
+`bloodycord.blood` opens SQLite before starting `src/app/desktop.blood`. Blood 0.0.26 requires a pure UI event callback for the external UI package, so the callback queues actions and the desktop loop applies them with the database open. The next frame reads the updated application state.
 
 | Módulo | Responsabilidad actual | Próximo límite |
 |---|---|---|
-| `app` | identidad y orden de arranque | ciclo de vida |
-| `ui/shell.blood`, `ui/rail.blood` | Window shell, navigation, folders and member panel | Broader interaction coverage |
-| `theme` | catálogo de temas | carga de paquetes |
-| `discord_api` | stub de API y requisito TLS | FFI TLS auditado |
-| `gateway` | stub de gateway/voz | WebSocket y FFI multimedia |
-| `models` | entidades mínimas | permisos, roles, threads |
-| `storage`, `ui/local_store.blood` | SQLite, schemas v1–v4, preferences, chat windows and search | Query performance at larger scales |
-| `cache` | política de caché | eviction medible |
-| `performance` | objetivos y estado de medición | benchmark reproducible |
+| `src/app/` | State, desktop loop and reducer | Application lifecycle |
+| `src/ui/` | Window shell, navigation, dialogs and shared components | Broader interaction coverage |
+| `src/core/` | Data models, actions and translation lookup | More local domain models |
+| `src/storage/` | SQLite schemas v1–v4, preferences, bounded cache reads and search | Query performance at larger scales |
+| `src/mock/`, `src/stubs/` | Simulated events and deferred integrations | Live integrations |
+| `src/platform/` | Linux metrics and the offscreen smoke test | Reproducible benchmarks |
+| `themes/`, `locales/`, `tests/` | Palette data, translation catalogs and verification | Broader coverage |
 
-The core UI state lives in `ui/state.blood`. Its reducer is in `ui/update.blood`. Chat, composer, profiles, server controls, settings, themes, catalogs, keyboard bindings and dialogs have separate files. `mock_bus.blood` defines the event schedule and `stubs.blood` records unavailable service actions.
+Blood loads these directories as one package. The manifest still selects `bloodycord.main` by namespace. No path imports or source-root changes were needed.
+
+The `--headless-render` diagnostic opens a native offscreen surface with a seeded in-memory SQLite database. It renders the production shell and writes a PNG through the same GPU renderer used by the desktop window.
 
 The timeline reads only the active channel. SQLite uses an index on channel and message ID. Each window shows 9 messages in normal density or 14 in compact mode. The buffer keeps at most 50 additional rows. Wheel movement and keyboard paging shift the visible window. Crossing a buffer boundary replaces the cached rows and releases the previous vector. Search uses a separate bounded result page of 16 rows plus one lookahead. Wide-history tests exercise the bounds at 1,000 messages. The 16 ms rendering target remains unmeasured.
 

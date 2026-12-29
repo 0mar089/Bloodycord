@@ -70,7 +70,7 @@ cd Bloodycord
 export PATH="$HOME/.blood/bin:$PATH"
 blood check
 blood test --show-output
-blood build -o bloodycord
+./scripts/build.sh
 ./bloodycord
 ```
 
@@ -81,7 +81,7 @@ The first run creates the local cache and seeds it when it is empty. The app doe
 For a real native window, install `wgpu-native v29` and place its headers and library under `/usr/local` as described in [docs/INVESTIGACION.md](docs/INVESTIGACION.md). Then build with the repository wrapper:
 
 ```sh
-BLOOD_CC="$PWD/wgpu-clang" blood build -o bloodycord
+BLOOD_CC="$PWD/scripts/wgpu-clang" blood build -o bloodycord
 ./bloodycord
 ```
 
@@ -90,7 +90,8 @@ BLOOD_CC="$PWD/wgpu-clang" blood build -o bloodycord
 ```sh
 blood check
 blood test --show-output
-blood build -o bloodycord
+./scripts/build.sh
+./bloodycord --headless-render out.png --frames 2
 ./scripts/bench.sh
 ```
 
@@ -100,18 +101,30 @@ Bloodycord does not accept Discord user tokens and does not implement real authe
 
 Voice, video, screen sharing, noise suppression, echo cancellation, plugins and Rich Presence are also outside this phase and require native FFI work. Details live in [docs/LIMITACIONES.md](docs/LIMITACIONES.md).
 
-### Project map
+### Project structure
 
-| File | Purpose |
-|---|---|
-| `main.blood` | Native window and first-frame UI |
-| `storage.blood` | SQLite path, migrations, seed and typed loading |
-| `models.blood`, `ui/state.blood` | Cached rows and UI state |
-| `storage_tests.blood`, `ui_tests.blood` | Cache, reducer and headless scene tests |
-| `docs/ARQUITECTURA.md` | Module boundaries and startup order |
-| `docs/INVESTIGACION.md` | Blood/Yapfast research and verified APIs |
-| `docs/LIMITACIONES.md` | Explicit non-goals and security limits |
-| `docs/ROADMAP.md` | Work planned after this phase |
+```text
+Bloodycord/
+├── package.blood, package.lock
+├── bloodycord.blood
+├── src/
+│   ├── app/
+│   ├── core/
+│   ├── mock/
+│   ├── platform/
+│   ├── storage/
+│   ├── stubs/
+│   └── ui/components/
+├── tests/
+├── themes/
+├── locales/
+├── scripts/
+├── assets/
+├── docs/
+└── .github/workflows/
+```
+
+See [Architecture](docs/ARQUITECTURA.md) for module boundaries and [Contributing](CONTRIBUTING.md) for where to place new files.
 
 ### Roadmap
 
@@ -151,7 +164,7 @@ cd Bloodycord
 export PATH="$HOME/.blood/bin:$PATH"
 blood check
 blood test --show-output
-blood build -o bloodycord
+./scripts/build.sh
 ./bloodycord
 ```
 
@@ -162,7 +175,7 @@ La primera ejecución crea la caché local y la rellena si está vacía. La apli
 Para abrir una ventana nativa, instala `wgpu-native v29` y coloca sus headers y librería en `/usr/local` siguiendo [docs/INVESTIGACION.md](docs/INVESTIGACION.md). Después compila con el wrapper del repositorio:
 
 ```sh
-BLOOD_CC="$PWD/wgpu-clang" blood build -o bloodycord
+BLOOD_CC="$PWD/scripts/wgpu-clang" blood build -o bloodycord
 ./bloodycord
 ```
 
@@ -173,6 +186,8 @@ Bloodycord no acepta tokens de usuario de Discord ni implementa autenticación r
 Voz, vídeo, compartir pantalla, supresión de ruido, cancelación de eco, plugins y Rich Presence quedan fuera de esta fase. Consulta [docs/LIMITACIONES.md](docs/LIMITACIONES.md).
 
 ### Documentación
+
+El punto de entrada está en `bloodycord.blood`. El [árbol del proyecto](#project-structure) muestra cómo se distribuyen el código, las pruebas y los recursos.
 
 - [Arquitectura](docs/ARQUITECTURA.md)
 - [Investigación](docs/INVESTIGACION.md)

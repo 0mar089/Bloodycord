@@ -27,7 +27,7 @@ Blood declara `std.crypto`, TLS y componentes relacionados como pre-alpha y no a
 
 ## Renderer Linux instalado
 
-Para esta sesión se instaló `wgpu-native v29.0.1.1` y se verificó Vulkan con una AMD Radeon integrada. El wrapper `wgpu-clang` activa `UI_LINUX_HAS_WGPU=1`; los headers y `libwgpu_native.so` se colocan en `/usr/local`, porque el compilador de Blood confina los includes de paquetes externos a su package root.
+Se instaló `wgpu-native v29.0.1.1` y se verificó Vulkan con una AMD Radeon integrada. El wrapper `scripts/wgpu-clang` activa `UI_LINUX_HAS_WGPU=1`. Instala los headers en `/usr/local/include/webgpu/` y `libwgpu_native.so` en `/usr/local/lib/`. Blood 0.0.26 acepta esas rutas del sistema declaradas en el paquete `ui`.
 
 ## Blood Browser y TLS
 
