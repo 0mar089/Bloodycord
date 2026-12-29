@@ -1,0 +1,49 @@
+namespace bloodycord
+
+@derive(Copy, Eq)
+pub enum Mark { Text, Bold, Emphasis, Strike, Underline, Code, CodeBlock, Spoiler, Mention, Quote }
+pub struct Fragment { pub text: str, pub mark: Mark }
+
+pub fn markdown(source: str) -> Vec<Fragment> {
+    let out: Vec<Fragment> = []
+    let i: u64 = 0
+    let start: u64 = 0
+    while i < source.len() {
+        let b = source.byte(i)
+        let tail = if source.is_char_boundary(i) { source[i..source.len()] } else { "" }
+        let (token, mark) = if tail.starts_with("```") { ("```", Mark.CodeBlock) }
+            else if tail.starts_with("**") { ("**", Mark.Bold) }
+            else if tail.starts_with("__") { ("__", Mark.Underline) }
+            else if tail.starts_with("~~") { ("~~", Mark.Strike) }
+            else if tail.starts_with("||") { ("||", Mark.Spoiler) }
+            else if b == 96 { ("`", Mark.Code) }
+            else if b == 42 { ("*", Mark.Emphasis) }
+            else if b == 95 { ("_", Mark.Emphasis) }
+            else { ("", Mark.Text) }
+        if !token.is_empty() {
+            let from = i + token.len()
+            let end = source.find_from(token, from) catch { _ => from }
+            if end > from {
+                if start < i { out.push(Fragment { text: source[start..i].clone(), mark: .Text }) }
+                out.push(Fragment { text: source[from..end].clone(), mark })
+                i = end + token.len()
+                start = i
+                continue
+            }
+        }
+        if b == 64 && (i == 0 || source.byte(i - 1) <= 32) {
+            let end = i + 1
+            while end < source.len() && source.byte(end) > 32 { end += 1 }
+            if end > i + 1 {
+                if start < i { out.push(Fragment { text: source[start..i].clone(), mark: .Text }) }
+                out.push(Fragment { text: source[i..end].clone(), mark: .Mention })
+                i = end
+                start = i
+                continue
+            }
+        }
+        i += 1
+    }
+    if start < source.len() { out.push(Fragment { text: source[start..source.len()].clone(), mark: .Text }) }
+    move out
+}

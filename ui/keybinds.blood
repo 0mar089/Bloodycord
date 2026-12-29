@@ -1,0 +1,59 @@
+namespace bloodycord
+
+pub const SHORTCUTS: [str; 8] = [
+    "Quick switcher", "Search", "Toggle shortcuts", "Reset theme", "Focus composer",
+    "Previous messages", "Next messages", "Oldest unread",
+]
+pub const DEFAULT_KEYS: [str; 8] = ["Ctrl+k", "Ctrl+f", "Ctrl+/", "Ctrl+Shift+t", "Ctrl+e", "PageUp", "PageDown", "Shift+PageUp"]
+
+pub struct Shortcut { pub key: ui.KeyIn, pub mods: ui.Mods }
+
+pub fn parse_shortcut(text: str) -> Option<Shortcut> {
+    let parts = text.split("+")
+    let mods = ui.Mods {}
+    let key: Option<ui.KeyIn> = .None
+    for part in parts {
+        if key.is_some() { return .None }
+        match part {
+            "Ctrl" => mods.ctrl = true
+            "Shift" => mods.shift = true
+            "Alt" => mods.opt = true
+            "PageUp" => key = .Some(.PageUp)
+            "PageDown" => key = .Some(.PageDown)
+            "Escape" => key = .Some(.Escape)
+            "Enter" => key = .Some(.Enter)
+            _ => {
+                if part.len() != 1 { return .None }
+                let byte = part.byte(0).to_u32()
+                if byte <= 32 || byte >= 127 { return .None }
+                key = .Some(.Char { ch: if byte >= 65 && byte <= 90 { byte + 32 } else { byte } })
+            }
+        }
+    }
+    if key is .Some(k) { .Some(Shortcut { key: k, mods }) } else { .None }
+}
+
+pub fn install_keys(s: AppState, mut v: ui.View<Action>) {
+    v.key(.Escape, ui.Mods {}, .Close)
+    for i in 0..SHORTCUTS.len() {
+        let value = preference(s, "key:${i}", DEFAULT_KEYS[i])
+        if parse_shortcut(value) is .Some(binding) {
+            let action: Action = match i {
+                0 => .Open(.Switcher)
+                1 => .Open(.Search)
+                2 => if s.panel == .Help { .Close } else { .Open(.Help) }
+                3 => .RestoreTheme
+                4 => .Focus
+                5 => .Page(-visible_count(s))
+                6 => .Page(visible_count(s))
+                _ => if s.unread != 0 { .Jump(s.unread) } else { .Page(-s.total) }
+            }
+            if i < 5 || s.panel == .Chat {
+                // Blood reports the platform's primary shortcut modifier as cmd, including Linux Ctrl.
+                let mods = binding.mods
+                if mods.ctrl { mods.cmd = true; mods.ctrl = false }
+                v.key(binding.key, mods, move action)
+            }
+        }
+    }
+}

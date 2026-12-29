@@ -1,0 +1,124 @@
+namespace bloodycord
+
+@derive(Copy, Eq)
+pub enum Panel { Chat, Friends, Settings, Search, Pins, Inbox, Switcher, Profile, Menu, Delete, Create, Help, Browse, Events, Discovery, ServerSettings, ChannelSettings, RailMenu, Peek }
+
+@derive(Copy, Eq)
+pub enum Picker { Closed, Emoji, Gif, Sticker }
+
+pub enum Action {
+    Open(Panel), Close, Home, Server(i64), Channel(i64), Category(str), History(bool),
+    Draft(str), Insert(str), Send, Page(i64), Jump(i64), Present, Members, MemberFilter(str),
+    Pick(Picker), PickerFilter(str), Preview, Query(str), SearchPage(i64), SortSearch,
+    Menu(i64), Reply(i64), Edit(i64), Pin(i64), Delete(i64), Forward(i64), React(i64, str), Reveal(i64), Unread(i64),
+    Profile(i64), FriendTab(u64), Settings(u64), Pref(str, str), Theme(u64), TryTheme(u64), RestoreTheme, ThemeExpired(u64),
+    Voice(i64), Stub(str), StartMock, Tick(u64), Refresh, Focus, Input(str), Create(str), Confirm, Vote(i64, u64), ChooseFile, FlushEffects,
+    Copy(str), ReadServer(i64), RailMenu(i64), ToggleFolder, SwapServers(i64, i64), MoveToFolder(i64), ChannelSettings(i64), Peek(i64),
+}
+
+@derive(sql.Row)
+pub struct Preference { pub key: str, pub value: str }
+
+pub struct AppState {
+    pub servers: Vec<bloodycord.models.CachedServer>,
+    pub channels: Vec<bloodycord.models.CachedChannel>,
+    pub rows: Vec<bloodycord.models.CachedMessage> = [],
+    pub results: Vec<bloodycord.models.CachedMessage> = [],
+    pub prefs: Vec<Preference> = [],
+    pub server: i64 = 0,
+    pub channel: i64 = 0,
+    pub panel: Panel = .Chat,
+    pub settings: u64 = 0,
+    pub members: bool = true,
+    pub member_filter: str = "",
+    pub collapsed: str = "",
+    pub folder_open: bool = true,
+    pub draft: str = "",
+    pub picker: Picker = .Closed,
+    pub picker_filter: str = "",
+    pub preview: bool = false,
+    pub query: str = "",
+    pub search_page: i64 = 0,
+    pub search_oldest: bool = false,
+    pub selected: i64 = 0,
+    pub reply: i64 = 0,
+    pub reply_text: str = "",
+    pub edit: i64 = 0,
+    pub reveal: i64 = 0,
+    pub unread: i64 = 0,
+    pub page: i64 = 0,
+    pub total: i64 = 0,
+    pub cache_start: i64 = 0,
+    pub revisions: u64 = 0,
+    pub highlight: i64 = 0,
+    pub friend_tab: u64 = 0,
+    pub voice: i64 = 0,
+    pub profile: i64 = 100,
+    pub history: Vec<i64> = [],
+    pub history_pos: u64 = 0,
+    pub input: str = "",
+    pub create_kind: str = "",
+    pub info: str = "",
+    pub mock_generation: u64 = 0,
+    pub mock_step: u64 = 0,
+    pub theme_preview: Option<u64> = .None,
+    pub theme_generation: u64 = 0,
+    pub typing: bool = false,
+    pub presence: str = "Online",
+    pub log: Vec<str> = [],
+    pub rss: str = "Not sampled",
+    pub cpu: str = "Not sampled",
+    pub cpu_prev: u64 = 0,
+    pub cpu_time: u64 = 0,
+    pub db_bytes: u64 = 0,
+    pub startup_ms: u64 = 0,
+}
+
+pub fn preference(s: AppState, key: str, fallback: str) -> str {
+    for pref in s.prefs {
+        if pref.key == key { return pref.value.clone() }
+    }
+    fallback.clone()
+}
+
+pub fn enabled(s: AppState, key: str) -> bool { preference(s, key, "0") == "1" }
+
+pub fn channel_name(s: AppState, id: i64) -> str {
+    for channel in s.channels {
+        if channel.id == id { return channel.name.clone() }
+    }
+    "Home"
+}
+
+pub fn channel_kind(s: AppState, id: i64) -> str {
+    for channel in s.channels {
+        if channel.id == id { return channel.channel_type.clone() }
+    }
+    ""
+}
+
+pub fn server_name(s: AppState) -> str {
+    for server in s.servers {
+        if server.id == s.server { return server.name.clone() }
+    }
+    "Direct messages"
+}
+
+pub fn person_name(s: AppState, id: i64) -> str {
+    let name = match id {
+        1 => preference(s, "username", "Omar")
+        100 => "Mara"
+        101 => "Niko"
+        102 => "Vera"
+        200 => "Iris"
+        201 => "Rune"
+        _ => "Guest ${id}"
+    }
+    preference(s, "nickname:${id}", name)
+}
+
+pub fn visible_count(s: AppState) -> i64 { if enabled(s, "compact") { 14 } else { 9 } }
+
+pub fn window_start(total: i64, position: i64, visible: i64) -> i64 {
+    std.num.clamp(position, 0i64, std.num.max(0i64, total - visible))
+}

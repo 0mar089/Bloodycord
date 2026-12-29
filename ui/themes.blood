@@ -1,0 +1,57 @@
+namespace bloodycord
+
+pub struct Palette {
+    pub name: str,
+    pub base: u32,
+    pub panel: u32,
+    pub accent: u32,
+    pub light: bool = false,
+}
+pub const PALETTES: [Palette; 21] = [
+    Palette { name: "Bloodstone", base: 0x19141e, panel: 0x221b28, accent: 0xff778e },
+    Palette { name: "Bonfire", base: 0x212329, panel: 0x191b21, accent: 0xffc167 },
+    Palette { name: "Catppuccin Mocha", base: 0x1e1e2e, panel: 0x181825, accent: 0xcba6f7 },
+    Palette { name: "Catppuccin Macchiato", base: 0x24273a, panel: 0x1e2030, accent: 0xc6a0f6 },
+    Palette { name: "Catppuccin Frappé", base: 0x303446, panel: 0x292c3c, accent: 0xc6a0f6 },
+    Palette { name: "Catppuccin Latte", base: 0xeff1f5, panel: 0xdce0e8, accent: 0x7637c5, light: true },
+    Palette { name: "Solarized Dark", base: 0x002b36, panel: 0x073642, accent: 0xe9bb55 },
+    Palette { name: "Solarized Light", base: 0xfdf6e3, panel: 0xeee8d5, accent: 0x855b00, light: true },
+    Palette { name: "Tokyo Night", base: 0x1a1b26, panel: 0x16161e, accent: 0x9db7ff },
+    Palette { name: "Void", base: 0x111117, panel: 0x1b1b24, accent: 0xb9aafa },
+    Palette { name: "Graphite", base: 0x222429, panel: 0x2b2e33, accent: 0xb6d6ef },
+    Palette { name: "Lavender", base: 0x282239, panel: 0x322943, accent: 0xd8b4fe },
+    Palette { name: "One Dark", base: 0x282c34, panel: 0x21252b, accent: 0x8bc4fd },
+    Palette { name: "One Light", base: 0xfafafa, panel: 0xe8e8ea, accent: 0xa54200, light: true },
+    Palette { name: "Forest", base: 0x132620, panel: 0x1c342c, accent: 0x8adbab },
+    Palette { name: "Oxide", base: 0x2d1f1b, panel: 0x392722, accent: 0xffa77e },
+    Palette { name: "Glacier", base: 0x10232f, panel: 0x163140, accent: 0x8de4f3 },
+    Palette { name: "Orchid", base: 0x26192c, panel: 0x35223d, accent: 0xf5ace4 },
+    Palette { name: "Ink", base: 0x121e32, panel: 0x1a2941, accent: 0x9dbbff },
+    Palette { name: "Paper", base: 0xfff9f2, panel: 0xf4e8d9, accent: 0x8e3b2e, light: true },
+    Palette { name: "Mint", base: 0xeef8ee, panel: 0xd9eee0, accent: 0x186847, light: true },
+]
+pub fn palette(s: AppState) -> Palette {
+    let saved = std.num.parse_u64(preference(s, "theme", "0")) catch { _ => 0u64 }
+    let choice = std.num.min(s.theme_preview ?? saved, PALETTES.len() - 1)
+    let theme = PALETTES[choice]
+    if s.theme_preview is .None && enabled(s, "custom_theme") {
+        theme.accent = parse_hex(preference(s, "accent", "ff778e")) ?? theme.accent
+        theme.base = parse_hex(preference(s, "background", "")) ?? theme.base
+    }
+    move theme
+}
+
+pub fn parse_hex(source: str) -> Option<u32> {
+    let start = if source.starts_with("#") { 1u64 } else { 0u64 }
+    if source.len() != start + 6u64 { return .None }
+    let rgb: u32 = 0
+    for i in start..source.len() {
+        let c = source.byte(i).to_u32()
+        let n = if c >= 48 && c <= 57 { c - 48 }
+            else if c >= 65 && c <= 70 { c - 55 }
+            else if c >= 97 && c <= 102 { c - 87 }
+            else { return .None }
+        rgb = rgb * 16 + n
+    }
+    .Some(rgb)
+}
