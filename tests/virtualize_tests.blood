@@ -1,0 +1,25 @@
+namespace bloodycord
+
+test "history clamps beginning and end" {
+    assert window_start(1000, -10, 9) == 0
+    assert window_start(1000, 500, 9) == 500
+    assert window_start(1000, std.i64.MAX, 9) == 991
+    assert window_start(2, 1, 9) == 0
+}
+
+test "thousand-message history loads at most the visible rows plus fifty" {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory } {
+        prepare_local()?
+        let s = initial_state()?
+        for i in 0..1000u64 { let _ = put_message(s.channel, 100, "Fixture ${i}")? }
+        read_window(mut s, 450, true)?
+        assert s.total >= 1000 && s.rows.len() <= 59
+        assert s.page == 450 && s.cache_start == 425
+        let first = s.rows[0].id
+        read_window(mut s, 451, false)?
+        assert s.rows[0].id == first
+        read_window(mut s, 600, false)?
+        assert s.cache_start == 575
+        assert s.rows[0].id > first
+    }
+}

@@ -1,0 +1,31 @@
+namespace bloodycord
+
+test "mock bus cycles through events and parses search filters" {
+    assert bloodycord.mock_bus.event(0) == .TypingStart
+    assert bloodycord.mock_bus.event(1) == .MessageCreate
+    assert bloodycord.mock_bus.event(7) == .MessageDelete
+    assert bloodycord.mock_bus.event(8) == .TypingStart
+    let query = search_filters("from:101 in:here has:attachment after:100 before:200 test phrase", 3)
+    assert query.author == 101 && query.channel == 3 && query.attachment == 1
+    assert query.after == 100 && query.before == 200 && query.text == "test phrase"
+}
+
+test "mock delivery mutates only simulated rows and stops when disabled" {
+    provide { std.sys.Host, sql.sqlite.Memory } {
+        prepare_local()?
+        let s = initial_state()?
+        let effects = ui.Cmds.new<Action>()
+        let initial_count = s.total
+        let original_id = s.rows[0].id
+        update(mut s, .StartMock, mut effects)?
+        let generation = s.mock_generation
+        for _i in 0..8u64 { update(mut s, .Tick(generation), mut effects)? }
+        assert s.total == initial_count
+        assert s.rows[0].id == original_id
+        assert s.servers.len() == 3
+        update(mut s, .StartMock, mut effects)?
+        let prior_step = s.mock_step
+        update(mut s, .Tick(generation), mut effects)?
+        assert s.mock_step == prior_step
+    }
+}

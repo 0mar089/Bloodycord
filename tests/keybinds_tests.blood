@@ -1,0 +1,11 @@
+namespace bloodycord
+
+test "keyboard modifiers and translations are resolved" {
+    let .Some(binding) = parse_shortcut("Ctrl+Shift+K") else { assert false; return }
+    assert binding.key == ui.KeyIn.Char { ch: 'k' }
+    assert binding.mods.ctrl && binding.mods.shift
+    assert parse_shortcut("Ctrl+Backwards").is_none()
+    assert translated(1, .Search) == "Buscar"
+    assert translated(11, .Friends) == "好友"
+    assert translated(99, .Send) == "Send"
+}

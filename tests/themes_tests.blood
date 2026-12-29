@@ -1,0 +1,8 @@
+namespace bloodycord
+
+test "theme catalogue and strict color parsing" {
+    assert PALETTES.len() == 21
+    assert parse_hex("#FF778e") == .Some(0xff778eu32)
+    assert parse_hex("black").is_none()
+    assert parse_hex("#ff008x").is_none()
+}

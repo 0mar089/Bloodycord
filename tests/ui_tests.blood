@@ -1,0 +1,18 @@
+namespace bloodycord
+
+test "native scene builds the chat and the settings overlay headless" {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory } {
+        prepare_local()?
+        let s = initial_state()?
+        let scene = ui.Scene.new<Action>(1280.0, 800.0)
+        let host = ui.FakeShell {}
+        let _ = scene.step_outline_with(s, mut host, ui.OutlineText {}, shell)
+        let first = scene.node_count()
+        assert first > 35
+        s.panel = .Settings
+        s.settings = 9
+        scene.invalidate()
+        let _ = scene.step_outline_with(s, mut host, ui.OutlineText {}, shell)
+        assert scene.node_count() > first + 45
+    }
+}

@@ -1,0 +1,27 @@
+namespace bloodycord
+
+test "local UI restores settings drafts and sent messages from a temporary SQLite file" {
+    provide { std.sys.Host } {
+        let temp = std.r#test.TempDir.with_prefix("bloodycord-ui")?
+        defer std.r#test.TempDir.close_quiet(move temp)
+        let path = temp.join("cache.db")?
+        provide { sql.sqlite.Open(path, .{}) } {
+            prepare_local()?
+            let s = initial_state()?
+            let effects = ui.Cmds.new<Action>()
+            update(mut s, .Draft("**Hola**"), mut effects)?
+            update(mut s, .Send, mut effects)?
+            update(mut s, .Draft("Siguiente mensaje"), mut effects)?
+            update(mut s, .Theme(8), mut effects)?
+            assert s.draft == "Siguiente mensaje"
+            assert s.rows[s.rows.len() - 1].content == "**Hola**"
+        }
+        provide { sql.sqlite.Open(path, .{}) } {
+            prepare_local()?
+            let s = initial_state()?
+            assert preference(s, "theme", "") == "8"
+            assert s.draft == "Siguiente mensaje"
+            assert s.rows[s.rows.len() - 1].content == "**Hola**"
+        }
+    }
+}
