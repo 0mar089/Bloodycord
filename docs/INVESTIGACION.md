@@ -5,7 +5,7 @@
 - Blood instalado: `0.0.26` (`blood 0.0.26`, commit `#9278c48e`).
 - El repositorio de Blood se inspeccionó en `/home/omar/Documentos/OMAR/blood`.
 - El ejemplo `pkg/ui/examples/checklist.blood` se ejecutó con `blood run ui.checklist.main`.
-- Resultado: el comando terminó correctamente, pero el entorno Linux no tiene `wgpu-native v29`; por tanto no se abrió una ventana GPU real. Blood informó que la UI fue compilada sin el renderer.
+- En esa prueba inicial aún faltaba `wgpu-native v29`. El comando compiló y Blood informó que la UI carecía de renderer. La instalación posterior se describe abajo.
 
 ## APIs verificadas
 
@@ -28,6 +28,12 @@ Blood declara `std.crypto`, TLS y componentes relacionados como pre-alpha y no a
 ## Renderer Linux instalado
 
 Se instaló `wgpu-native v29.0.1.1` y se verificó Vulkan con una AMD Radeon integrada. El wrapper `scripts/wgpu-clang` activa `UI_LINUX_HAS_WGPU=1`. Instala los headers en `/usr/local/include/webgpu/` y `libwgpu_native.so` en `/usr/local/lib/`. Blood 0.0.26 acepta esas rutas del sistema declaradas en el paquete `ui`.
+
+## Headless render
+
+`--headless-render PATH [--frames COUNT]` es un flag propio de Bloodycord. [La entrada](../bloodycord.blood) lo detecta y llama al [diagnóstico offscreen](../src/platform/headless.blood). Blood aporta la superficie `ui.Window` en modo `.Headless` y la captura PNG.
+
+El diagnóstico usa intencionalmente `sql.sqlite.Memory`. Aplica las migraciones y carga datos de demostración en una base aislada. Así la captura tiene un estado reproducible y el comando puede ejecutarse varias veces sin leer ni modificar `~/.local/share/bloodycord/cache.db`. El arranque normal sigue abriendo la base persistente con `sql.sqlite.Open`.
 
 ## Blood Browser y TLS
 

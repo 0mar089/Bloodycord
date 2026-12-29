@@ -1,5 +1,15 @@
 # Progreso
 
+## Cierre de la reorganización · 2026-12-30
+
+1. **Binario e ignorados.** `bloodycord` está fuera del índice. `.gitignore` cubre el ejecutable, `out.png`, las capturas de prueba, `*.tmp`, `.env` y la caché SQLite con sus archivos auxiliares.
+2. **Rama final.** Se conserva `master`. Aunque la referencia local `origin/HEAD` no existe, `git ls-remote --symref origin HEAD` confirmó que GitHub anuncia `refs/heads/master`.
+3. **Inventario completo.** [INVENTARIO.md](docs/INVENTARIO.md) incluye una fila por cada uno de los 15 archivos `.blood` de la raíz original, la justificación de sus destinos, los archivos que quedan en raíz y la colisión del nombre `cache.blood`.
+4. **SQLite en memoria.** `--headless-render` es un flag propio de Bloodycord. El diagnóstico usa intencionalmente `sql.sqlite.Memory` para sembrar una base aislada y preservar la caché de usuario. [Detalles del diagnóstico](docs/INVESTIGACION.md#headless-render).
+5. **Verificación reproducida.** `blood check` pasó y `blood test` ejecutó 11 pruebas con 11 aprobadas y 0 fallos. El build GPU enlazó correctamente y el render de dos frames generó un PNG RGBA de 2560 × 1600. Blood deshabilitó la caché de resultados de pruebas para esta ejecución porque no pudo verificar las entradas del enlace nativo. Las pruebas se ejecutaron.
+
+El tag `v0.0.4-repo-organizado` sigue en `c527dac`. El cierre es documental y queda en local.
+
 ## Reorganización del repositorio
 
 - La entrada es `bloodycord.blood`. Los módulos se agrupan en `src/` y Blood conserva los namespaces originales.
@@ -24,4 +34,4 @@
 
 ## Pendiente
 
-Validar scroll con alturas variables y medir el objetivo de 16 ms. Completar markdown, medios y los flujos locales restantes antes de declarar paridad. El inventario y los límites están en [UI](docs/UI.md) y [Limitaciones](docs/LIMITACIONES.md).
+El renderer `wgpu-native v29` está operativo. El siguiente paso recomendado es planificar la Fase 3, con un transporte TLS auditado y el gateway. La Fase 3 sigue pendiente. La cobertura offline restante se recoge en [UI](docs/UI.md) y [Limitaciones](docs/LIMITACIONES.md).
