@@ -147,26 +147,6 @@ fn switcher(s: AppState, t: Chrome, mut v: ui.View<Action>) {
     }
 }
 
-fn message_menu(s: AppState, t: Chrome, mut v: ui.View<Action>) {
-    let id = s.selected
-    caption(mut v, "ref", "Local message ${id}", t)
-    if !s.input.is_empty() { caption(mut v, "original", clip_text(s.input, 120), t) }
-    v.row("quick-react", ui.Box { gap: 7.0 }) { mut v =>
-        for sign in REACTIONS {
-            control(mut v, sign, sign, .Hug, t, enabled(s, "reaction:${id}:${sign}"), .React(id, sign.clone()))
-        }
-    }
-    control(mut v, "reply", "Reply", .Fill, t, false, .Reply(id))
-    control(mut v, "pin", if enabled(s, "pin:${id}") { "Unpin" } else { "Pin" }, .Fill, t, false, .Pin(id))
-    control(mut v, "forward", "Forward…", .Fill, t, false, .Forward(id))
-    control(mut v, "thread", "Create thread…", .Fill, t, false, .Create("thread"))
-    control(mut v, "unread", "Mark unread", .Fill, t, false, .Unread(id))
-    control(mut v, "copy-id", "Copy ID", .Fill, t, false, .Copy("${id}"))
-    control(mut v, "copy-link", "Copy local link", .Fill, t, false, .Copy("bloodycord://message/${id}"))
-    control(mut v, "edit", "Edit own message", .Fill, t, false, .Edit(id))
-    control(mut v, "delete", "Delete own message…", .Fill, t, false, .Delete(id))
-}
-
 fn create_view(s: AppState, t: Chrome, mut v: ui.View<Action>) {
     let prompt = match s.create_kind {
         "poll" => "Question | Option 1 | Option 2"

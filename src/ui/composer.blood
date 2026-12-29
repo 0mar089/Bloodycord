@@ -55,28 +55,3 @@ fn compose_keys(move event: ui.InputEvent) -> ui.Reply<Action> {
         _ => .Pass
     }
 }
-
-fn picker_view(s: AppState, t: Chrome, mut v: ui.View<Action>) {
-    let card = surface(mut v, t.raised, 9.0, 10.0)
-    v.col("picker", ui.Box { gap: 6.0, style: card }) { mut v =>
-        let spec = field_style(mut v, t)
-        let name = match s.picker { .Gif => "Search sample GIFs", .Sticker => "Search sample stickers", _ => "Search emoji" }
-        v.field("picker-filter", name, s.picker_filter, spec, |move q| .PickerFilter(move q))
-        let items: [str; 4] = match s.picker {
-            .Gif => ["Wave", "High five", "Party", "Good night"]
-            .Sticker => ["Drop", "Ghost", "Cat", "Moon"]
-            _ => ["Heart ♥", "Star ★", "Thumbs up 👍", "Fire 🔥"]
-        }
-        v.row("choices", ui.Box { gap: 6.0 }) { mut v =>
-            for i in 0..items.len() {
-                let item = items[i]
-                if s.picker_filter.is_empty() || item.contains(s.picker_filter) {
-                    let token = if s.picker == .Emoji { REACTIONS[i].clone() }
-                        else if s.picker == .Gif { "[GIF: ${item}]" }
-                        else { "[sticker: ${item}]" }
-                    control(mut v, "pick-${i}", item, .Hug, t, false, .Insert(token))
-                }
-            }
-        }
-    }
-}
