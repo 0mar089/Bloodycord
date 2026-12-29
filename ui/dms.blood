@@ -1,0 +1,43 @@
+namespace bloodycord
+
+pub fn friends(s: AppState, t: Chrome, mut v: ui.View<Action>) {
+    let bg = surface(mut v, t.base, 18.0, 0.0)
+    v.col("friends", ui.Box { h: .Fill, style: bg, gap: 13.0 }) { mut v =>
+        heading(mut v, "friends-title", tr(s, .Friends), t)
+        v.row("tabs", ui.Box { gap: 6.0 }) { mut v =>
+            let tabs: [str; 4] = ["All", "Online", "Pending", "Blocked"]
+            for i in 0..tabs.len() {
+                control(mut v, "tab-${i}", tabs[i], .Hug, t, i == s.friend_tab, .FriendTab(i))
+            }
+            v.space()
+            control(mut v, "add-friend", "Add friend", .Hug, t, true, .Create("friend"))
+        }
+        rule(mut v, "friend-divider", t)
+        v.row("friend-content", ui.Box { h: .Fill, gap: 12.0 }) { mut v =>
+            v.col("people", ui.Box { h: .Fill, gap: 8.0 }) { mut v =>
+                if s.friend_tab == 2 {
+                    let name = preference(s, "friend_request", "")
+                    if name.is_empty() { caption(mut v, "pending", "No outgoing friend requests.", t) }
+                    else { caption(mut v, "pending", "Pending local request · ${name}", t) }
+                    control(mut v, "incoming", "Rune · Incoming request", .Fill, t, false, .Profile(201))
+                    control(mut v, "requests", "Message requests", .Fill, t, false, .Channel(-4))
+                } else {
+                    for id in [100i64, 101i64, 102i64, 200i64] {
+                        let blocked = enabled(s, "ignore:${id}")
+                        if (s.friend_tab == 3 && blocked) ||
+                            (s.friend_tab == 0 && !blocked) ||
+                            (s.friend_tab == 1 && !blocked && id != 200) {
+                            control(mut v, "friend-${id}", "${if id == 200 { "○" } else { "●" }}  ${person_name(s, id)}", .Fill, t, false, .Profile(id))
+                        }
+                    }
+                }
+            }
+            let card = surface(mut v, t.panel, 14.0, 10.0)
+            v.col("active-now", ui.Box { w: .Fixed(190.0), style: card, gap: 8.0 }) { mut v =>
+                label(mut v, "active", "Active now", t.ink, 17.0, ui.FACE_SEMIBOLD)
+                control(mut v, "mara-active", "Mara · Night shift", .Fill, t, false, .Profile(100))
+                caption(mut v, "status", "Activity from local demo", t)
+            }
+        }
+    }
+}

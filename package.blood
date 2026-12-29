@@ -1,6 +1,6 @@
 Package {
     name: "bloodycord"
-    version: "0.0.2-alpha"
+    version: "0.0.3-ui-alpha"
     entry: "bloodycord.main"
     caps: [.Clock, .Fs, .Stdio, .Env, .Net, .Process, .Random, .Scheduler]
     deps: [

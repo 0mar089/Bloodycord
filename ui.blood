@@ -1,4 +1,4 @@
 namespace bloodycord.ui
 
 pub const LAYOUT: str = "rail > channels > messages > members"
-pub const VIRTUALIZATION: str = "message-list-window"
+pub const VIRTUALIZATION: str = "SQLite window with up to 50 buffered rows"

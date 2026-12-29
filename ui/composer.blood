@@ -1,0 +1,82 @@
+namespace bloodycord
+
+pub fn composer(s: AppState, t: Chrome, mut v: ui.View<Action>) {
+    let bg = surface(mut v, t.panel, 10.0, 0.0)
+    v.col("composer", ui.Box { style: bg, gap: 6.0 }) { mut v =>
+        if s.typing { caption(mut v, "typing", "Niko is typing…", t) }
+        if s.reply != 0 || s.edit != 0 {
+            let target = if s.edit != 0 { s.edit } else { s.reply }
+            v.row("reference", ui.Box { gap: 7.0, align: .Center }) { mut v =>
+                caption(mut v, "draft-kind", if s.edit != 0 { "Editing message" } else { "Reply draft" }, t)
+                let context = if s.reply_text.is_empty() { "Message ${target}" } else { clip_text(s.reply_text, 52) }
+                control(mut v, "target", context, .Hug, t, false, .Jump(target))
+                control(mut v, "cancel", "Cancel", .Hug, t, false, .Reply(0))
+            }
+        }
+        if s.preview && !s.draft.is_empty() { markdown_view(s.draft, 0, s.reveal == 0, t, mut v) }
+        if s.picker != .Closed { picker_view(s, t, mut v) }
+        if s.draft.ends_with("@") || s.draft.ends_with("#") || s.draft == "/" {
+            v.row("suggest", ui.Box { gap: 6.0 }) { mut v =>
+                if s.draft == "/" {
+                    control(mut v, "poll", "/poll", .Hug, t, false, .Create("poll"))
+                    control(mut v, "shrug", "/shrug", .Hug, t, false, .Insert("shrug  ¯\\_(ツ)_/¯"))
+                } else if s.draft.ends_with("@") {
+                    control(mut v, "mara", "@Mara", .Hug, t, false, .Insert("Mara "))
+                    control(mut v, "niko", "@Niko", .Hug, t, false, .Insert("Niko "))
+                } else { control(mut v, "channel", "#general", .Hug, t, false, .Insert("general ")) }
+            }
+        }
+        v.row("tools", ui.Box { gap: 5.0, align: .Center }) { mut v =>
+            control(mut v, "attach", "+", .Fixed(34.0), t, false, .Create("attachment"))
+            control(mut v, "bold", "B", .Fixed(34.0), t, false, .Insert("**bold**"))
+            control(mut v, "italic", "I", .Fixed(34.0), t, false, .Insert("*italic*"))
+            control(mut v, "code", "〈〉", .Fixed(40.0), t, false, .Insert("`code`"))
+            control(mut v, "spoiler", "▧", .Fixed(34.0), t, false, .Insert("||spoiler||"))
+            v.space()
+            control(mut v, "preview", "Preview", .Hug, t, s.preview, .Preview)
+            control(mut v, "emoji", "☺", .Fixed(34.0), t, s.picker == .Emoji, .Pick(.Emoji))
+            control(mut v, "gif", "GIF", .Hug, t, s.picker == .Gif, .Pick(.Gif))
+            control(mut v, "sticker", "Sticker", .Hug, t, s.picker == .Sticker, .Pick(.Sticker))
+        }
+        v.row("compose-row", ui.Box { align: .Center, gap: 7.0 }) { mut v =>
+            let spec = field_style(mut v, t)
+            let channel = channel_name(s, s.channel)
+            v.field("draft", "Message #${channel}", s.draft, spec, |move text| .Draft(move text))
+            v.on_input_masked(ui.InputMask.of(.Key), compose_keys)
+            control(mut v, "send", tr(s, .Send), .Hug, t, true, .Send)
+        }
+    }
+}
+
+fn compose_keys(move event: ui.InputEvent) -> ui.Reply<Action> {
+    match event.kind {
+        .Key { key: .Enter, .. } if event.mods.shift => .Send(.Insert("\n"))
+        .Key { key: .Enter, .. } => .Send(.Send)
+        _ => .Pass
+    }
+}
+
+fn picker_view(s: AppState, t: Chrome, mut v: ui.View<Action>) {
+    let card = surface(mut v, t.raised, 9.0, 10.0)
+    v.col("picker", ui.Box { gap: 6.0, style: card }) { mut v =>
+        let spec = field_style(mut v, t)
+        let name = match s.picker { .Gif => "Search sample GIFs", .Sticker => "Search sample stickers", _ => "Search emoji" }
+        v.field("picker-filter", name, s.picker_filter, spec, |move q| .PickerFilter(move q))
+        let items: [str; 4] = match s.picker {
+            .Gif => ["Wave", "High five", "Party", "Good night"]
+            .Sticker => ["Drop", "Ghost", "Cat", "Moon"]
+            _ => ["Heart ♥", "Star ★", "Thumbs up 👍", "Fire 🔥"]
+        }
+        v.row("choices", ui.Box { gap: 6.0 }) { mut v =>
+            for i in 0..items.len() {
+                let item = items[i]
+                if s.picker_filter.is_empty() || item.contains(s.picker_filter) {
+                    let token = if s.picker == .Emoji { REACTIONS[i].clone() }
+                        else if s.picker == .Gif { "[GIF: ${item}]" }
+                        else { "[sticker: ${item}]" }
+                    control(mut v, "pick-${i}", item, .Hug, t, false, .Insert(token))
+                }
+            }
+        }
+    }
+}

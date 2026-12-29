@@ -1,0 +1,217 @@
+namespace bloodycord
+
+pub const REACTIONS: [str; 4] = ["♥", "★", "👍", "🔥"]
+
+pub fn chat(s: AppState, t: Chrome, mut v: ui.View<Action>) {
+    v.col("chat", ui.Box { h: .Fill }) { mut v =>
+        let header = surface(mut v, t.base, 12.0, 0.0)
+        v.row("header", ui.Box { style: header, align: .Center, gap: 6.0 }) { mut v =>
+            let name = channel_name(s, s.channel)
+            label(mut v, "channel", "#  ${name}", t.ink, 19.0, ui.FACE_SEMIBOLD)
+            let topic = preference(s, "topic:${s.channel}", "")
+            if !topic.is_empty() { caption(mut v, "topic", clip_text(topic, 46), t) }
+            v.space()
+            control(mut v, "search", tr(s, .Search), .Hug, t, false, .Open(.Search))
+            control(mut v, "pins", "Pins", .Hug, t, false, .Open(.Pins))
+            control(mut v, "toggle-members", tr(s, .Members), .Hug, t, s.members, .Members)
+        }
+        rule(mut v, "header-rule", t)
+        if s.unread != 0 {
+            control(mut v, "unread", "New unreads  ↓", .Fill, t, true, .Jump(s.unread))
+        }
+        if channel_kind(s, s.channel) == "voice" {
+            let card = surface(mut v, t.panel, 24.0, 12.0)
+            v.col("voice-stage", ui.Box { h: .Fill, style: card, gap: 12.0 }) { mut v =>
+                heading(mut v, "stage-name", channel_name(s, s.channel), t)
+                caption(mut v, "stage-caption", "Simulated voice room", t)
+                control(mut v, "join", if s.voice == s.channel { "Disconnect" } else { "Connect" }, .Hug, t, true, .Voice(if s.voice == s.channel { 0i64 } else { s.channel }))
+                control(mut v, "video", "Camera", .Hug, t, false, .Stub("Camera"))
+                control(mut v, "share", "Screen share", .Hug, t, false, .Stub("Screen share"))
+            }
+        } else {
+            message_window(s, t, mut v)
+            composer(s, t, mut v)
+        }
+    }
+}
+
+pub fn clip_text(value: str, limit: u64) -> str {
+    if value.len() <= limit { value.clone() }
+    else { "${value[0..value.floor_char_boundary(limit)]}…" }
+}
+
+fn scroll_messages(move ev: ui.InputEvent) -> ui.Reply<Action> {
+    match ev.kind {
+        .Wheel { dy, .. } if dy < 0.0 => .Send(.Page(-1))
+        .Wheel { dy, .. } if dy > 0.0 => .Send(.Page(1))
+        _ => .Pass
+    }
+}
+
+fn message_window(s: AppState, t: Chrome, mut v: ui.View<Action>) {
+    let padding = surface(mut v, t.base, 14.0, 0.0)
+    let feed = v.style(ui.Style { pad: ui.Insets.xy(14.0, 2.0) })
+    v.col("timeline", ui.Box { h: .Fill, style: padding, gap: 8.0 }) { mut v =>
+        v.row("history-tools", ui.Box { align: .Center, gap: 7.0 }) { mut v =>
+            if s.page > 0 { control(mut v, "older", "↑ Older", .Hug, t, false, .Page(-visible_count(s))) }
+            if channel_kind(s, s.channel) == "forum" {
+                caption(mut v, "forum", "WORKBENCH FORUM", t)
+                control(mut v, "post", "New topic", .Hug, t, false, .Create("thread"))
+            }
+            v.space()
+            if s.page + visible_count(s) < s.total {
+                control(mut v, "present", "Jump to present", .Hug, t, true, .Present)
+            } else {
+                caption(mut v, "count", "${s.total} local messages", t)
+            }
+        }
+        v.scroll("history-window", ui.Box { h: .Fill, style: feed }) { mut v =>
+            v.on_input_masked(ui.InputMask.of(.Wheel), scroll_messages)
+            v.col("feed", ui.Box { gap: if enabled(s, "compact") { 2.0 } else { 6.0 } }) { mut v =>
+                if s.total == 0 {
+                    heading(mut v, "empty", "#  ${channel_name(s, s.channel)}", t)
+                    caption(mut v, "start", "Start the conversation with a local message.", t)
+                }
+                let first = std.num.max(0i64, s.page - s.cache_start).to_u64()
+                let end = std.num.min(s.rows.len(), first + visible_count(s).to_u64())
+                for i in first..end {
+                    let row = s.rows[i]
+                    if enabled(s, "ignore:${row.author_id}") { continue }
+                    let grouped = i > first && s.rows[i - 1].author_id == row.author_id &&
+                        row.timestamp >= s.rows[i - 1].timestamp &&
+                        row.timestamp - s.rows[i - 1].timestamp <= 300
+                    message_row(s, row, grouped, t, mut v)
+                }
+            }
+        }
+    }
+}
+
+pub fn message_row(s: AppState, msg: bloodycord.models.CachedMessage, grouped: bool, t: Chrome, mut v: ui.View<Action>) {
+    let id = msg.id
+    let bg = if s.highlight == id || msg.content.contains("@Omar") { ui.Color.mix_srgb(t.base, t.accent, 0.15) } else { t.base }
+    let line = v.style(ui.Style { bg: .Some(bg), hover_bg: .Some(t.raised), radius: 8.0, pad: ui.Insets.xy(8.0, 4.0) })
+    v.row("message-${id}", ui.Box { gap: 8.0, style: line }) { mut v =>
+        v.on_right_click(.Menu(id))
+        if !enabled(s, "hide_avatars") {
+            if grouped { v.spacer("avatar-gap", .Fixed(34.0), .Fixed(1.0)) }
+            else {
+                let name = person_name(s, msg.author_id)
+                control(mut v, "avatar", initials(name), .Fixed(34.0), t, msg.author_id == 1, .Profile(msg.author_id))
+            }
+        }
+        v.col("text", ui.Box { gap: 3.0 }) { mut v =>
+            if !grouped {
+                v.row("byline", ui.Box { align: .Center, gap: 9.0 }) { mut v =>
+                    label(mut v, "author", person_name(s, msg.author_id), t.accent, 14.0, ui.FACE_SEMIBOLD)
+                    caption(mut v, "timestamp", clock_text(s, msg.timestamp), t)
+                    if enabled(s, "pin:${id}") { caption(mut v, "pin", "Pinned", t) }
+                }
+            }
+            let reply = std.num.parse_i64(preference(s, "reply:${id}", "0")) catch { _ => 0i64 }
+            if reply != 0 {
+                control(mut v, "reply", "↳  Reply to message ${reply}", .Hug, t, false, .Jump(reply))
+            }
+            let forward = std.num.parse_i64(preference(s, "forward:${id}", "0")) catch { _ => 0i64 }
+            if forward != 0 { caption(mut v, "forwarded", "Forwarded from message ${forward}", t) }
+            if msg.content.starts_with("[poll] ") {
+                poll_card(s, msg, t, mut v)
+            } else {
+                markdown_view(msg.content, id, s.reveal == id, t, mut v)
+            }
+            let thread = std.num.parse_i64(preference(s, "thread:${id}", "0")) catch { _ => 0i64 }
+            if thread != 0 {
+                control(mut v, "thread", "↳  ${channel_name(s, thread)}", .Hug, t, false, .Channel(thread))
+            }
+            if msg.content.contains("[attachment:") {
+                caption(mut v, "attach", "▧  Local attachment • preview only", t)
+            }
+            for sign in REACTIONS {
+                if enabled(s, "reaction:${id}:${sign}") {
+                    control(mut v, "react-${sign}", "${sign} 1", .Hug, t, true, .React(id, sign.clone()))
+                    if v.is_hovered(v.scope_id().child("react-${sign}")) {
+                        ui.kit.tooltip(mut v, "react-tip-${sign}", "View reactions · you", .Dark)
+                    }
+                }
+            }
+        }
+        control(mut v, "actions", "···", .Fixed(34.0), t, false, .Menu(id))
+    }
+}
+
+fn clock_text(s: AppState, timestamp: i64) -> str {
+    let stamp = if timestamp < 0 { 0i64 } else { timestamp }
+    let hour = (stamp / 3600) % 24
+    let minute = (stamp / 60) % 60
+    let sec = stamp % 60
+    let mm = if minute < 10 { "0${minute}" } else { "${minute}" }
+    let ss = if !enabled(s, "seconds") { "" } else if sec < 10 { ":0${sec}" } else { ":${sec}" }
+    if enabled(s, "twelve_hour") {
+        "${if hour % 12 == 0 { 12i64 } else { hour % 12 }}:${mm}${ss} ${if hour < 12 { "AM" } else { "PM" }} UTC"
+    } else {
+        "${if hour < 10 { "0${hour}" } else { "${hour}" }}:${mm}${ss} UTC"
+    }
+}
+
+pub fn markdown_view(content: str, id: i64, revealed: bool, t: Chrome, mut v: ui.View<Action>) {
+    let parts = markdown(content)
+    if parts.len() == 1 && parts[0].mark == .Text {
+        let value = parts[0].text
+        label(mut v, "markdown", value, t.ink, t.size, ui.FACE_REGULAR)
+        return
+    }
+    if content.len() <= 84 && !content.contains("\n") && !content.contains("```") {
+        v.row("markdown", ui.Box { gap: 0.0, align: .Center }) { mut v =>
+            for i in 0..parts.len() { fragment_view(parts[i], i, id, revealed, t, mut v, true) }
+        }
+    } else {
+        v.col("markdown", ui.Box { gap: 2.0 }) { mut v =>
+            for i in 0..parts.len() { fragment_view(parts[i], i, id, revealed, t, mut v, false) }
+        }
+    }
+}
+
+fn fragment_view(part: Fragment, i: u64, id: i64, revealed: bool, t: Chrome, mut v: ui.View<Action>, inline_run: bool) {
+    if part.mark == .Spoiler && !revealed {
+        control(mut v, "spoiler-${i}", "Reveal spoiler", .Hug, t, false, .Reveal(id))
+        return
+    }
+    let color = if part.mark == .Code || part.mark == .CodeBlock || part.mark == .Mention { t.accent } else { t.ink }
+    let face = if part.mark == .Code || part.mark == .CodeBlock { ui.FACE_MONO }
+        else if part.mark == .Bold || part.mark == .Mention { ui.FACE_BOLD }
+        else { ui.FACE_REGULAR }
+    let value = if part.mark == .Strike { "⟦${part.text}⟧" }
+        else if part.mark == .Underline { "▁ ${part.text}" }
+        else if part.mark == .Emphasis { "‹${part.text}›" }
+        else { part.text.clone() }
+    let style = ink(mut v, color, t.size, face)
+    if inline_run {
+        v.text_box("span-${i}", value, .Hug, .Hug, style)
+    } else if part.mark == .CodeBlock {
+        let frame = surface(mut v, t.rail, 8.0, 7.0)
+        v.col("codeblock-${i}", ui.Box { style: frame }) { mut v => v.text("code", value, style) }
+    } else {
+        v.text("span-${i}", value, style)
+    }
+}
+
+fn poll_card(s: AppState, row: bloodycord.models.CachedMessage, t: Chrome, mut v: ui.View<Action>) {
+    let id = row.id
+    let vote = preference(s, "vote:${id}", "")
+    let closed = enabled(s, "poll_closed:${id}")
+    let text = row.content[7..row.content.len()].clone()
+    let options = text.split("|")
+    if options.is_empty() { return }
+    let card = surface(mut v, t.raised, 10.0, 8.0)
+    v.col("poll", ui.Box { style: card, gap: 5.0 }) { mut v =>
+        label(mut v, "question", options[0], t.ink, 16.0, ui.FACE_SEMIBOLD)
+        for i in 1..options.len() {
+            control(mut v, "vote-${i}", "${options[i]}  ·  ${if vote == "${i}" { "1" } else { "0" }}",
+                .Hug, t, vote == "${i}", .Vote(id, i))
+        }
+        if closed { caption(mut v, "closed", "Poll closed", t) }
+        else if row.author_id == 1 {
+            control(mut v, "close-poll", "Close poll", .Hug, t, false, .Pref("poll_closed:${id}", "1"))
+        }
+    }
+}

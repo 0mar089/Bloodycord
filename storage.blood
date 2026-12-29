@@ -4,6 +4,7 @@ pub const DATABASE_DIR_SUFFIX: str = "/.local/share/bloodycord"
 pub const DATABASE_FILE: str = "/cache.db"
 
 pub fn database_dir() -> str needs { std.sys.Env } {
+    if std.sys.Env.var("BLOODYCORD_DATA_DIR") is .Some(dir) && !dir.is_empty() { return move dir }
     let home = std.sys.Env.var("HOME") ?? "."
     "${home}${DATABASE_DIR_SUFFIX}"
 }

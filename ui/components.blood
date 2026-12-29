@@ -1,0 +1,86 @@
+namespace bloodycord
+
+@derive(Copy)
+pub struct Chrome {
+    pub base: ui.Color,
+    pub panel: ui.Color,
+    pub accent: ui.Color,
+    pub ink: ui.Color,
+    pub dim: ui.Color,
+    pub edge: ui.Color,
+    pub raised: ui.Color,
+    pub rail: ui.Color,
+    pub motion: bool,
+    pub size: f32,
+}
+
+pub fn chrome(s: AppState) -> Chrome {
+    let p = palette(s)
+    let base = ui.Color.from_rgb(p.base, 1.0)
+    let ink = ui.Color.from_rgb(if p.light { 0x251f2b } else { 0xf4ebf6 }, 1.0)
+    let size = std.num.parse_u64(preference(s, "font", "14")) catch { _ => 14u64 }
+    Chrome {
+        base,
+        panel: ui.Color.from_rgb(p.panel, 1.0),
+        accent: ui.Color.from_rgb(p.accent, 1.0),
+        ink,
+        dim: ui.Color.mix_srgb(base, ink, if enabled(s, "contrast") { 0.9 } else { 0.66 }),
+        edge: ui.Color.mix_srgb(base, ink, 0.15),
+        raised: ui.Color.mix_srgb(base, ink, 0.075),
+        rail: ui.Color.mix_srgb(base, ui.Color.from_rgb(if p.light { 0xffffff } else { 0x000000 }, 1.0), 0.36),
+        motion: !enabled(s, "reduced_motion"),
+        size: std.num.clamp(size, 12u64, 24u64).to_f32(),
+    }
+}
+
+pub fn surface(mut v: ui.View<Action>, bg: ui.Color, pad: f32, radius: f32) -> ui.StyleId {
+    v.style(ui.Style { bg: .Some(bg), pad: ui.Insets.all(pad), radius })
+}
+pub fn ink(mut v: ui.View<Action>, color: ui.Color, size: f32, face: u8) -> ui.StyleId {
+    v.style(ui.Style { color: .Some(color), font: ui.Font.sized(size, face) })
+}
+pub fn label(mut v: ui.View<Action>, key: str, value: str, color: ui.Color, size: f32, face: u8) {
+    let style = ink(mut v, color, size, face)
+    v.text(key, value, style)
+}
+pub fn heading(mut v: ui.View<Action>, key: str, value: str, t: Chrome) {
+    label(mut v, key, value, t.ink, 23.0, ui.FACE_SEMIBOLD)
+}
+pub fn caption(mut v: ui.View<Action>, key: str, value: str, t: Chrome) {
+    label(mut v, key, value, t.dim, 12.0, ui.FACE_REGULAR)
+}
+pub fn control(mut v: ui.View<Action>, key: str, value: str, w: ui.Sizing, t: Chrome, active: bool, move action: Action) {
+    let bg = if active { ui.Color.mix_srgb(t.base, t.accent, 0.24) } else { t.raised }
+    let style = v.style(ui.Style {
+        bg: .Some(bg), color: .Some(if active { t.accent } else { t.ink }),
+        hover_bg: .Some(ui.Color.mix_srgb(bg, t.accent, 0.16)),
+        pressed_bg: .Some(ui.Color.mix_srgb(bg, t.accent, 0.28)),
+        pad: ui.Insets.xy(9.0, 3.0), radius: 8.0,
+        font: ui.Font.sized(13.0, ui.FACE_SEMIBOLD),
+    })
+    v.button_box(key, value, w, .Fixed(34.0), style, move action)
+}
+pub fn field_style(mut v: ui.View<Action>, t: Chrome) -> ui.FieldSpec {
+    let style = v.style(ui.Style {
+        bg: .Some(t.rail), color: .Some(t.ink), caret_ink: .Some(t.accent),
+        radius: 8.0, border: .Some(t.edge), border_w: 1.0,
+        pad: ui.Insets.xy(10.0, 6.0), font: ui.Font.sized(t.size, ui.FACE_REGULAR),
+    })
+    ui.FieldSpec { style, h: .Fixed(38.0) }
+}
+pub fn initials(name: str) -> str {
+    if name.is_empty() { "?" } else {
+        let mut_end = name.floor_char_boundary(1)
+        if mut_end > 0 { name[0..mut_end].clone() } else {
+            for c in name.chars() {
+                let b = if c < 0x800 { 2u64 } else if c < 0x10000 { 3u64 } else { 4u64 }
+                return name[0..b].clone()
+            }
+            "?"
+        }
+    }
+}
+pub fn rule(mut v: ui.View<Action>, key: str, t: Chrome) {
+    let style = surface(mut v, t.edge, 0.0, 0.0)
+    v.rect(key, ui.Box { h: .Fixed(1.0), style })
+}

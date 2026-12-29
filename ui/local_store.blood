@@ -1,0 +1,138 @@
+namespace bloodycord
+
+pub fn prepare_local() needs { sql.Db } fails { sql.Error } {
+    bloodycord.storage.ensure_schema()?
+    if sql"SELECT count(*) FROM servers".scalar<i64>()? == 0i64 {
+        bloodycord.storage.seed_cache()?
+    }
+    let _ = sql.migrate([
+        sql.Migration {
+            version: 3,
+            name: "local_ui_preferences",
+            up: "CREATE TABLE ui_preferences(key TEXT PRIMARY KEY, value TEXT NOT NULL); CREATE INDEX messages_window ON messages(channel_id, id);",
+        },
+    ])?
+    sql.exec_script("
+        INSERT OR IGNORE INTO servers(id,name,icon_url) VALUES(-1,'Local DMs','');
+        INSERT OR IGNORE INTO channels(id,server_id,name,type) VALUES
+          (-1,-1,'Mara','dm'),(-2,-1,'Niko','dm'),(-3,-1,'Night shift','group'),
+          (-4,-1,'Message requests','requests');
+        INSERT OR IGNORE INTO channels(id,server_id,name,type)
+          SELECT -5, id, 'workbench', 'forum' FROM servers WHERE id = 1;
+    ")?
+    let _ = sql.migrate([
+        sql.Migration {
+            version: 4,
+            name: "local_demo_conversations",
+            up: "INSERT OR IGNORE INTO messages(id,channel_id,author_id,content,timestamp) SELECT -1001,id,100,'**Welcome to the workbench.** Use New topic to start a local discussion.',1700000100 FROM channels WHERE id=-5;
+                INSERT OR IGNORE INTO messages(id,channel_id,author_id,content,timestamp) SELECT -1002,id,101,'[poll] What should we work on next? | Themes | Search | Keyboard shortcuts',1700000101 FROM channels WHERE id=-5;
+                INSERT OR IGNORE INTO messages(id,channel_id,author_id,content,timestamp) SELECT -1003,id,100,'Hey Omar! Try sending a message. **It stays on this device.**',1700000102 FROM channels WHERE id=-1;
+                INSERT OR IGNORE INTO messages(id,channel_id,author_id,content,timestamp) SELECT -1004,id,101,'Here is a spoiler: ||there is no network connection||',1700000103 FROM channels WHERE id=-2;
+                INSERT OR IGNORE INTO messages(id,channel_id,author_id,content,timestamp) SELECT -1005,id,102,'Night shift is open. Try `/poll` in the composer.',1700000104 FROM channels WHERE id=-3;",
+        },
+    ])?
+}
+
+pub fn refresh_navigation(mut s: AppState) needs { sql.Db } fails { sql.Error } {
+    s.servers = sql"SELECT id,name,icon_url FROM servers WHERE id > 0 ORDER BY id".query_as<bloodycord.models.CachedServer>()?
+    s.channels = sql"SELECT id,server_id,name,type AS channel_type FROM channels ORDER BY CASE WHEN server_id < 0 THEN -id ELSE id END,id".query_as<bloodycord.models.CachedChannel>()?
+}
+
+pub fn initial_state() -> AppState needs { sql.Db } fails { sql.Error } {
+    let s = AppState { servers: [], channels: [] }
+    refresh_navigation(mut s)?
+    s.prefs = sql"SELECT key,value FROM ui_preferences ORDER BY key".query_as<Preference>()?
+    let initial = std.num.parse_i64(preference(s, "channel", "1")) catch { _ => 1i64 }
+    select_channel(mut s, if channel_kind(s, initial) == "" { 1i64 } else { initial })?
+    s.history.push(s.channel)
+    move s
+}
+
+pub fn save_pref(mut s: AppState, key: str, value: str) needs { sql.Db } fails { sql.Error } {
+    if preference(s, key, "\u{1}") == value { return }
+    let _ = sql"INSERT INTO ui_preferences(key,value) VALUES($key,$value) ON CONFLICT(key) DO UPDATE SET value=excluded.value".exec()?
+    for row in mut s.prefs {
+        if row.key == key {
+            row.value = value.clone()
+            return
+        }
+    }
+    s.prefs.push(Preference { key: key.clone(), value: value.clone() })
+}
+
+pub fn select_channel(mut s: AppState, id: i64) needs { sql.Db } fails { sql.Error } {
+    for channel in s.channels {
+        if channel.id == id {
+            s.server = if channel.server_id < 0 { 0i64 } else { channel.server_id }
+            s.channel = id
+            s.panel = .Chat
+            s.draft = preference(s, "draft:${id}", "")
+            s.reply = 0
+            s.reply_text = ""
+            s.edit = 0
+            s.reveal = 0
+            s.unread = 0
+            s.typing = false
+            s.highlight = 0
+            s.picker = .Closed
+            s.rows.clear()
+            s.cache_start = 0
+            save_pref(mut s, "channel", "${id}")?
+            read_window(mut s, std.i64.MAX, true)?
+            return
+        }
+    }
+}
+
+pub fn read_window(mut s: AppState, position: i64, invalidate: bool) needs { sql.Db } fails { sql.Error } {
+    let channel = s.channel
+    if invalidate {
+        s.total = sql"SELECT count(*) FROM messages WHERE channel_id=$channel".scalar<i64>()?
+    }
+    let visible = visible_count(s)
+    s.page = window_start(s.total, position, visible)
+    if invalidate || s.page < s.cache_start || std.num.min(s.total, s.page + visible) > s.cache_start + s.rows.len().to_i64() {
+        let start = std.num.max(0i64, s.page - 25)
+        let limit = visible + 50
+        s.rows = sql"SELECT id,channel_id,author_id,content,timestamp FROM messages WHERE channel_id=$channel ORDER BY id LIMIT $limit OFFSET $start".query_as<bloodycord.models.CachedMessage>()?
+        s.cache_start = start
+    }
+    s.revisions += 1
+}
+
+pub fn put_message(channel: i64, author: i64, content: str) -> i64 needs { sql.Db } fails { sql.Error } {
+    sql"INSERT INTO messages(channel_id,author_id,content,timestamp) VALUES($channel,$author,$content,CAST(strftime('%s','now') AS INTEGER)) RETURNING id".scalar<i64>()?
+}
+
+pub fn jump(mut s: AppState, id: i64) needs { sql.Db } fails { sql.Error } {
+    let found = sql"SELECT channel_id FROM messages WHERE id=$id".scalar_opt<i64>()?
+    if found is .Some(channel) {
+        if channel != s.channel { select_channel(mut s, channel)? }
+        let offset = sql"SELECT count(*) FROM messages WHERE channel_id=$channel AND id<$id".scalar<i64>()?
+        s.highlight = id
+        s.panel = .Chat
+        read_window(mut s, offset, true)?
+    } else { s.info = "This message is unavailable." }
+}
+
+pub fn message_text(id: i64) -> str needs { sql.Db } fails { sql.Error } {
+    sql"SELECT content FROM messages WHERE id=$id".scalar_opt<str>()? ?? ""
+}
+
+pub fn search(mut s: AppState) needs { sql.Db } fails { sql.Error } {
+    let filters = search_filters(s.query, s.channel)
+    let query = filters.text
+    let author = filters.author
+    let channel = filters.channel
+    let after = filters.after
+    let before = filters.before
+    let attachment = filters.attachment
+    let oldest = s.search_oldest
+    let offset = s.search_page * 16
+    s.results = sql"SELECT id,channel_id,author_id,content,timestamp FROM messages
+       WHERE ($channel=0 OR channel_id=$channel) AND ($author=0 OR author_id=$author)
+        AND timestamp >= $after AND timestamp <= $before
+        AND instr(lower(content),lower($query)) > 0
+        AND ($attachment=0 OR content LIKE '%[attachment:%')
+       ORDER BY CASE WHEN $oldest THEN id END ASC,id DESC LIMIT 17 OFFSET $offset".query_as<bloodycord.models.CachedMessage>()?
+}

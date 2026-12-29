@@ -1,0 +1,71 @@
+namespace bloodycord
+
+pub fn rail_button(s: AppState, t: Chrome, mut v: ui.View<Action>, id: i64, name: str, move action: Action) {
+    let key = "rail-${id}"
+    let active = s.server == id
+    let fill = if active { ui.Color.mix_srgb(t.base, t.accent, 0.35) } else { t.raised }
+    let style = v.style(ui.Style {
+        bg: .Some(fill), hover_bg: .Some(ui.Color.mix_srgb(fill, t.accent, 0.22)),
+        radius: 14.0, corners: .Squircle,
+        text_align: .Some(.Center), color: .Some(if active { t.accent } else { t.ink }),
+        font: ui.Font.sized(18.0, ui.FACE_SEMIBOLD),
+    })
+    let mark = if id == 0 { "⌂" } else if enabled(s, "unread_server:${id}") { "•${initials(name)}" } else { initials(name) }
+    v.button_box(key, mark, .Fill, .Fixed(46.0), style, move action)
+    if id > 0 {
+        v.on_right_click(.RailMenu(id))
+        v.on_input_masked(ui.InputMask.of(.Down), |move ev| {
+            match ev.kind {
+                .Down { button: .Middle, .. } => .Send(.ReadServer(id))
+                _ => .Pass
+            }
+        })
+    }
+    if v.is_hovered(v.scope_id().child(key)) {
+        ui.kit.tooltip(mut v, "tip-${id}", clip_text(name, 44), .Dark)
+    }
+}
+
+pub fn rail_servers(s: AppState, t: Chrome, mut v: ui.View<Action>) {
+    let listed = s.servers.clone()
+    listed.sort_by() { a, b =>
+        let a_rank = std.num.parse_i64(preference(s, "rail-order:${a.id}", "${a.id}")) catch { _ => a.id }
+        let b_rank = std.num.parse_i64(preference(s, "rail-order:${b.id}", "${b.id}")) catch { _ => b.id }
+        if a_rank < b_rank { .Less } else if a_rank > b_rank { .Greater } else { .Equal }
+    }
+    let folder = preference(s, "folder-name", "")
+    for i in 0..listed.len() {
+        let server = listed[i]
+        if !folder.is_empty() && enabled(s, "folder-member:${server.id}") { continue }
+        rail_entry(s, t, listed, i, mut v)
+    }
+    if !folder.is_empty() {
+        let folder_t = t
+        folder_t.accent = ui.Color.from_rgb(parse_hex(preference(s, "folder-color", "")) ?? palette(s).accent, 1.0)
+        control(mut v, "folder", "▣", .Fill, folder_t, s.folder_open, .ToggleFolder)
+        v.on_right_click(.RailMenu(0))
+        if v.is_hovered(v.scope_id().child("folder")) {
+            ui.kit.tooltip(mut v, "folder-tip", clip_text(folder, 40), .Dark)
+        }
+        if s.folder_open {
+            for i in 0..listed.len() {
+                if enabled(s, "folder-member:${listed[i].id}") { rail_entry(s, t, listed, i, mut v) }
+            }
+        }
+    }
+}
+fn rail_entry(s: AppState, t: Chrome, listed: [bloodycord.models.CachedServer], index: u64, mut v: ui.View<Action>) {
+    let id = listed[index].id
+    let previous = if index > 0 { listed[index - 1].id } else { id }
+    let next = if index + 1 < listed.len() { listed[index + 1].id } else { id }
+    v.col("rail-entry-${id}", ui.Box {}) { mut v =>
+        rail_button(s, t, mut v, id, listed[index].name, .Server(id))
+        v.on_drag() { ev =>
+            if ev.kind != .End { .None }
+            else if ev.dy > 26.0 && next != id { .Some(.SwapServers(id, next)) }
+            else if ev.dy < -26.0 && previous != id { .Some(.SwapServers(id, previous)) }
+            else if ev.dx > 30.0 { .Some(.MoveToFolder(id)) }
+            else { .Some(.Server(id)) }
+        }
+    }
+}

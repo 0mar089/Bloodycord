@@ -1,0 +1,163 @@
+namespace bloodycord
+
+pub const SETTINGS_PAGES: [str; 14] = [
+    "My Account", "Profiles", "Appearance", "Accessibility", "Voice & Video",
+    "Notifications", "Advanced", "Keybinds", "Language & Time", "Themes", "Plugins",
+    "Connected Apps", "Game Activity", "About",
+]
+
+pub fn pref_field(s: AppState, key: str, hint: str, t: Chrome, mut v: ui.View<Action>) {
+    caption(mut v, "label-${key}", hint, t)
+    let spec = field_style(mut v, t)
+    v.field(key, hint, preference(s, key, ""), spec, |move text| .Pref(key.clone(), move text))
+}
+
+pub fn settings_view(s: AppState, t: Chrome, mut v: ui.View<Action>) {
+    let nav = surface(mut v, t.rail, 10.0, 10.0)
+    v.row("settings-layout", ui.Box { h: .Fill, gap: 14.0 }) { mut v =>
+        v.scroll("settings-sidebar", ui.Box { w: .Fixed(176.0), h: .Fill, style: nav }) { mut v =>
+            v.col("settings-nav", ui.Box { gap: 5.0 }) { mut v =>
+                for i in 0..SETTINGS_PAGES.len() {
+                    let name = match i { 2 => tr(s, .Appearance), 8 => tr(s, .Language), 9 => tr(s, .Themes), _ => SETTINGS_PAGES[i].clone() }
+                    control(mut v, "page-${i}", name, .Fill, t, s.settings == i, .Settings(i))
+                }
+            }
+        }
+        v.scroll("settings-main", ui.Box { h: .Fill }) { mut v =>
+            v.col("settings-content", ui.Box { gap: 9.0 }) { mut v =>
+                heading(mut v, "page-title", SETTINGS_PAGES[s.settings], t)
+                settings_page(s, t, mut v)
+            }
+        }
+    }
+}
+
+fn settings_page(s: AppState, t: Chrome, mut v: ui.View<Action>) {
+    match s.settings {
+        0 => {
+            pref_field(s, "username", "Display name", t, mut v)
+            control(mut v, "connections", "Connected apps", .Hug, t, false, .Settings(11))
+            control(mut v, "logout", "Log out", .Hug, t, false, .Stub("Account logout"))
+        }
+        1 => {
+            pref_field(s, "bio", "Bio", t, mut v)
+            pref_field(s, "server_tag", "Server tag", t, mut v)
+            pref_field(s, "profile_style", "Name style", t, mut v)
+            control(mut v, "view", "Preview profile", .Hug, t, false, .Profile(1))
+        }
+        2 => {
+            pref_field(s, "font", "Chat text size · 12–24", t, mut v)
+            pref_field(s, "background", "Custom chat background · #RRGGBB", t, mut v)
+            toggle_pref(s, "compact", "Compact messages", t, mut v)
+            toggle_pref(s, "activity", "Member activity cards", t, mut v)
+            control(mut v, "theme-page", tr(s, .Themes), .Hug, t, false, .Settings(9))
+        }
+        3 => {
+            toggle_pref(s, "compact", "Compact messages", t, mut v)
+            toggle_pref(s, "hide_avatars", "Hide avatars", t, mut v)
+            toggle_pref(s, "reduced_motion", "Reduced motion", t, mut v)
+            toggle_pref(s, "contrast", "Higher text contrast", t, mut v)
+        }
+        4 => {
+            caption(mut v, "devices", "Audio and camera controls · simulated", t)
+            pref_field(s, "mic_device", "Microphone name", t, mut v)
+            pref_field(s, "speaker_device", "Speaker name", t, mut v)
+            pref_field(s, "camera_device", "Camera name", t, mut v)
+            pref_field(s, "ptt", "Push-to-talk combination", t, mut v)
+            pref_field(s, "bitrate", "Bitrate (kbps)", t, mut v)
+            for flag in ["Noise suppression", "Echo cancellation", "Voice activity", "Raw microphone", "Stereo"] {
+                toggle_pref(s, flag, flag, t, mut v)
+            }
+            control(mut v, "mic-test", "Test microphone", .Hug, t, false, .Stub("Microphone test"))
+        }
+        5 => {
+            toggle_pref(s, "mute:${s.server}", "Mute server", t, mut v)
+            toggle_pref(s, "mute_channel:${s.channel}", "Mute channel", t, mut v)
+            control(mut v, "open-inbox", tr(s, .Inbox), .Hug, t, false, .Open(.Inbox))
+        }
+        6 => advanced(s, t, mut v)
+        7 => {
+            for i in 0..SHORTCUTS.len() {
+                let key = "key:${i}"
+                let text = preference(s, key, DEFAULT_KEYS[i])
+                caption(mut v, "key-label-${i}", SHORTCUTS[i], t)
+                let spec = field_style(mut v, t)
+                v.field("key-${i}", SHORTCUTS[i], text, spec, |move value| .Pref(key.clone(), move value))
+                if parse_shortcut(text).is_none() {
+                    caption(mut v, "invalid-${i}", "Enter a key such as Ctrl+k or Shift+PageUp.", t)
+                }
+            }
+        }
+        8 => {
+            let language = preference(s, "language", "0")
+            for i in 0..LANGUAGES.len() {
+                control(mut v, "lang-${i}", LANGUAGES[i], .Fill, t, language == "${i}", .Pref("language", "${i}"))
+            }
+            toggle_pref(s, "twelve_hour", "12-hour time", t, mut v)
+            toggle_pref(s, "seconds", "Show seconds", t, mut v)
+        }
+        9 => themes_view(s, t, mut v)
+        10 => {
+            pref_field(s, "plugin_url", "Plugin Git URL", t, mut v)
+            toggle_pref(s, "plugin_commands", "Allow local commands (preview)", t, mut v)
+            control(mut v, "install-plugin", "Install", .Hug, t, false, .Stub("Plugin runtime"))
+        }
+        11 => {
+            caption(mut v, "linked", "No connected apps", t)
+            control(mut v, "link-app", "Connect an app", .Hug, t, false, .Stub("Connected Apps"))
+        }
+        12 => {
+            toggle_pref(s, "activity", "Show local activity cards", t, mut v)
+            control(mut v, "detect", "Detect games", .Hug, t, false, .Stub("Game detection"))
+            control(mut v, "spotify", "Connect Spotify", .Hug, t, false, .Stub("Spotify"))
+        }
+        _ => {
+            label(mut v, "version", "Bloodycord · 0.0.3-ui-alpha", t.ink, 17.0, ui.FACE_SEMIBOLD)
+            caption(mut v, "about", "Blood 0.0.26 · License pending", t)
+            control(mut v, "updates", "Check for updates", .Hug, t, false, .Stub("Automatic updates"))
+        }
+    }
+}
+
+fn advanced(s: AppState, t: Chrome, mut v: ui.View<Action>) {
+    control(mut v, "mock", if enabled(s, "mock") { "Stop mock events" } else { "Start mock events" }, .Hug, t, enabled(s, "mock"), .StartMock)
+    caption(mut v, "rss", "RSS  ${s.rss}", t)
+    caption(mut v, "cpu", "CPU  ${s.cpu}", t)
+    caption(mut v, "startup", "Cache initialization  ${s.startup_ms} ms", t)
+    caption(mut v, "database", "Database file  ${s.db_bytes} bytes", t)
+    caption(mut v, "cache", "Message buffer  ${s.rows.len()} rows", t)
+    pref_field(s, "proxy", "Network proxy (preview)", t, mut v)
+    label(mut v, "logs", "Session log", t.ink, 17.0, ui.FACE_SEMIBOLD)
+    if s.log.is_empty() { caption(mut v, "empty-logs", "No events have been recorded.", t) }
+    for i in 0..s.log.len() { caption(mut v, "log-${i}", s.log[i], t) }
+    label(mut v, "ignored", "Ignored users", t.ink, 17.0, ui.FACE_SEMIBOLD)
+    for id in [100i64, 101i64, 102i64, 200i64, 201i64] {
+        if enabled(s, "ignore:${id}") {
+            control(mut v, "unignore-${id}", "Unignore ${person_name(s, id)}", .Hug, t, false, .Pref("ignore:${id}", "0"))
+        }
+    }
+    caption(mut v, "crashes", "Issue tracker: github.com/0mar089/Bloodycord/issues", t)
+}
+
+fn themes_view(s: AppState, t: Chrome, mut v: ui.View<Action>) {
+    toggle_pref(s, "custom_theme", "Custom palette", t, mut v)
+    if enabled(s, "custom_theme") {
+        pref_field(s, "accent", "Accent · #RRGGBB", t, mut v)
+        pref_field(s, "background", "Chat background · #RRGGBB", t, mut v)
+    }
+    v.row("theme-actions", ui.Box { gap: 5.0 }) { mut v =>
+        control(mut v, "rollback", "Roll back", .Hug, t, false, .Pref("theme", preference(s, "previous_theme", "0")))
+        control(mut v, "reset", "Reset theme", .Hug, t, false, .RestoreTheme)
+    }
+    for i in 0..PALETTES.len() {
+        let p = PALETTES[i]
+        v.row("theme-${i}", ui.Box { gap: 7.0, align: .Center }) { mut v =>
+            let swatch = surface(mut v, ui.Color.from_rgb(p.accent, 1.0), 0.0, 5.0)
+            v.rect("swatch", ui.Box { w: .Fixed(22.0), h: .Fixed(22.0), style: swatch })
+            label(mut v, "name", p.name, t.ink, 14.0, ui.FACE_SEMIBOLD)
+            v.space()
+            control(mut v, "try", "Try 30s", .Hug, t, s.theme_preview == .Some(i), .TryTheme(i))
+            control(mut v, "apply", "Apply", .Hug, t, preference(s, "theme", "0") == "${i}", .Theme(i))
+        }
+    }
+}

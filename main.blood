@@ -1,74 +1,69 @@
 namespace bloodycord
 
-@derive(Copy, Eq) enum Msg { SelectHome, SelectChannel, ToggleMembers }
-struct State { cache: bloodycord.models.AppState, members: bool = true }
+struct Desktop {
+    state: AppState,
+    pending: Vec<Action> = [],
+    effects: ui.Cmds<Action> = ui.Cmds.new<Action>(),
+}
 
-fn draw(s: State, mut v: ui.View<Msg>) {
-    let t = ui.Theme.dark()
-    let bg = v.style(ui.Style { bg: .Some(t.bg), pad: ui.Insets.all(0.0) })
-    let rail = v.style(ui.Style { bg: .Some(t.surface), pad: ui.Insets.all(12.0) })
-    let sidebar = v.style(ui.Style { bg: .Some(t.bg), pad: ui.Insets.all(16.0) })
-    let header = v.style(ui.Style { bg: .Some(t.surface), pad: ui.Insets.all(16.0) })
-    let muted = v.style(ui.Style { color: .Some(t.muted) })
-    let title = v.style(ui.Style { font: ui.Font.sized(18.0, ui.FACE_SEMIBOLD) })
-    let card = v.style(ui.Style { bg: .Some(t.surface), radius: 10.0, pad: ui.Insets.all(16.0) })
-    v.row("window", ui.Box { h: .Fill, style: bg }) { mut v =>
-        v.col("rail", ui.Box { w: .Fixed(72.0), h: .Fill, gap: 12.0, style: rail }) { mut v =>
-            v.button("home", "●", .SelectHome)
-            v.button("server", "BC", .SelectHome)
-            v.button("server2", "+", .SelectHome)
-        }
-        v.col("channels", ui.Box { w: .Fixed(220.0), h: .Fill, gap: 14.0, style: sidebar }) { mut v =>
-            v.text("server-name", "Bloodycord", title)
-            v.text("category", "TEXT CHANNELS", muted)
-            v.button("general", "#  general", .SelectChannel)
-            v.button("announcements", "#  announcements", .SelectChannel)
-            v.text("voice-category", "VOICE CHANNELS", muted)
-            v.button("lounge", "◖  lounge   0", .SelectChannel)
-            v.space()
-            v.text("user", "omar  ·  online", muted)
-        }
-        v.col("content", ui.Box { h: .Fill, gap: 0.0 }) { mut v =>
-            v.row("header", ui.Box { h: .Fixed(58.0), align: .Center, style: header }) { mut v =>
-                v.text("channel", "#  general", title)
-                v.space()
-                v.button("members", if s.members { "Hide members" } else { "Show members" }, .ToggleMembers)
-            }
-            v.col("messages", ui.Box { h: .Fill, gap: 12.0, style: sidebar }) { mut v =>
-                v.text("welcome", "Welcome to Bloodycord", title)
-                v.text("note", "A lightweight Blood client shell. Network access is intentionally disabled in this phase.", muted)
-                for i in 0..s.cache.messages.len() {
-                    v.col("message-${i}", ui.Box { style: card }) { mut v =>
-                        v.text("author", "user ${s.cache.messages[i].author_id}", title)
-                        v.text("body", s.cache.messages[i].content, muted)
-                    }
-                }
-                v.space()
-                v.text("composer", "Message #general  ·  local demo", muted)
-            }
-        }
-        if s.members {
-            v.col("members-panel", ui.Box { w: .Fixed(190.0), h: .Fill, gap: 12.0, style: sidebar }) { mut v =>
-                v.text("members-title", "MEMBERS — 1", muted)
-                v.text("member", "●  omar", title)
-                v.text("status", "online", muted)
-            }
+impl ui.App<Action> for Desktop {
+    fn draw(s: Desktop, mut v: ui.View<Action>) { shell(s.state, mut v) }
+    fn on(mut s: Desktop, msg: Action, mut cmds: ui.Cmds<Action>) {
+        if msg is .FlushEffects {
+            s.effects.drain() { move effect => cmds.push(move effect) }
+        } else {
+            s.pending.push(msg.clone())
         }
     }
 }
 
-fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
-    match msg {
-        .ToggleMembers => s.members = !s.members
-        .SelectHome => ()
-        .SelectChannel => ()
+fn run_local() -> u8 needs { sql.Db, std.sys.Fs, std.sys.Env, std.sys.Process, ui.WindowHost } fails { sql.Error } {
+    let before = std.perf.now_ns()
+    prepare_local()?
+    let state = initial_state()?
+    state.startup_ms = (std.perf.now_ns() - before) / 1_000_000
+    let win = ui.Window.open(1280.0, 800.0, "Bloodycord", .Dark, .Standard {})
+    if !win.is_open() { return 2u8 }
+    defer win.close()
+    let scene = ui.Scene.new<Action>(1280.0, 800.0)
+    let app = Desktop { state: move state }
+    if enabled(app.state, "mock") { app.effects.after(std.time.millis(2500), .Tick(0)) }
+    ui.dispatch(mut scene, mut app, .FlushEffects)
+    let events: [ui.engine.HostEvent; 96] = [ui.engine.HostEvent { kind: 0u32, mods: 0u32, a: 0, b: 0, t_ns: 0u64 }; 96]
+    loop {
+        let frame = scene.step_host(app, mut win)
+        if frame != ui.engine.FrameKind.Idle || win.has_pending_submit() {
+            let active = scene.wants_frame()
+            let _ = win.present(mut scene, frame, active)
+        }
+        let wait_ms = if scene.wants_frame() { 16u64 } else { 100u64 }
+        if !win.poll_inputs(wait_ms, mut events, mut scene, mut app, ui.OutlineText {}) { break }
+        if !app.pending.is_empty() {
+            let pending = std.mem.take(mut app.pending)
+            for action in move pending {
+                if action is .Copy(value) {
+                    if win.clipboard_write(value) { app.state.info = "Copied to clipboard." }
+                    continue
+                }
+                update(mut app.state, move action, mut app.effects) catch { error => {
+                    app.state.info = "Local storage error: ${std.text.show(error)}"
+                    add_log(mut app.state, app.state.info.clone())
+                } }
+            }
+            ui.dispatch(mut scene, mut app, .FlushEffects)
+        }
     }
-    move cmds
+    0u8
 }
 
 pub fn main() -> u8 {
     provide { std.sys.Host } {
-        let cache = bloodycord.storage.load_startup() catch { _ => bloodycord.models.empty_state() }
-        provide { ui.WindowHost } { ui.run("Bloodycord", 1180.0, 720.0, State { cache }, draw, on) }
+        let path = bloodycord.storage.database_path()
+        try {
+            provide { sql.sqlite.Open(path, .{}), ui.WindowHost } { run_local()? }
+        } catch { error => {
+            std.sys.Stdio.eprintln("Bloodycord: could not open local workspace: ${std.text.show(error)}")
+            1u8
+        } }
     }
 }

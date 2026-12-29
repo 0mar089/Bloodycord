@@ -1,0 +1,29 @@
+namespace bloodycord
+
+pub fn profile_view(s: AppState, t: Chrome, mut v: ui.View<Action>) {
+    let id = s.profile
+    let name = person_name(s, id)
+    let banner = surface(mut v, ui.Color.mix_srgb(t.base, t.accent, 0.28), 16.0, 12.0)
+    v.col("banner", ui.Box { style: banner, gap: 6.0 }) { mut v =>
+        heading(mut v, "profile-name", name, t)
+        caption(mut v, "profile-meta", if id == 1 { preference(s, "presence", "Online") } else { "Night shift · Local profile" }, t)
+        let bio = preference(s, if id == 1 { "bio" } else { "note:${id}" }, "")
+        if !bio.is_empty() { label(mut v, "bio", bio, t.ink, 15.0, ui.FACE_REGULAR) }
+    }
+    if id == 1 {
+        pref_field(s, "custom_status", "Custom status", t, mut v)
+        v.row("states", ui.Box { gap: 6.0 }) { mut v =>
+            for status in ["Online", "Idle", "Do not disturb", "Invisible"] {
+                control(mut v, status, status, .Hug, t, preference(s, "presence", "Online") == status, .Pref("presence", status.clone()))
+            }
+        }
+        control(mut v, "edit-profile", "Edit profile", .Hug, t, true, .Settings(1))
+    } else {
+        pref_field(s, "note:${id}", "Private note", t, mut v)
+        pref_field(s, "nickname:${id}", "Nickname", t, mut v)
+        toggle_pref(s, "ignore:${id}", "Ignore messages", t, mut v)
+        if id == 100 || id == 101 {
+            control(mut v, "dm", "Message", .Hug, t, true, .Channel(if id == 100 { -1i64 } else { -2i64 }))
+        }
+    }
+}

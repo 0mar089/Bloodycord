@@ -1,0 +1,190 @@
+namespace bloodycord
+
+pub fn overlay(s: AppState, t: Chrome, mut v: ui.View<Action>) {
+    let dark = v.style(ui.Style {
+        bg: .Some(ui.Color.srgb(12, 8, 15, 0.74)), overlay: true, blocks_input: true,
+        pad: ui.Insets.all(18.0), fade_enter: t.motion, fade_exit: t.motion,
+    })
+    let interior = v.style(ui.Style {
+        bg: .Some(t.panel), border: .Some(t.edge), border_w: 1.0, radius: 14.0,
+        pad: ui.Insets.all(16.0), clip_children: true,
+    })
+    v.col("overlay", ui.Box { h: .Fill, style: dark, align: .Center, justify: .Center }) { mut v =>
+        v.col("dialog", ui.Box { w: .Fill, h: .Fill, max_w: 860.0, style: interior, gap: 12.0 }) { mut v =>
+            v.key(.Escape, ui.Mods {}, .Close)
+            v.row("dialog-head", ui.Box { align: .Center, gap: 8.0 }) { mut v =>
+                heading(mut v, "dialog-title", panel_title(s), t)
+                v.space()
+                control(mut v, "close", tr(s, .Close), .Hug, t, false, .Close)
+            }
+            rule(mut v, "dialog-rule", t)
+            if s.panel == .Settings {
+                settings_view(s, t, mut v)
+            } else {
+                if s.panel == .Search || s.panel == .Switcher {
+                    let spec = field_style(mut v, t)
+                    v.field("query", if s.panel == .Search { "Search messages" } else { "Find a server, channel or DM" }, s.query, spec, |move text| .Query(move text))
+                }
+                v.scroll("dialog-scroll", ui.Box { h: .Fill }) { mut v =>
+                    v.col("dialog-content", ui.Box { gap: 9.0 }) { mut v =>
+                        dialog_content(s, t, mut v)
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn panel_title(s: AppState) -> str {
+    match s.panel {
+        .Settings => tr(s, .Settings)
+        .Search => tr(s, .Search)
+        .Switcher => "Quick switcher"
+        .Pins => "Pinned messages"
+        .Inbox => tr(s, .Inbox)
+        .Profile => "Profile"
+        .Menu => "Message actions"
+        .Delete => "Delete message?"
+        .Create => "Local ${s.create_kind}"
+        .Help => "Keyboard shortcuts"
+        .Browse => "Browse channels"
+        .Discovery => "Server discovery"
+        .ServerSettings => "Server settings"
+        .ChannelSettings => "Channel settings"
+        .Events => "Scheduled events"
+        .RailMenu => "Server rail"
+        .Peek => "#${channel_name(s, s.selected)}"
+        _ => "Bloodycord"
+    }
+}
+
+fn dialog_content(s: AppState, t: Chrome, mut v: ui.View<Action>) {
+    match s.panel {
+        .Search => search_view(s, t, mut v)
+        .Switcher => switcher(s, t, mut v)
+        .Pins => {
+            if s.results.is_empty() { caption(mut v, "empty", "No pinned messages in this channel.", t) }
+            for row in s.results {
+                control(mut v, "pin-${row.id}", clip_text(row.content, 95), .Fill, t, false, .Jump(row.id))
+            }
+        }
+        .Inbox => {
+            if s.unread != 0 && !enabled(s, "mute:${s.server}") && !enabled(s, "mute_channel:${s.channel}") {
+                control(mut v, "read", "Unread · #${channel_name(s, s.channel)}", .Fill, t, true, .Jump(s.unread))
+                control(mut v, "clear", "Mark read", .Hug, t, false, .Present)
+            } else { caption(mut v, "caught-up", "You’re caught up.", t) }
+        }
+        .Profile => profile_view(s, t, mut v)
+        .Menu => message_menu(s, t, mut v)
+        .Delete => {
+            caption(mut v, "confirm", "Your message will be removed from the local cache.", t)
+            control(mut v, "delete", "Delete message", .Hug, t, true, .Confirm)
+        }
+        .Create => create_view(s, t, mut v)
+        .Help => {
+            for i in 0..SHORTCUTS.len() {
+                caption(mut v, "bind-${i}", "${preference(s, "key:${i}", DEFAULT_KEYS[i])}  ·  ${SHORTCUTS[i]}", t)
+            }
+            caption(mut v, "escape", "Escape · close panel / mark read at present", t)
+            caption(mut v, "enter", "Enter · send   /   Shift+Enter · new line", t)
+            control(mut v, "customize", "Customize shortcuts", .Hug, t, false, .Settings(7))
+        }
+        .Browse => browse_channels(s, t, mut v)
+        .Events => {
+            heading(mut v, "name", "Night shift meetup", t)
+            caption(mut v, "description", "A sample scheduled event in the local workspace.", t)
+            toggle_pref(s, "meetup:${s.server}", "Interested", t, mut v)
+        }
+        .Discovery => {
+            for server in s.servers {
+                control(mut v, "discover-${server.id}", server.name, .Fill, t, false, .Server(server.id))
+            }
+            control(mut v, "create-server", "Create local server", .Hug, t, true, .Create("server"))
+        }
+        .ServerSettings => server_settings(s, t, mut v)
+        .ChannelSettings => channel_settings(s, t, mut v)
+        .RailMenu => rail_menu(s, t, mut v)
+        .Peek => {
+            if s.results.is_empty() { caption(mut v, "empty-peek", "No cached messages.", t) }
+            for row in s.results {
+                label(mut v, "peek-${row.id}", "${person_name(s, row.author_id)}  ${clip_text(row.content, 150)}", t.ink, 14.0, ui.FACE_REGULAR)
+            }
+        }
+        _ => {}
+    }
+}
+
+fn search_view(s: AppState, t: Chrome, mut v: ui.View<Action>) {
+    v.row("filters", ui.Box { gap: 6.0 }) { mut v =>
+        for filter in ["from:", "in:here", "has:attachment", "after:", "before:"] {
+            control(mut v, filter, filter, .Hug, t, s.query.contains(filter), .Query("${s.query} ${filter}"))
+        }
+    }
+    v.row("search-controls", ui.Box { gap: 6.0 }) { mut v =>
+        control(mut v, "order", if s.search_oldest { "Oldest first" } else { "Newest first" }, .Hug, t, false, .SortSearch)
+        if s.search_page > 0 { control(mut v, "prev", "Previous", .Hug, t, false, .SearchPage(-1)) }
+        if s.results.len() > 16 { control(mut v, "next", "Next", .Hug, t, false, .SearchPage(1)) }
+    }
+    caption(mut v, "filter-help", "Use author/channel IDs and YYYY-MM-DD or Unix seconds for dates.", t)
+    if s.results.is_empty() { caption(mut v, "no-results", "No matching messages.", t) }
+    for i in 0..std.num.min(s.results.len(), 16u64) {
+        let row = s.results[i]
+        caption(mut v, "where-${row.id}", "#${channel_name(s, row.channel_id)} · ${person_name(s, row.author_id)}", t)
+        control(mut v, "result-${row.id}", clip_text(row.content, 120), .Fill, t, false, .Jump(row.id))
+    }
+}
+
+fn switcher(s: AppState, t: Chrome, mut v: ui.View<Action>) {
+    for server in s.servers {
+        if s.query.is_empty() || server.name.contains(s.query) {
+            control(mut v, "go-server-${server.id}", server.name, .Fill, t, false, .Server(server.id))
+        }
+    }
+    for channel in s.channels {
+        if s.query.is_empty() || channel.name.contains(s.query) {
+            control(mut v, "go-channel-${channel.id}", "#${channel.name} · ${channel.id}", .Fill, t, false, .Channel(channel.id))
+        }
+    }
+}
+
+fn message_menu(s: AppState, t: Chrome, mut v: ui.View<Action>) {
+    let id = s.selected
+    caption(mut v, "ref", "Local message ${id}", t)
+    if !s.input.is_empty() { caption(mut v, "original", clip_text(s.input, 120), t) }
+    v.row("quick-react", ui.Box { gap: 7.0 }) { mut v =>
+        for sign in REACTIONS {
+            control(mut v, sign, sign, .Hug, t, enabled(s, "reaction:${id}:${sign}"), .React(id, sign.clone()))
+        }
+    }
+    control(mut v, "reply", "Reply", .Fill, t, false, .Reply(id))
+    control(mut v, "pin", if enabled(s, "pin:${id}") { "Unpin" } else { "Pin" }, .Fill, t, false, .Pin(id))
+    control(mut v, "forward", "Forward…", .Fill, t, false, .Forward(id))
+    control(mut v, "thread", "Create thread…", .Fill, t, false, .Create("thread"))
+    control(mut v, "unread", "Mark unread", .Fill, t, false, .Unread(id))
+    control(mut v, "copy-id", "Copy ID", .Fill, t, false, .Copy("${id}"))
+    control(mut v, "copy-link", "Copy local link", .Fill, t, false, .Copy("bloodycord://message/${id}"))
+    control(mut v, "edit", "Edit own message", .Fill, t, false, .Edit(id))
+    control(mut v, "delete", "Delete own message…", .Fill, t, false, .Delete(id))
+}
+
+fn create_view(s: AppState, t: Chrome, mut v: ui.View<Action>) {
+    let prompt = match s.create_kind {
+        "poll" => "Question | Option 1 | Option 2"
+        "forward" => "Destination channel ID"
+        "friend" => "Username"
+        "attachment" => "Path or filename"
+        _ => "Name"
+    }
+    let spec = field_style(mut v, t)
+    v.field("input", prompt, s.input, spec, |move text| .Input(move text))
+    if s.create_kind == "attachment" {
+        control(mut v, "choose", "Choose a file…", .Hug, t, false, .ChooseFile)
+        caption(mut v, "file-note", "Adds a local preview entry. No file is uploaded.", t)
+    }
+    if s.create_kind == "forward" {
+        for channel in s.channels {
+            control(mut v, "forward-${channel.id}", "#${channel.name} · ${channel.id}", .Fill, t, s.input == "${channel.id}", .Input("${channel.id}"))
+        }
+    }
+    control(mut v, "confirm", "Confirm", .Hug, t, true, .Confirm)
+}

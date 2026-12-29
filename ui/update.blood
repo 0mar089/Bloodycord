@@ -1,0 +1,356 @@
+namespace bloodycord
+
+pub fn add_log(mut s: AppState, detail: str) {
+    if s.log.len() >= 40 { s.log = s.log.slice(1, s.log.len()) }
+    s.log.push(detail.clone())
+}
+
+fn navigate(mut s: AppState, id: i64) needs { sql.Db } fails { sql.Error } {
+    if id != s.channel {
+        if s.history_pos + 1 < s.history.len() { s.history.truncate(s.history_pos + 1) }
+        s.history.push(id)
+        s.history_pos = s.history.len() - 1
+    }
+    select_channel(mut s, id)?
+}
+
+fn send_draft(mut s: AppState) needs { sql.Db } fails { sql.Error } {
+    let content = s.draft.trim()
+    if content.is_empty() || s.channel == 0 { return }
+    let channel = s.channel
+    let edit = s.edit
+    if edit != 0 {
+        let _ = sql"UPDATE messages SET content=$content WHERE id=$edit AND author_id=1".exec()?
+    } else {
+        let id = put_message(channel, 1, content)?
+        if s.reply != 0 { save_pref(mut s, "reply:${id}", "${s.reply}")? }
+        add_log(mut s, "Local message ${id} sent")
+    }
+    save_pref(mut s, "draft:${channel}", "")?
+    s.draft = ""
+    s.edit = 0
+    s.reply = 0
+    s.reply_text = ""
+    s.picker = .Closed
+    read_window(mut s, std.i64.MAX, true)?
+}
+
+fn create_local(mut s: AppState) needs { sql.Db } fails { sql.Error } {
+    let name = s.input.trim()
+    if name.is_empty() { return }
+    let kind = s.create_kind
+    let server = s.server
+    let selected = s.selected
+    let channel = s.channel
+    if kind == "server" {
+        let id = sql"INSERT INTO servers(name,icon_url) VALUES($name,'') RETURNING id".scalar<i64>()?
+        let dest = sql"INSERT INTO channels(server_id,name,type) VALUES($id,'general','text') RETURNING id".scalar<i64>()?
+        refresh_navigation(mut s)?
+        navigate(mut s, dest)?
+    } else if kind == "channel" || kind == "thread" || kind == "forum" || kind == "group" {
+        let owner = if kind == "group" { -1i64 } else { server }
+        let channel_type = if kind == "channel" { "text" } else { kind.clone() }
+        let dest = sql"INSERT INTO channels(server_id,name,type) VALUES($owner,$name,$channel_type) RETURNING id".scalar<i64>()?
+        if kind == "thread" && selected != 0 { save_pref(mut s, "thread:${selected}", "${dest}")? }
+        refresh_navigation(mut s)?
+        navigate(mut s, dest)?
+    } else if kind == "poll" {
+        let choices = name.split("|")
+        if choices.len() < 3 || choices.len() > 11 { s.info = "Enter a question and 2–10 options separated by |."; return }
+        for choice in choices {
+            if choice.trim().is_empty() { s.info = "The question and options must contain text."; return }
+        }
+        let _ = put_message(channel, 1, "[poll] ${name}")?
+        read_window(mut s, std.i64.MAX, true)?
+        s.panel = .Chat
+    } else if kind == "forward" {
+        let dest = std.num.parse_i64(name) catch { _ => 0i64 }
+        if channel_kind(s, dest) == "" { s.info = "Enter a valid channel ID."; return }
+        let content = message_text(selected)?
+        if !content.is_empty() {
+            let id = put_message(dest, 1, content)?
+            save_pref(mut s, "forward:${id}", "${selected}")?
+            navigate(mut s, dest)?
+        }
+    } else if kind == "friend" {
+        save_pref(mut s, "friend_request", name)?
+        s.panel = .Friends
+        s.friend_tab = 2
+    } else if kind == "group-name" {
+        let _ = sql"UPDATE channels SET name=$name WHERE id=$selected AND type='group'".exec()?
+        refresh_navigation(mut s)?
+        s.panel = .Chat
+    } else if kind == "attachment" {
+        let filename = std.path.file_name(name) catch { _ => name.clone() }
+        s.draft.push(" [attachment: ${filename}]")
+        save_pref(mut s, "draft:${channel}", s.draft.clone())?
+        s.panel = .Chat
+    }
+}
+
+fn mock_tick(mut s: AppState) needs { sql.Db } fails { sql.Error } {
+    let channel = s.channel
+    let step = s.mock_step
+    s.mock_step += 1
+    match bloodycord.mock_bus.event(step) {
+        .TypingStart => s.typing = true
+        .TypingStop => s.typing = false
+        .PresenceUpdate => s.presence = if s.presence == "Online" { "Away" } else { "Online" }
+        .VoiceStateUpdate => add_log(mut s, "Simulated voice occupancy changed")
+        .GuildCreate => {
+            sql.exec_script("INSERT OR IGNORE INTO servers(id,name,icon_url) VALUES(9000000,'After Hours',''); INSERT OR IGNORE INTO channels(id,server_id,name,type) VALUES(-9000000,9000000,'general','text');")?
+            refresh_navigation(mut s)?
+        }
+        .MessageCreate => {
+            if channel == 0 { return }
+            let at_end = s.page + visible_count(s) >= s.total
+            let id = put_message(channel, 101, "The local event bus is running. **Hello from the night shift.**")?
+            save_pref(mut s, "mock_message:${channel}", "${id}")?
+            if s.unread == 0 { s.unread = id }
+            read_window(mut s, if at_end { std.i64.MAX } else { s.page }, true)?
+        }
+        evt => {
+            let id = std.num.parse_i64(preference(s, "mock_message:${channel}", "0")) catch { _ => 0i64 }
+            if id == 0 { return }
+            if evt == .MessageUpdate {
+                let _ = sql"UPDATE messages SET content='**Local event:** edited by the mock bus.' WHERE id=$id AND author_id=101".exec()?
+            } else {
+                let _ = sql"DELETE FROM messages WHERE id=$id AND author_id=101".exec()?
+                save_pref(mut s, "mock_message:${channel}", "")?
+                if s.unread == id { s.unread = 0 }
+            }
+            read_window(mut s, s.page, true)?
+        }
+    }
+}
+
+pub fn update(mut s: AppState, move msg: Action, mut cmds: ui.Cmds<Action>) needs { sql.Db, std.sys.Fs, std.sys.Env, std.sys.Process } fails { sql.Error } {
+    match move msg {
+        .Open(panel) => {
+            s.panel = panel
+            s.query = ""
+            s.search_page = 0
+            s.picker = .Closed
+            if panel == .Search { search(mut s)? }
+            if panel == .ChannelSettings { s.selected = s.channel }
+            if panel == .Pins {
+                let channel = s.channel
+                s.results = sql"SELECT m.id,m.channel_id,m.author_id,m.content,m.timestamp FROM messages m JOIN ui_preferences p ON p.key='pin:' || m.id AND p.value='1' WHERE m.channel_id=$channel ORDER BY m.id DESC LIMIT 50".query_as<bloodycord.models.CachedMessage>()?
+            }
+            if panel == .Search || panel == .Switcher {
+                cmds.focus(ui.key("root").child("body").child("workspace").child("overlay").child("dialog").child("query"))
+            }
+        }
+        .Close => {
+            if s.picker != .Closed { s.picker = .Closed }
+            else if s.panel != .Chat { s.panel = .Chat }
+            else {
+                s.unread = 0
+                read_window(mut s, std.i64.MAX, false)?
+            }
+        }
+        .Home => { s.server = 0; s.panel = .Friends }
+        .Server(id) => {
+            let first: i64 = 0
+            for channel in s.channels {
+                if channel.server_id == id && channel.channel_type == "text" && first == 0 { first = channel.id }
+            }
+            if first != 0 { navigate(mut s, first)? }
+            else { s.server = id; s.panel = .Browse }
+        }
+        .Channel(id) => {
+            if enabled(s, "hidden:${id}") { s.info = "No access to this local channel." }
+            else { navigate(mut s, id)? }
+        }
+        .Category(category) => s.collapsed = if s.collapsed == category { "" } else { category.clone() }
+        .History(back) => {
+            if back && s.history_pos > 0 { s.history_pos -= 1 }
+            else if !back && s.history_pos + 1 < s.history.len() { s.history_pos += 1 }
+            if s.history.len() > s.history_pos { select_channel(mut s, s.history[s.history_pos])? }
+        }
+        .Draft(text) => {
+            save_pref(mut s, "draft:${s.channel}", text)?
+            s.draft = move text
+        }
+        .Insert(text) => {
+            s.draft.push(text)
+            save_pref(mut s, "draft:${s.channel}", s.draft.clone())?
+        }
+        .Send => send_draft(mut s)?
+        .Page(delta) => read_window(mut s, s.page + delta, false)?
+        .Present => {
+            s.unread = 0
+            save_pref(mut s, "unread_server:${s.server}", "0")?
+            s.panel = .Chat
+            read_window(mut s, std.i64.MAX, false)?
+        }
+        .Jump(id) => jump(mut s, id)?
+        .Members => s.members = !s.members
+        .MemberFilter(text) => s.member_filter = move text
+        .Pick(picker) => {
+            s.picker = if s.picker == picker { .Closed } else { picker }
+            s.picker_filter = ""
+        }
+        .PickerFilter(text) => s.picker_filter = move text
+        .Preview => s.preview = !s.preview
+        .Query(text) => {
+            s.query = move text
+            s.search_page = 0
+            if s.panel == .Search { search(mut s)? }
+        }
+        .SearchPage(delta) => {
+            s.search_page = std.num.max(0i64, s.search_page + delta)
+            search(mut s)?
+        }
+        .SortSearch => { s.search_oldest = !s.search_oldest; search(mut s)? }
+        .Menu(id) => { s.selected = id; s.input = message_text(id)?; s.panel = .Menu }
+        .Reply(id) => {
+            s.reply = id
+            s.reply_text = if id == 0 { "" } else { message_text(id)? }
+            s.edit = 0
+            s.panel = .Chat
+            cmds.send(.Focus)
+        }
+        .Edit(id) => {
+            if sql"SELECT author_id FROM messages WHERE id=$id".scalar_opt<i64>()? == .Some(1i64) {
+                s.edit = id
+                s.reply = 0
+                s.draft = message_text(id)?
+                s.panel = .Chat
+                cmds.send(.Focus)
+            }
+        }
+        .Pin(id) => {
+            let key = "pin:${id}"
+            save_pref(mut s, key, if enabled(s, key) { "0" } else { "1" })?
+            s.panel = .Chat
+        }
+        .Delete(id) => {
+            if sql"SELECT author_id FROM messages WHERE id=$id".scalar_opt<i64>()? == .Some(1i64) {
+                s.selected = id
+                s.panel = .Delete
+            } else { s.info = "You can only delete your own messages." }
+        }
+        .Forward(id) => { s.selected = id; s.panel = .Create; s.create_kind = "forward"; s.input = "" }
+        .React(id, sign) => {
+            let key = "reaction:${id}:${sign}"
+            save_pref(mut s, key, if enabled(s, key) { "0" } else { "1" })?
+            if s.panel == .Menu { s.panel = .Chat }
+        }
+        .Reveal(id) => s.reveal = if s.reveal == id { 0i64 } else { id }
+        .Unread(id) => {
+            s.unread = id
+            save_pref(mut s, "unread_server:${s.server}", "1")?
+            s.panel = .Chat
+        }
+        .Profile(id) => { s.profile = id; s.panel = .Profile }
+        .FriendTab(tab) => { s.friend_tab = tab; s.panel = .Friends }
+        .Settings(index) => {
+            s.settings = index
+            s.panel = .Settings
+            if index == 6 { sample_metrics(mut s); cmds.after(std.time.millis(1100), .Refresh) }
+        }
+        .Pref(key, value) => {
+            if key == "dismiss_notice" { s.info = ""; return }
+            if key == "folder-name" && value.is_empty() {
+                let ids: Vec<i64> = []
+                for server in s.servers { ids.push(server.id) }
+                for id in ids { save_pref(mut s, "folder-member:${id}", "0")? }
+            }
+            save_pref(mut s, key, value)?
+            if key == "compact" { read_window(mut s, s.page, true)? }
+        }
+        .Theme(index) => {
+            save_pref(mut s, "previous_theme", preference(s, "theme", "0"))?
+            save_pref(mut s, "theme", "${index}")?
+            s.theme_preview = .None
+        }
+        .TryTheme(index) => {
+            s.theme_preview = .Some(index)
+            s.theme_generation += 1
+            cmds.after(std.time.millis(30_000), .ThemeExpired(s.theme_generation))
+        }
+        .RestoreTheme => {
+            save_pref(mut s, "theme", "0")?
+            save_pref(mut s, "custom_theme", "0")?
+            s.theme_preview = .None
+        }
+        .ThemeExpired(token) => { if token == s.theme_generation { s.theme_preview = .None } }
+        .Voice(channel) => {
+            s.voice = channel
+            add_log(mut s, bloodycord.stubs.unavailable("Voice transport"))
+        }
+        .Stub(feature) => {
+            s.info = bloodycord.stubs.unavailable(feature)
+            add_log(mut s, s.info.clone())
+        }
+        .StartMock => {
+            let running = enabled(s, "mock")
+            save_pref(mut s, "mock", if running { "0" } else { "1" })?
+            s.mock_generation += 1
+            s.typing = false
+            if !running { cmds.after(std.time.millis(2500), .Tick(s.mock_generation)) }
+        }
+        .Tick(token) => {
+            if enabled(s, "mock") && token == s.mock_generation {
+                cmds.after(std.time.millis(2500), .Tick(token))
+                mock_tick(mut s)?
+            }
+        }
+        .Refresh => {
+            if s.panel == .Settings && s.settings == 6 {
+                sample_metrics(mut s)
+                cmds.after(std.time.millis(1500), .Refresh)
+            }
+        }
+        .Focus => {
+            if s.panel == .Chat {
+                cmds.focus(ui.key("root").child("body").child("workspace").child("chat").child("composer").child("compose-row").child("draft"))
+            }
+        }
+        .Input(text) => s.input = move text
+        .Create(kind) => { s.panel = .Create; s.create_kind = move kind; s.input = "" }
+        .Confirm => {
+            if s.panel == .Delete {
+                let id = s.selected
+                let _ = sql"DELETE FROM messages WHERE id=$id AND author_id=1".exec()?
+                read_window(mut s, s.page, true)?
+                s.panel = .Chat
+            } else if s.panel == .Create { create_local(mut s)? }
+        }
+        .Vote(id, vote) => {
+            if !enabled(s, "poll_closed:${id}") { save_pref(mut s, "vote:${id}", "${vote}")? }
+        }
+        .ChooseFile => {
+            let result = std.sys.Process.run(std.sys.argv_command(["zenity", "--file-selection", "--title=Choose a local attachment"])) catch { _ => return }
+            s.input = result.stdout.trim()
+        }
+        .FlushEffects => {}
+        .Copy(_) => {}
+        .ReadServer(id) => {
+            save_pref(mut s, "unread_server:${id}", "0")?
+            if s.server == id { s.unread = 0 }
+        }
+        .RailMenu(id) => { s.selected = id; s.panel = .RailMenu }
+        .ToggleFolder => s.folder_open = !s.folder_open
+        .SwapServers(a, b) => {
+            let rank_a = preference(s, "rail-order:${a}", "${a}")
+            let rank_b = preference(s, "rail-order:${b}", "${b}")
+            save_pref(mut s, "rail-order:${a}", rank_b)?
+            save_pref(mut s, "rail-order:${b}", rank_a)?
+        }
+        .MoveToFolder(id) => {
+            if preference(s, "folder-name", "").is_empty() { save_pref(mut s, "folder-name", "Local folder")? }
+            save_pref(mut s, "folder-member:${id}", "1")?
+            s.folder_open = true
+            s.panel = .Chat
+        }
+        .ChannelSettings(id) => { s.selected = id; s.panel = .ChannelSettings }
+        .Peek(id) => {
+            if enabled(s, "hidden:${id}") { return }
+            s.selected = id
+            s.results = sql"SELECT id,channel_id,author_id,content,timestamp FROM messages WHERE channel_id=$id ORDER BY id DESC LIMIT 8".query_as<bloodycord.models.CachedMessage>()?
+            s.panel = .Peek
+        }
+    }
+}

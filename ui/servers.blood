@@ -1,0 +1,59 @@
+namespace bloodycord
+
+pub fn browse_channels(s: AppState, t: Chrome, mut v: ui.View<Action>) {
+    for channel in s.channels {
+        if channel.server_id == s.server {
+            let id = channel.id
+            v.row("browse-${id}", ui.Box { gap: 7.0 }) { mut v =>
+                control(mut v, "open", "#${channel.name}", .Fill, t, false, .Channel(id))
+                let hidden = enabled(s, "unfollow:${id}")
+                control(mut v, "follow", if hidden { "Follow" } else { "Unfollow" }, .Hug, t, false, .Pref("unfollow:${id}", if hidden { "0" } else { "1" }))
+            }
+        }
+    }
+    control(mut v, "create", "Create text channel", .Hug, t, true, .Create("channel"))
+    control(mut v, "forum", "Create forum", .Hug, t, false, .Create("forum"))
+}
+
+pub fn server_settings(s: AppState, t: Chrome, mut v: ui.View<Action>) {
+    heading(mut v, "server-name", server_name(s), t)
+    for item in ["Roles", "Emoji", "Stickers", "Bans", "Audit log", "Integrations", "Template", "Soundboard"] {
+        pref_field(s, "server:${s.server}:${item}", "${item} · local notes", t, mut v)
+    }
+    control(mut v, "invite", "Preview invite", .Hug, t, false, .Pref("invite:${s.server}", "1"))
+    if enabled(s, "invite:${s.server}") {
+        caption(mut v, "invite-preview", "Invite preview · ${server_name(s)} · local workspace", t)
+    }
+    toggle_pref(s, "verified:${s.server}", "Membership verification complete", t, mut v)
+}
+
+pub fn channel_settings(s: AppState, t: Chrome, mut v: ui.View<Action>) {
+    let id = s.selected
+    heading(mut v, "channel-name", "#${channel_name(s, id)}", t)
+    pref_field(s, "topic:${id}", "Topic", t, mut v)
+    pref_field(s, "slowmode:${id}", "Slow mode (seconds) · preview", t, mut v)
+    pref_field(s, "category:${id}", "Category name · preview", t, mut v)
+    toggle_pref(s, "hidden:${id}", "No access", t, mut v)
+    toggle_pref(s, "nsfw:${id}", "Age-restricted", t, mut v)
+    if channel_kind(s, id) == "group" {
+        control(mut v, "rename", "Rename group", .Hug, t, false, .Create("group-name"))
+        pref_field(s, "group_icon:${id}", "Group icon", t, mut v)
+        pref_field(s, "group_owner:${id}", "Local owner", t, mut v)
+    }
+}
+
+pub fn rail_menu(s: AppState, t: Chrome, mut v: ui.View<Action>) {
+    let id = s.selected
+    if id > 0 {
+        control(mut v, "read", "Mark server read", .Fill, t, false, .ReadServer(id))
+        if enabled(s, "folder-member:${id}") {
+            control(mut v, "unfolder", "Remove from folder", .Fill, t, false, .Pref("folder-member:${id}", "0"))
+        } else {
+            control(mut v, "folder-server", "Move into folder", .Fill, t, false, .MoveToFolder(id))
+        }
+    } else {
+        pref_field(s, "folder-name", "Folder name", t, mut v)
+        pref_field(s, "folder-color", "Folder color · #RRGGBB", t, mut v)
+        control(mut v, "delete-folder", "Remove folder", .Fill, t, false, .Pref("folder-name", ""))
+    }
+}

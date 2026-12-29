@@ -1,27 +1,33 @@
 #!/usr/bin/env sh
 set -eu
 
-ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 PATH="$HOME/.blood/bin:$PATH"
+bench_dir=$(mktemp -d)
+binary=${1:-"$bench_dir/bloodycord"}
+pid=
+trap 'if [ -n "$pid" ]; then kill "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true; fi' EXIT
 
-echo "Bloodycord benchmark $(date -u +%F)"
-echo "Blood: $(blood --version)"
-echo "Building..."
-blood build -o "$ROOT/bloodycord-bench" >/tmp/bloodycord-build.log 2>&1 || {
-    echo "build failed; see /tmp/bloodycord-build.log"
-    exit 1
-}
-
-"$ROOT/bloodycord-bench" >/tmp/bloodycord-run.log 2>&1 &
-PID=$!
-sleep 1
-if [ -r "/proc/$PID/status" ]; then
-    RSS=$(awk '/VmRSS:/ {print $2 " " $3}' "/proc/$PID/status")
-    echo "RSS after 1s: $RSS"
-    kill "$PID" 2>/dev/null || true
-else
-    echo "RSS: no medido: wgpu-native v29 ausente"
+if [ "$#" -eq 0 ]; then
+    (cd "$root" && BLOOD_CC="${BLOOD_CC:-$root/wgpu-clang}" blood build -o "$binary")
 fi
-wait "$PID" 2>/dev/null || true
-echo "CPU idle: no medido"
-echo "Logs: /tmp/bloodycord-run.log"
+printf 'Bloodycord benchmark %s\n' "$(date +%F)"
+blood --version
+BLOODYCORD_DATA_DIR="$bench_dir/data" "$binary" >"$bench_dir/window.log" 2>&1 &
+pid=$!
+sleep 2
+if ! kill -0 "$pid" 2>/dev/null || [ ! -r "/proc/$pid/status" ]; then
+    printf 'RSS not measured. See %s/window.log\n' "$bench_dir"
+    exit 1
+fi
+printf 'Startup RSS sample at 2 s: '
+awk '/^VmRSS:/ { print $2, $3 }' "/proc/$pid/status"
+if [ -r "/proc/$pid/schedstat" ]; then
+    start_cpu=$(awk '{ print $1 }' "/proc/$pid/schedstat")
+    sleep 8
+    if [ -r "/proc/$pid/schedstat" ]; then
+        end_cpu=$(awk '{ print $1 }' "/proc/$pid/schedstat")
+        awk -v start="$start_cpu" -v end="$end_cpu" 'BEGIN { printf "Idle CPU estimate over 8 s: %.3f%% of one logical core\n", (end - start) / 80000000 }'
+    fi
+fi
+printf 'Logs and isolated cache: %s\n' "$bench_dir"
