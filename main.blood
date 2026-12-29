@@ -1,7 +1,7 @@
 namespace bloodycord
 
 @derive(Copy, Eq) enum Msg { SelectHome, SelectChannel, ToggleMembers }
-@derive(Copy) struct State { members: bool = true }
+struct State { cache: bloodycord.models.AppState, members: bool = true }
 
 fn draw(s: State, mut v: ui.View<Msg>) {
     let t = ui.Theme.dark()
@@ -37,9 +37,11 @@ fn draw(s: State, mut v: ui.View<Msg>) {
             v.col("messages", ui.Box { h: .Fill, gap: 12.0, style: sidebar }) { mut v =>
                 v.text("welcome", "Welcome to Bloodycord", title)
                 v.text("note", "A lightweight Blood client shell. Network access is intentionally disabled in this phase.", muted)
-                v.col("message-card", ui.Box { style: card }) { mut v =>
-                    v.text("author", "Bloodycord", title)
-                    v.text("body", "The UI is native, modular, and ready for audited FFI-backed integrations.", muted)
+                for i in 0..s.cache.messages.len() {
+                    v.col("message-${i}", ui.Box { style: card }) { mut v =>
+                        v.text("author", "user ${s.cache.messages[i].author_id}", title)
+                        v.text("body", s.cache.messages[i].content, muted)
+                    }
                 }
                 v.space()
                 v.text("composer", "Message #general  ·  local demo", muted)
@@ -65,5 +67,8 @@ fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
 }
 
 pub fn main() -> u8 {
-    provide { ui.WindowHost } { ui.run("Bloodycord", 1180.0, 720.0, State {}, draw, on) }
+    provide { std.sys.Host } {
+        let cache = bloodycord.storage.load_startup() catch { _ => bloodycord.models.empty_state() }
+        provide { ui.WindowHost } { ui.run("Bloodycord", 1180.0, 720.0, State { cache }, draw, on) }
+    }
 }

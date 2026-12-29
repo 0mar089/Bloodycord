@@ -1,7 +1,61 @@
 namespace bloodycord.storage
 
-pub const DATABASE_PATH: str = "~/.local/share/bloodycord/cache.db"
-pub const TABLES: str = "servers, channels, messages"
+pub const DATABASE_DIR_SUFFIX: str = "/.local/share/bloodycord"
+pub const DATABASE_FILE: str = "/cache.db"
+
+pub fn database_dir() -> str needs { std.sys.Env } {
+    let home = std.sys.Env.var("HOME") ?? "."
+    "${home}${DATABASE_DIR_SUFFIX}"
+}
+
+pub fn database_path() -> str needs { std.sys.Env } {
+    "${database_dir()}${DATABASE_FILE}"
+}
+
+pub fn migrations() -> [sql.Migration; 2] {
+    [
+        sql.Migration {
+            version: 1,
+            name: "create_cache_tables",
+            up: "CREATE TABLE servers(id INTEGER PRIMARY KEY, name TEXT NOT NULL, icon_url TEXT NOT NULL); CREATE TABLE channels(id INTEGER PRIMARY KEY, server_id INTEGER NOT NULL, name TEXT NOT NULL, type TEXT NOT NULL, FOREIGN KEY(server_id) REFERENCES servers(id)); CREATE TABLE messages(id INTEGER PRIMARY KEY, channel_id INTEGER NOT NULL, author_id INTEGER NOT NULL, content TEXT NOT NULL, timestamp INTEGER NOT NULL, FOREIGN KEY(channel_id) REFERENCES channels(id));",
+        },
+        sql.Migration {
+            version: 2,
+            name: "cache_indexes",
+            up: "CREATE INDEX messages_channel_timestamp ON messages(channel_id, timestamp); CREATE INDEX channels_server ON channels(server_id);",
+        },
+    ]
+}
+
+pub fn ensure_schema() needs { sql.Db } fails { sql.Error } {
+    let _ = sql.migrate(migrations())?
+}
+
+pub fn seed_cache() needs { sql.Db } fails { sql.Error } {
+    sql.exec_script("DELETE FROM messages; DELETE FROM channels; DELETE FROM servers; INSERT INTO servers(id,name,icon_url) VALUES(1,'Blood Labs',''),(2,'Yapfast Lounge',''); INSERT INTO channels(id,server_id,name,type) VALUES(1,1,'general','text'),(2,1,'dev','text'),(3,2,'welcome','text'),(4,2,'voice','voice'); INSERT INTO messages(id,channel_id,author_id,content,timestamp) VALUES(1,1,100,'Welcome to Blood Labs',1700000001),(2,1,101,'Native UI smoke test',1700000002),(3,1,100,'Cache loaded before network',1700000003),(4,1,102,'No credentials are used here',1700000004),(5,1,100,'Blood is pre-alpha',1700000005),(6,2,100,'Storage migration v1 applied',1700000006),(7,2,101,'Storage migration v2 applied',1700000007),(8,2,102,'Headless test is running',1700000008),(9,2,100,'SQLite rows are typed',1700000009),(10,2,101,'The renderer remains optional',1700000010),(11,3,200,'Welcome to Yapfast Lounge',1700000011),(12,3,201,'Two servers are seeded',1700000012),(13,3,200,'Four channels are seeded',1700000013),(14,3,201,'Twenty messages are seeded',1700000014),(15,3,200,'This is local demo data',1700000015),(16,4,200,'Voice is only a placeholder',1700000016),(17,4,201,'WebRTC FFI is still required',1700000017),(18,4,200,'No gateway is connected',1700000018),(19,4,201,'No TLS credentials are accepted',1700000019),(20,4,200,'Phase 2 cache complete',1700000020);")?
+}
+
+pub fn load_cache() -> bloodycord.models.AppState needs { sql.Db } fails { sql.Error } {
+    bloodycord.models.AppState {
+        servers: sql.query_as<bloodycord.models.CachedServer>("SELECT id, name, icon_url FROM servers ORDER BY id", [])?,
+        channels: sql.query_as<bloodycord.models.CachedChannel>("SELECT id, server_id, name, type AS channel_type FROM channels ORDER BY id", [])?,
+        messages: sql.query_as<bloodycord.models.CachedMessage>("SELECT id, channel_id, author_id, content, timestamp FROM messages ORDER BY timestamp", [])?,
+    }
+}
+
+pub fn load_startup() -> bloodycord.models.AppState needs { std.sys.Fs, std.sys.Env, std.sys.Clock } fails { sql.Error } {
+    let dir = database_dir()
+    std.sys.Fs.make_dir_all(dir) catch { _ => () }
+    let path = database_path()
+    provide { sql.sqlite.Open(path, .{}) } {
+        ensure_schema()?
+        let state = load_cache()?
+        if state.messages.len() == 0u64 {
+            seed_cache()?
+            load_cache()?
+        } else { state }
+    }
+}
 
 pub fn load_before_network() -> bool { true }
-pub fn persistence_status() -> str { "contract defined; file-backed sql wiring follows after API smoke tests" }
+pub fn persistence_status() -> str { "SQLite file-backed cache; synchronous=NORMAL from Blood sql.sqlite.Open" }

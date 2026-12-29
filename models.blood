@@ -1,5 +1,26 @@
 namespace bloodycord.models
 
-pub struct Server { pub id: u64, pub name: str }
-pub struct Channel { pub id: u64, pub server_id: u64, pub name: str }
-pub struct Message { pub id: u64, pub channel_id: u64, pub author: str, pub content: str }
+@derive(sql.Row)
+pub struct CachedServer { pub id: i64, pub name: str, pub icon_url: str }
+
+@derive(sql.Row)
+pub struct CachedChannel { pub id: i64, pub server_id: i64, pub name: str, pub channel_type: str }
+
+@derive(sql.Row)
+pub struct CachedMessage {
+    pub id: i64,
+    pub channel_id: i64,
+    pub author_id: i64,
+    pub content: str,
+    pub timestamp: i64,
+}
+
+pub struct AppState {
+    pub servers: Vec<CachedServer>,
+    pub channels: Vec<CachedChannel>,
+    pub messages: Vec<CachedMessage>,
+}
+
+pub fn empty_state() -> AppState {
+    AppState { servers: [], channels: [], messages: [] }
+}
