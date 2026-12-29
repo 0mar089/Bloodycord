@@ -1,21 +1,5 @@
 namespace bloodycord
 
-@derive(Copy, Eq)
-pub enum Panel { Chat, Friends, Settings, Search, Pins, Inbox, Switcher, Profile, Menu, Delete, Create, Help, Browse, Events, Discovery, ServerSettings, ChannelSettings, RailMenu, Peek }
-
-@derive(Copy, Eq)
-pub enum Picker { Closed, Emoji, Gif, Sticker }
-
-pub enum Action {
-    Open(Panel), Close, Home, Server(i64), Channel(i64), Category(str), History(bool),
-    Draft(str), Insert(str), Send, Page(i64), Jump(i64), Present, Members, MemberFilter(str),
-    Pick(Picker), PickerFilter(str), Preview, Query(str), SearchPage(i64), SortSearch,
-    Menu(i64), Reply(i64), Edit(i64), Pin(i64), Delete(i64), Forward(i64), React(i64, str), Reveal(i64), Unread(i64),
-    Profile(i64), FriendTab(u64), Settings(u64), Pref(str, str), Theme(u64), TryTheme(u64), RestoreTheme, ThemeExpired(u64),
-    Voice(i64), Stub(str), StartMock, Tick(u64), Refresh, Focus, Input(str), Create(str), Confirm, Vote(i64, u64), ChooseFile, FlushEffects,
-    Copy(str), ReadServer(i64), RailMenu(i64), ToggleFolder, SwapServers(i64, i64), MoveToFolder(i64), ChannelSettings(i64), Peek(i64),
-}
-
 @derive(sql.Row)
 pub struct Preference { pub key: str, pub value: str }
 
