@@ -1,5 +1,12 @@
 # Progreso
 
+## Bonfire y revisión del enlace con Discord · 2026-12-30
+
+- Blood 0.0.27 y OpenSSL 3.0.13 verificados. Un proyecto aislado resolvió `tls.openssl` y compiló con el proveedor nativo.
+- Bonfire vuelve a ser la paleta predeterminada. Se ajustaron las medidas del rail, la cabecera, los mensajes y los avatares de DM.
+- El cierre nativo en X11 devuelve 0. Queda por comprobar el botón de la decoración de GNOME en Wayland.
+- El QR de sesión de usuario, Gateway, carga posterior al login y medición RSS con datos de Discord siguen pendientes. El espacio local conserva la carga de SQLite antes de dibujar el chat. [Estado del enlace](docs/QR_LOGIN.md).
+
 ## Actualización de Blood y de la interfaz offline · 2026-12-30
 
 - Blood 0.0.27 queda fijado en el manifiesto y en CI. El render de prueba conserva SQLite en memoria y la ventana normal usa la caché en disco.

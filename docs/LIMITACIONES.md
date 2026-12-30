@@ -1,9 +1,8 @@
 # Limitaciones de la alpha de interfaz
 
 - No hay autenticación real de Discord ni tokens de usuario.
-- No hay conexión real al gateway, HTTP operativo ni TLS.
-- No se usa `std.crypto` ni TLS de Blood para credenciales.
-- Blood Browser demuestra que Blood puede realizar HTTPS/TLS, pero su propia documentación advierte que ese TLS no ha sido auditado. Eso no es suficiente para autenticación real de Bloodycord.
+- La aplicación está en modo local. El enlace por QR y la sincronización de servidores, canales, amigos y mensajes de Discord siguen pendientes.
+- Blood 0.0.27 resolvió y compiló `tls.openssl` en una prueba aislada. El backend sigue fuera de la aplicación. [Seguridad](SEGURIDAD.md).
 - Voz, video, screen share, cancelación de eco, supresión de ruido y Go Live requieren FFI a WebRTC/Audio nativo auditado.
 - Plugins QuickJS, Rich Presence, Matrix, auto-update, captchas y multi-cuenta real no están implementados.
 - La UI offline incluye navegación, chat y ajustes persistentes. La paridad completa con Yapfast sigue pendiente. Markdown tiene un parser acotado y representación parcial de estilos. Quedan pendientes el resaltado de sintaxis, los embeds multimedia, los emoji animados y los selectores avanzados. Los GIFs y stickers seleccionados son referencias locales de ejemplo.
