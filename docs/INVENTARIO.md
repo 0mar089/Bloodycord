@@ -44,8 +44,9 @@ El archivo raíz `cache.blood` y el módulo `ui/local_store.blood` habrían comp
 
 - `package.blood` y `package.lock` definen la identidad del paquete y fijan las dependencias.
 - `bloodycord.blood` expone `bloodycord.main` como punto de entrada.
-- `README.md`, `PROGRESO.md` y `AGENTS.md` quedan como puntos de acceso para usuarios y colaboradores.
-- `.gitattributes` y `.gitignore` aplican al repositorio completo. `CHANGELOG.md`, `CONTRIBUTING.md`, `SECURITY.md`, `LICENSE`, `THIRD-PARTY-NOTICES.md` y `TODO.md` se añadieron en raíz para que su alcance sea visible.
+- `README.md` y `AGENTS.md` quedan como puntos de acceso para usuarios y colaboradores.
+- `.gitattributes` y `.gitignore` aplican al repositorio completo. `CHANGELOG.md`, `CONTRIBUTING.md`, `SECURITY.md`, `LICENSE` y `THIRD-PARTY-NOTICES.md` se añadieron en raíz para que su alcance sea visible.
+- `PROGRESO.md` y `TODO.md` se retiraron después. Su contenido está en el [historial de cambios](../CHANGELOG.md) y el [roadmap](ROADMAP.md).
 
 ## Listado original
 

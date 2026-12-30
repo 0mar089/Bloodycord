@@ -1,0 +1,65 @@
+# Historial de cambios
+
+[Resumen](CHANGELOG.md) · [English](CHANGELOG.en.md) · [简体中文](CHANGELOG.zh-CN.md)
+
+## Sin publicar (`master`)
+
+**Cuenta de Discord (solo Linux)**
+
+- Inicio de sesión por QR, con el token en el llavero del sistema y nunca en SQLite.
+- Servidores, categorías, canales, mensajes directos, amigos y los últimos 50 mensajes de cada canal.
+- Mensajes en directo por el Gateway, con suscripción al servidor abierto para que lleguen también en servidores grandes.
+- Enviar texto y respuestas, cargar mensajes anteriores y abrir un mensaje directo desde la lista de amigos.
+- Si Discord pide un CAPTCHA, el usuario lo completa en su navegador. Bloodycord nunca lo resuelve.
+
+**Interfaz**
+
+- Barra de servidores, canales, mensajes, miembros, caja de texto, amigos, ajustes y diálogos rehechos con las medidas y los colores de Discord.
+- Iconos vectoriales, desplazamiento por píxel, contador de no leídos y vista previa de mensajes directos.
+- Corregido: se perdían letras cuando llegaban varias teclas en el mismo fotograma, y el último mensaje aparecía cortado.
+
+**Paquete y plataformas**
+
+- Paquete `.deb` que declara todas las dependencias, incluida la herramienta del llavero.
+- Scripts de compilación para Linux, macOS y Windows. La comprobación de macOS en CI se inicia a mano.
+- README en inglés, español y chino.
+
+**Verificación**
+
+- `blood check`, 26 de 26 pruebas y `scripts/check-session.sh` contra un servidor local, con sustitutos del navegador y de `secret-tool`.
+- Primera prueba con Discord real el 30/12/2026: el móvil aprobó el QR y después Discord pidió un CAPTCHA. La página para completarlo se añadió más tarde.
+- **Sin probar contra Discord real:** que acepte la respuesta del CAPTCHA y todo lo posterior al inicio de sesión.
+- El `.deb` se comprobó con una instalación simulada en Ubuntu 24.04, no con una real.
+
+## v0.0.5-ui-parity · 30/12/2026
+
+- Bonfire pasa a ser la paleta predeterminada, con la fuente del sistema y medidas al estilo de Yapfast.
+- Barra de canales plegable, acciones al pasar el puntero por un mensaje y tarjetas de perfil.
+- La ventana se cierra correctamente desde la propia aplicación.
+- Actualización a Blood 0.0.27.
+- **Verificación:** `blood check`, 12 de 12 pruebas, compilación con GPU y ventana real en Xvfb. No se comprobó el botón de cierre de GNOME en Wayland.
+
+## v0.0.4-repo-organizado · 29/12/2026
+
+- Aplicación, interfaz, núcleo, almacenamiento y plataforma agrupados en `src/`, con carpetas propias para pruebas, temas y traducciones.
+- Script de compilación, comprobaciones automáticas en GitHub y un comando que dibuja la interfaz en un PNG.
+- Sin funciones nuevas para el usuario.
+- **Verificación:** `blood check`, 11 de 11 pruebas, compilación con GPU y render del PNG.
+
+## v0.0.3-ui-alpha · 29/12/2026
+
+- Interfaz sin conexión: navegación, chat, búsqueda, borradores, mensajes directos, amigos, perfiles y ajustes, con datos de ejemplo.
+- 21 temas que cambian al momento y navegación en 12 idiomas.
+- Preferencias e historial local guardados en SQLite.
+- **Verificación:** 11 de 11 pruebas y ventana real en Xvfb. En una sola muestra, la memoria fue de unos 124,5 MiB a los 2 s, por encima del objetivo de 30 MB, y la CPU en reposo, del 0,043 % de un núcleo. [Condiciones](docs/BENCHMARKS.md).
+
+## v0.0.2-alpha · 29/12/2026
+
+- Caché SQLite en disco con migraciones versionadas, cargada antes de la interfaz.
+- **Verificación:** 2 de 2 pruebas. Aún no se podía abrir la ventana porque faltaba `wgpu-native v29`.
+
+## v0.0.1-alpha · 29/12/2026
+
+- Primera interfaz nativa que compila: servidores, canales, mensajes y miembros.
+- Documentos iniciales de arquitectura, limitaciones y roadmap.
+- **Verificación:** `blood check` y compilación. No había pruebas y no se podía abrir la ventana.

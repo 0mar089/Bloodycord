@@ -126,6 +126,8 @@ Attachments, editing, reactions, voice, video, screen sharing, plugins and Rich 
 3. Validate QR sign-in and synchronization and sending against real Discord.
 4. Expand synchronization and review native dependencies for voice and media.
 
+What each version contains: [changelog](CHANGELOG.en.md). Pending work: [detailed roadmap](docs/ROADMAP.md).
+
 ## License
 
 No license has been selected for this pre-alpha repository yet. Do not copy or redistribute it as if a license had already been granted.
