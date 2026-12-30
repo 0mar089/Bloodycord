@@ -2,7 +2,7 @@
 
 [摘要](CHANGELOG.md) · [English](CHANGELOG.en.md) · [Español](CHANGELOG.es.md)
 
-## 未发布（`master`）
+## v0.0.6-alpha · 2026-12-30
 
 **Discord 账户（仅限 Linux）**
 
@@ -35,6 +35,7 @@
 
 - `.deb` 软件包声明了所有依赖，包括密钥环工具和文件对话框。
 - 便携的 `.AppImage` 和 `.tar.gz`，内含所需的库、密钥环工具和文件对话框，适用于其他使用 glibc 2.38 或更高版本的 Linux。[详情](docs/PAQUETES.md)。
+- [GitHub 下载](https://github.com/0mar089/Bloodycord/releases)，由标签自动构建并发布。
 - 升级到 Blood 0.0.28。TLS 改用内置于程序中的 AWS-LC，不再使用系统 OpenSSL。
 - 提供 Linux、macOS 和 Windows 构建脚本。macOS 的 CI 任务需要手动启动。
 - 提供英文、西班牙文和中文 README。
@@ -46,7 +47,8 @@
 - 当天稍晚，项目所有者登录了真实的 Discord，进行了聊天，并看到了其他人的头像。在之后的版本中，所有者确认贴纸、GIF 和服务器图标均可正常使用。
 - **尚未在真实 Discord 上确认：** 新的 TLS 库（上述登录使用的是 OpenSSL）、发送文件、贴纸和 GIF、GIF 搜索、大型服务器中的实时消息、输入提示、状态、成员列表，以及更改自己的状态。
 - `.deb` 仅在 Ubuntu 24.04 上通过模拟安装检查，没有实际安装。
-- 便携包在 Ubuntu 26.04 和 Debian 13 的隔离环境中（软件渲染）成功打开窗口。**未测试：** Fedora、Arch、openSUSE、KDE、NVIDIA 显卡，以及用它登录 Discord。
+- 每次发布前，GitHub 会在 Debian 13、Ubuntu 26.04、Fedora、Arch 和 openSUSE 容器中（软件渲染）打开便携包。**未测试：** 这些系统的真实桌面、KDE、NVIDIA 显卡，以及用已发布的文件登录 Discord。
+- 2026-12-30 试用应用后，项目所有者表示运行良好，但未列出具体功能。
 
 ## v0.0.5-ui-parity · 2026-12-30
 

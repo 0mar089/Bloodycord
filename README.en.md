@@ -95,9 +95,9 @@ The first build downloads AWS-LC from `anoma.ly` and checks its SHA-256. The Lin
 
 ### Portable package for other Linux systems
 
-`./scripts/package-portable.sh` creates an `.AppImage` and a `.tar.gz` in `target/` with every library inside, plus `secret-tool` and replacements for `zenity` and `xdg-open`. Nothing has to be installed: open the AppImage, or unpack the folder and run `./bloodycord`.
+`./scripts/package-portable.sh` creates an `.AppImage` and a `.tar.gz` in `target/` with every library inside, plus `secret-tool` and replacements for `zenity` and `xdg-open`. Ready-made copies are in [Releases](https://github.com/0mar089/Bloodycord/releases). Nothing has to be installed: open the AppImage, or unpack the folder and run `./bloodycord`.
 
-The system still has to provide glibc 2.38 or later, a graphics driver with Vulkan and, to stay signed in, a keyring service such as GNOME Keyring or KWallet. Checked on Ubuntu 24.04 and 26.04 and Debian 13, the last two in isolated environments with software graphics. Ubuntu 22.04 and Alpine are too old or incompatible. [Details](docs/PAQUETES.md).
+The system still has to provide glibc 2.38 or later, a graphics driver with Vulkan and, to stay signed in, a keyring service such as GNOME Keyring or KWallet. Checked on Ubuntu 24.04, and in containers with software graphics on Ubuntu 26.04, Debian 13, Fedora, Arch and openSUSE. Ubuntu 22.04 and Alpine are too old or incompatible. [Details](docs/PAQUETES.md).
 
 ### Linux GPU build
 

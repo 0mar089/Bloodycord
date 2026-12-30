@@ -29,7 +29,7 @@ Sign-in, chat, profile pictures, server icons, stickers and GIFs work with a rea
 ## Checks and measurements
 
 - Close button of the GNOME window decoration on Wayland.
-- The portable package on real desktops: Fedora, Arch, openSUSE, KDE and NVIDIA. [Current state](PAQUETES.md).
+- The portable package on real desktops: Fedora, Arch, openSUSE, KDE and NVIDIA. Containers already pass. [Current state](PAQUETES.md).
 - Memory with a large account, startup time, and frame latency with long histories.
 
 ## Decisions pending

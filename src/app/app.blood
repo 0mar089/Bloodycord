@@ -1,6 +1,6 @@
 namespace bloodycord.app
 
 pub const NAME: str = "Bloodycord"
-pub const VERSION: str = "0.0.3-ui-alpha"
+pub const VERSION: str = "0.0.6-alpha"
 
 pub fn startup_order() -> str { "sqlite-cache-before-network" }

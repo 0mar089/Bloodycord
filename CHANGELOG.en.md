@@ -2,7 +2,7 @@
 
 [Summary](CHANGELOG.md) · [Español](CHANGELOG.es.md) · [简体中文](CHANGELOG.zh-CN.md)
 
-## Unreleased (`master`)
+## v0.0.6-alpha · 2026-12-30
 
 **Discord account (Linux only)**
 
@@ -35,6 +35,7 @@
 
 - `.deb` package that declares every dependency, including the keyring tool and the file dialog.
 - Portable `.AppImage` and `.tar.gz` with the libraries, the keyring tool and a file dialog inside, for other Linux systems with glibc 2.38 or later. [Details](docs/PAQUETES.md).
+- [Downloads on GitHub](https://github.com/0mar089/Bloodycord/releases), built and published automatically from a tag.
 - Updated to Blood 0.0.28. TLS now uses AWS-LC, built into the program, instead of the system OpenSSL.
 - Build scripts for Linux, macOS and Windows. The macOS CI job is started by hand.
 - README in English, Spanish and Chinese.
@@ -46,7 +47,8 @@
 - Later that day the owner signed in to real Discord, chatted and saw other people's profile pictures. In a later version, the owner confirmed that stickers, GIFs and server icons work.
 - **Not confirmed on real Discord:** the new TLS library (that sign-in used OpenSSL), sending files, stickers and GIFs, GIF search, live messages in large servers, typing notices, statuses, the member list and changing your own status.
 - The `.deb` was checked with a simulated installation on Ubuntu 24.04, not a real one.
-- The portable package opened its window on Ubuntu 26.04 and Debian 13 in isolated environments with software graphics. **Not tested:** Fedora, Arch, openSUSE, KDE, NVIDIA cards, or signing in to Discord from it.
+- Before each release, GitHub opens the portable package in Debian 13, Ubuntu 26.04, Fedora, Arch and openSUSE containers with software graphics. **Not tested:** real desktops of those systems, KDE, NVIDIA cards, or signing in to Discord from the published files.
+- After trying the application on 2026-12-30, the owner reported that it works well, without listing which features.
 
 ## v0.0.5-ui-parity · 2026-12-30
 

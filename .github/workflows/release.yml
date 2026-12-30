@@ -1,0 +1,120 @@
+# Builds the portable Linux packages and opens them in several distributions.
+# A tag such as v0.0.6-alpha also publishes them as a pre-release. A branch only runs the checks.
+name: Linux packages
+
+on:
+  push:
+    branches: ['**']
+    tags: ['v*']
+    paths:
+      - .github/workflows/release.yml
+      - packaging/**
+      - scripts/package-portable.sh
+      - scripts/check-portable.sh
+      - scripts/motion-libs.sh
+      - scripts/wgpu-clang
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Install native build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang-19 lld nasm squashfs-tools dpkg-dev libsecret-tools libvulkan1 libglib2.0-dev libwayland-dev libxkbcommon-dev libxcb1-dev libxcb-randr0-dev libfreetype-dev libharfbuzz-dev libfontconfig1-dev libssl-dev libpng-dev libjpeg-dev libwebp-dev libavformat-dev libavcodec-dev
+      - name: Install Blood 0.0.28
+        run: |
+          curl --fail --silent --show-error --location \
+            https://raw.githubusercontent.com/anomalyco/blood/v0.0.28/tools/install/install.sh \
+            -o "$RUNNER_TEMP/install-blood.sh"
+          sh "$RUNNER_TEMP/install-blood.sh" --version 0.0.28
+          printf '%s\n' "$HOME/.blood/bin" >> "$GITHUB_PATH"
+      - name: Install wgpu-native and the AppImage runtime
+        run: |
+          cd "$RUNNER_TEMP"
+          curl --fail --silent --show-error --location -o wgpu.zip \
+            https://github.com/gfx-rs/wgpu-native/releases/download/v29.0.1.1/wgpu-linux-x86_64-release.zip
+          echo "95a4d90c071005a98d03eab348beaa6b07e16eb00d1dcdb9f8348f75eb97ec5a  wgpu.zip" | sha256sum -c
+          unzip -q wgpu.zip -d wgpu
+          for header in webgpu.h wgpu.h; do
+            sudo install -D -m 644 "$(find wgpu -name "$header")" "/usr/local/include/webgpu/$header"
+          done
+          sudo install -m 755 "$(find wgpu -name libwgpu_native.so)" /usr/local/lib/
+          sudo ldconfig
+          # scripts/package-portable.sh checks the runtime's SHA-256.
+          curl --fail --silent --show-error --location -o appimage-runtime \
+            https://github.com/AppImage/type2-runtime/releases/download/20251108/runtime-x86_64
+      - name: Check and test
+        env:
+          BLOOD_CC: /usr/bin/clang-19
+        run: |
+          blood check
+          blood test
+      - name: Build the packages
+        env:
+          CC: clang-19
+          APPIMAGE_RUNTIME: ${{ runner.temp }}/appimage-runtime
+        run: |
+          scripts/package-portable.sh dist 2>&1 | tee "$RUNNER_TEMP/package.log" || {
+            tail -5 "$RUNNER_TEMP/package.log" | sed 's/^/::error::/'; exit 1; }
+          cd dist
+          test -f bloodycord-*.AppImage
+          sha256sum bloodycord-* > SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: packages
+          path: dist/
+          if-no-files-found: error
+
+  try:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        image: ['debian:13', 'ubuntu:26.04', 'fedora:latest', 'archlinux:latest', 'opensuse/tumbleweed:latest']
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: packages
+          path: dist
+      - name: Open the packages in ${{ matrix.image }}
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb imagemagick
+          status=0
+          scripts/check-portable.sh "${{ matrix.image }}" dist window.png > check.log 2>&1 || status=$?
+          cat check.log
+          kind=notice; [ "$status" = 0 ] || kind=error
+          # Annotations can be read without signing in; logs cannot.
+          echo "::$kind title=${{ matrix.image }}::$(tail -12 check.log | sed 's/%/%25/g' | awk '{ printf "%s%%0A", $0 }')"
+          exit "$status"
+
+  publish:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [build, try]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: packages
+          path: dist
+      - name: Publish the pre-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" dist/bloodycord-* dist/SHA256SUMS --verify-tag \
+            --prerelease --title "Bloodycord $GITHUB_REF_NAME" --notes-file packaging/release-notes.md

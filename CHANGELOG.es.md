@@ -2,7 +2,7 @@
 
 [Resumen](CHANGELOG.md) · [English](CHANGELOG.en.md) · [简体中文](CHANGELOG.zh-CN.md)
 
-## Sin publicar (`master`)
+## v0.0.6-alpha · 30/12/2026
 
 **Cuenta de Discord (solo Linux)**
 
@@ -35,6 +35,7 @@
 
 - Paquete `.deb` que declara todas las dependencias, incluidos la herramienta del llavero y el diálogo de archivos.
 - `.AppImage` y `.tar.gz` portátiles con las bibliotecas, la herramienta del llavero y un diálogo de archivos dentro, para otros Linux con glibc 2.38 o posterior. [Detalles](docs/PAQUETES.md).
+- [Descargas en GitHub](https://github.com/0mar089/Bloodycord/releases), compiladas y publicadas automáticamente a partir de una etiqueta.
 - Actualización a Blood 0.0.28. TLS usa ahora AWS-LC, incluido en el programa, en lugar del OpenSSL del sistema.
 - Scripts de compilación para Linux, macOS y Windows. La comprobación de macOS en CI se inicia a mano.
 - README en inglés, español y chino.
@@ -46,7 +47,8 @@
 - Ese mismo día, más tarde, el propietario inició sesión en Discord real, chateó y vio las fotos de perfil de los demás. En una versión posterior confirmó que los stickers, los GIF y las fotos de los servidores funcionan.
 - **Sin confirmar en Discord real:** la nueva biblioteca TLS (aquel inicio de sesión usó OpenSSL), el envío de archivos, stickers y GIF, la búsqueda de GIF, los mensajes en directo en servidores grandes, el aviso de escritura, los estados, la lista de miembros y el cambio de tu propio estado.
 - El `.deb` se comprobó con una instalación simulada en Ubuntu 24.04, no con una real.
-- El paquete portátil abrió su ventana en Ubuntu 26.04 y Debian 13, en entornos aislados con gráficos por software. **Sin comprobar:** Fedora, Arch, openSUSE, KDE, tarjetas NVIDIA y el inicio de sesión en Discord desde él.
+- Antes de cada publicación, GitHub abre el paquete portátil en contenedores de Debian 13, Ubuntu 26.04, Fedora, Arch y openSUSE, con gráficos por software. **Sin comprobar:** escritorios reales de esos sistemas, KDE, tarjetas NVIDIA y el inicio de sesión en Discord desde los archivos publicados.
+- Tras probar la aplicación el 30/12/2026, el propietario dijo que funciona bien, sin detallar qué funciones.
 
 ## v0.0.5-ui-parity · 30/12/2026
 

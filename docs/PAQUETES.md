@@ -28,13 +28,19 @@ Solo hay versión para x86-64.
 | Sistema | Resultado |
 |---|---|
 | Ubuntu 24.04, el equipo de desarrollo | Render con la GPU, desde la carpeta y desde el AppImage |
-| Ubuntu 26.04 (raíz de Ubuntu Core 26 aislada) | Render y ventana en Xvfb, con Vulkan por software |
-| Debian 13 (contenedor sin escritorio) | Render y ventana en Xvfb, con Vulkan por software |
+| Ubuntu 26.04, Debian 13, Fedora 45, Arch y openSUSE Tumbleweed (contenedores en GitHub, sin fuentes ni escritorio) | El AppImage dibuja, el `.tar.gz` abre la ventana en Xvfb y `secret-tool` arranca, con Vulkan por software |
 | Ubuntu 22.04 y Alpine | No sirven. Se cierra y explica qué falta |
 
 `secret-tool` guardó, leyó y borró un dato en un llavero GNOME temporal. El diálogo de archivos y el navegador se probaron con un portal simulado.
 
-**Sin comprobar:** Fedora, Arch, openSUSE, KDE, tarjetas NVIDIA, un escritorio real distinto de Ubuntu 24.04 y el inicio de sesión en Discord desde el paquete portátil.
+**Sin comprobar:** escritorios reales distintos de Ubuntu 24.04, KDE, tarjetas NVIDIA y el inicio de sesión en Discord desde los archivos publicados.
+
+## Publicar una versión
+
+`.github/workflows/release.yml` compila los paquetes en Ubuntu 24.04, pasa `blood check` y `blood test`, y los abre en esas cinco distribuciones con `scripts/check-portable.sh`. En una rama solo comprueba, y solo si cambia algo del empaquetado.
+
+1. Cambia la versión en `package.blood` y `src/app/app.blood`, los historiales de cambios y `packaging/release-notes.md`.
+2. Con todo en `master`, sube una etiqueta `vX.Y.Z-alpha`. Si las comprobaciones pasan, se publica como prelanzamiento en [Releases](https://github.com/0mar089/Bloodycord/releases), con `SHA256SUMS`.
 
 ## Arranque del AppImage
 

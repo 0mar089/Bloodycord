@@ -95,9 +95,9 @@ Windows PowerShell：
 
 ### 适用于其他 Linux 系统的便携包
 
-`./scripts/package-portable.sh` 会在 `target/` 中生成 `.AppImage` 和 `.tar.gz`，其中包含所有库、`secret-tool`，以及 `zenity` 和 `xdg-open` 的替代程序。无需安装：直接打开 AppImage，或解压后运行 `./bloodycord`。
+`./scripts/package-portable.sh` 会在 `target/` 中生成 `.AppImage` 和 `.tar.gz`，其中包含所有库、`secret-tool`，以及 `zenity` 和 `xdg-open` 的替代程序。可在 [Releases](https://github.com/0mar089/Bloodycord/releases) 下载现成文件。无需安装：直接打开 AppImage，或解压后运行 `./bloodycord`。
 
-系统仍需提供 glibc 2.38 或更高版本、支持 Vulkan 的显卡驱动，以及用于保持登录的密钥环服务（如 GNOME Keyring 或 KWallet）。已在 Ubuntu 24.04、26.04 和 Debian 13 上检查，后两者为使用软件渲染的隔离环境。不支持 Ubuntu 22.04 和 Alpine。[详情](docs/PAQUETES.md)。
+系统仍需提供 glibc 2.38 或更高版本、支持 Vulkan 的显卡驱动，以及用于保持登录的密钥环服务（如 GNOME Keyring 或 KWallet）。已在 Ubuntu 24.04 上检查，并在使用软件渲染的容器中检查了 Ubuntu 26.04、Debian 13、Fedora、Arch 和 openSUSE。不支持 Ubuntu 22.04 和 Alpine。[详情](docs/PAQUETES.md)。
 
 ### Linux GPU 构建
 
