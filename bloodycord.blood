@@ -17,13 +17,13 @@ pub fn main() -> u8 {
             if std.os.linux() {
                 provide {
                     sql.sqlite.Open(path, .{}), ui.WindowHost, std.tasks.PoolTasks,
-                    http.DnsLookup, tls.openssl.Sys, tls.openssl.Live, bloodycord.rsa.Native,
+                    http.DnsLookup, tls.openssl.Sys, tls.openssl.Live, bloodycord.rsa.Native, bloodycord.frame.Native,
                     http.ClientFetch(http.ClientFetchConfig.default()),
                 } { run_local(bloodycord.tls_ws.Endpoints {})? }
             } else {
                 provide {
                     sql.sqlite.Open(path, .{}), ui.WindowHost, std.tasks.PoolTasks,
-                    http.DnsLookup, tls.Disabled, bloodycord.rsa.Native,
+                    http.DnsLookup, tls.Disabled, bloodycord.rsa.Native, bloodycord.frame.Native,
                     http.ClientFetch(http.ClientFetchConfig.default()),
                 } { run_local(bloodycord.tls_ws.Endpoints {})? }
             }

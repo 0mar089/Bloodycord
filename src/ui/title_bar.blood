@@ -1,0 +1,101 @@
+/// The bar across the top of the window: history, the open place, inbox and help, and the window
+/// buttons where the desktop draws none. The space between the two groups of buttons moves the window.
+namespace bloodycord
+
+pub const TITLE_BAR_H: f32 = 32.0
+/// Back and Forward, with their margin.
+pub const TITLE_LEFT_W: f32 = 62.0
+/// Inbox, Help, the divider and the three window buttons.
+pub const TITLE_RIGHT_W: f32 = 200.0
+
+@derive(Copy, Eq)
+enum Caption { Minimize, Maximize, Restore, Close }
+
+pub fn title_bar(s: AppState, t: Chrome, mut v: ui.View<Action>) {
+    if s.frame.fullscreen { return }
+    let bg = v.style(ui.Style { bg: .Some(t.rail), overlay: true })
+    v.stack("title-bar", ui.Box { h: .Fixed(TITLE_BAR_H), style: bg }) { mut v =>
+        v.row("place", ui.Box { h: .Fixed(TITLE_BAR_H), align: .Center, justify: .Center, gap: 6.0 }) { mut v =>
+            let dms = s.welcome || s.server == 0
+            icon(mut v, "place-icon", if dms { .Message } else { .Members }, 16.0, t.ink)
+            let name = if s.welcome { "Bloodycord" } else { server_name(s) }
+            line_text(mut v, "place-name", clip_text(name, 48), .Hug, t.ink, 12.0, FACE_BOLD, 16.0)
+        }
+        let sides = v.style(ui.Style { pad: ui.Insets { left: 6.0 } })
+        v.row("buttons", ui.Box { h: .Fixed(TITLE_BAR_H), style: sides, align: .Center }) { mut v =>
+            if !s.welcome {
+                v.row("history", ui.Box { w: .Hug, h: .Fixed(TITLE_BAR_H), align: .Center, gap: 8.0 }) { mut v =>
+                    bar_button(mut v, "back", .ChevronLeft, 24.0, 16.0, "Back", s.history_pos > 0, t, .History(true))
+                    bar_button(mut v, "forward", .ChevronRight, 24.0, 16.0, "Forward", s.history_pos + 1 < s.history.len(), t, .History(false))
+                }
+            }
+            v.space()
+            if !s.welcome {
+                v.row("tools", ui.Box { w: .Hug, h: .Fixed(TITLE_BAR_H), align: .Center, gap: 4.0 }) { mut v =>
+                    bar_button(mut v, "inbox", .Inbox, 32.0, 18.0, tr(s, .Inbox), true, t, .Open(.Inbox))
+                    bar_button(mut v, "help", .Help, 32.0, 18.0, "Help", true, t, .Open(.Help))
+                }
+                v.spacer("tools-end", .Fixed(11.0), .Fixed(1.0))
+            }
+            if s.frame.own {
+                if !s.welcome {
+                    let line = surface(mut v, t.edge, 0.0, 0.0)
+                    v.rect("divider", ui.Box { w: .Fixed(1.0), h: .Fixed(20.0), style: line })
+                }
+                caption_button(mut v, "minimize", .Minimize, 36.0, "Minimize", t, .Minimize)
+                if s.frame.maximized { caption_button(mut v, "restore", .Restore, 36.0, "Restore", t, .Maximize) }
+                else { caption_button(mut v, "maximize", .Maximize, 36.0, "Maximize", t, .Maximize) }
+                caption_button(mut v, "close", .Close, 34.0, "Close", t, .Quit)
+            }
+        }
+    }
+}
+
+fn bar_button(mut v: ui.View<Action>, key: str, which: Icon, width: f32, glyph: f32, hint: str, usable: bool, t: Chrome, move action: Action) {
+    let hot = usable && v.hover_within(v.scope_id().child(key))
+    v.row(key, ui.Box { w: .Fixed(width), h: .Fixed(TITLE_BAR_H), align: .Center, justify: .Center }) { mut v =>
+        if usable { v.on_click(move action) }
+        v.describe_label(hint)
+        icon(mut v, "icon", which, glyph, if hot { t.ink } else if usable { t.dim } else { t.channel_muted })
+    }
+}
+
+/// The glyphs are 10 px, drawn one pixel thick.
+fn caption_button(mut v: ui.View<Action>, key: str, what: Caption, width: f32, hint: str, t: Chrome, move action: Action) {
+    let hot = v.hover_within(v.scope_id().child(key))
+    let style = v.style(ui.Style { bg: .Some(t.rail), hover_bg: .Some(if what == .Close { t.danger } else { t.row_hover }) })
+    v.row(key, ui.Box { w: .Fixed(width), h: .Fixed(TITLE_BAR_H), style, align: .Center, justify: .Center }) { mut v =>
+        v.on_click(move action)
+        v.describe_label(hint)
+        let color = if hot && what == .Close { rgb(0xffffff) } else if hot { t.ink } else { t.dim }
+        v.stack("glyph", ui.Box { w: .Fixed(10.0), h: .Fixed(10.0) }) { mut v =>
+            match what {
+                .Minimize => bar(mut v, 0.0, 5.0, 10.0, 1.0, color)
+                .Maximize => outline(mut v, 0.0, 0.0, 10.0, color)
+                .Restore => {
+                    outline(mut v, 0.0, 2.0, 8.0, color)
+                    bar(mut v, 2.0, 0.0, 8.0, 1.0, color)
+                    bar(mut v, 9.0, 0.0, 1.0, 8.0, color)
+                }
+                .Close => {
+                    let line = ui.canvas.StrokeStyle { ink: color, width: 1.0, caps: ui.CAP_ROUND }
+                    v.canvas_static("cross", ui.Size { w: 10.0, h: 10.0 }) { mut canvas =>
+                        canvas.line(ui.canvas.Pt.new(0.5, 0.5), ui.canvas.Pt.new(9.5, 9.5), line)
+                        canvas.line(ui.canvas.Pt.new(9.5, 0.5), ui.canvas.Pt.new(0.5, 9.5), line)
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn bar(mut v: ui.View<Action>, x: f32, y: f32, w: f32, h: f32, fill: ui.Color) {
+    let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(x, y, w, h), fill })
+}
+
+fn outline(mut v: ui.View<Action>, x: f32, y: f32, side: f32, color: ui.Color) {
+    bar(mut v, x, y, side, 1.0, color)
+    bar(mut v, x, y + side - 1.0, side, 1.0, color)
+    bar(mut v, x, y + 1.0, 1.0, side - 2.0, color)
+    bar(mut v, x + side - 1.0, y + 1.0, 1.0, side - 2.0, color)
+}

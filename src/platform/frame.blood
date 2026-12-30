@@ -1,0 +1,32 @@
+/// Move, resize, minimize and maximize for desktops that draw no title bar. See `window_frame.c`.
+namespace bloodycord.frame
+
+pub extern service Native {
+    priv fn frame_state() -> u32 = "bloodycord_frame_state"
+    priv fn frame_open(width: f32, height: f32) = "bloodycord_frame_open"
+    priv fn frame_region(height: f32, left: f32, right: f32) = "bloodycord_frame_region"
+    priv fn frame_minimize() = "bloodycord_frame_minimize"
+    priv fn frame_maximize() = "bloodycord_frame_maximize"
+}
+
+@derive(Copy, Eq)
+pub struct State {
+    /// The app draws the window buttons, because the desktop draws no frame.
+    pub own: bool = false,
+    pub maximized: bool = false,
+    pub fullscreen: bool = false,
+}
+
+pub fn state() -> State needs { Native } {
+    let bits = Native.frame_state()
+    State { own: bits & 1 != 0, maximized: bits & 2 != 0, fullscreen: bits & 4 != 0 }
+}
+
+/// Call after opening the window. The bar drags the window between its two groups of buttons.
+pub fn install(width: f32, height: f32, bar: f32, left: f32, right: f32) needs { Native } {
+    Native.frame_open(width, height)
+    Native.frame_region(bar, left, right)
+}
+
+pub fn minimize() needs { Native } { Native.frame_minimize() }
+pub fn toggle_maximize() needs { Native } { Native.frame_maximize() }

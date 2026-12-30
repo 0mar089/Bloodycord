@@ -5,7 +5,8 @@ pub fn shell(s: AppState, mut v: ui.View<Action>) {
     let root = surface(mut v, t.base, 0.0, 0.0)
     v.stack("root", ui.Box { h: .Fill, style: root }) { mut v =>
         install_keys(s, mut v)
-        v.row("body", ui.Box { h: .Fill }) { mut v =>
+        let under_bar = v.style(ui.Style { pad: ui.Insets { top: if s.frame.fullscreen { 0.0 } else { TITLE_BAR_H } } })
+        v.row("body", ui.Box { h: .Fill, style: under_bar }) { mut v =>
             server_rail(s, t, mut v)
             channel_sidebar(s, t, mut v)
             if s.panel == .Friends || s.channel == 0 {
@@ -17,6 +18,7 @@ pub fn shell(s: AppState, mut v: ui.View<Action>) {
         if s.picker != .Closed && s.channel != 0 { picker_popout(s, t, mut v) }
         if s.panel == .Profile { profile_popout(s, t, mut v) }
         else if s.panel != .Chat && s.panel != .Friends { overlay(s, t, mut v) }
+        title_bar(s, t, mut v)
         if !s.info.is_empty() { toast(s, t, mut v) }
         if !s.tip.is_empty() { rail_tip(s, t, mut v) }
     }

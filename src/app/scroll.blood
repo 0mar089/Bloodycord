@@ -77,7 +77,7 @@ fn settle_scroll(mut scene: ui.Scene<Action>, mut s: AppState, mut memo: ScrollM
 }
 
 fn rail_names(s: AppState) -> Vec<(str, str)> {
-    let names: Vec<(str, str)> = [("home", tr(s, .Home)), ("add", "Add a server"), ("discover", "Discover"), ("quit", "Quit Bloodycord")]
+    let names: Vec<(str, str)> = [("home", tr(s, .Home)), ("add", "Add a server"), ("discover", "Discover")]
     let folder = preference(s, "folder-name", "")
     if !folder.is_empty() { names.push(("folder", folder)) }
     for server in s.servers { names.push(("${server.id}", server.name.clone())) }

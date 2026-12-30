@@ -21,9 +21,6 @@ fn server_rail(s: AppState, t: Chrome, mut v: ui.View<Action>) {
             rail_tile(mut v, "discover", "Discover", t, false, false, 0, t.success, false, .Open(.Discovery)) { mut v =>
                 icon(mut v, "mark", .Compass, 24.0, t.ink)
             }
-            rail_tile(mut v, "quit", "Quit Bloodycord", t, false, false, 0, t.danger, false, .Quit) { mut v =>
-                icon(mut v, "mark", .Power, 24.0, t.ink)
-            }
             v.spacer("bottom", .Fill, .Fixed(4.0))
         }
     }

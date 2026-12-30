@@ -399,7 +399,7 @@ pub fn update(mut s: AppState, move msg: Action, mut cmds: ui.Cmds<Action>) need
                 if enabled(s, "mock") { cmds.after(std.time.millis(2500), .Tick(s.mock_generation)) }
             }
         }
-        .FlushEffects | .Quit => {}
+        .FlushEffects | .Quit | .Minimize | .Maximize => {}
         .OpenPage(_) => ()
         .Copy(_) => { if s.panel == .Menu { s.panel = .Chat } }
         .ReadServer(id) => {

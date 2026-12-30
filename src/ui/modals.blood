@@ -91,7 +91,6 @@ fn dialog_content(s: AppState, t: Chrome, mut v: ui.View<Action>) {
                 control(mut v, "switch", "Quick switch", .Hug, t, false, .Open(.Switcher))
                 control(mut v, "fold", if s.sidebar_folded { "Show channels" } else { "Fold channels" },
                     .Hug, t, s.sidebar_folded, .ToggleSidebar)
-                control(mut v, "quit", "Quit", .Hug, t, false, .Quit)
             }
             caption(mut v, "local-mode", "Bloodycord · local workspace", t)
             caption(mut v, "quit-key", "Ctrl+Q · Quit", t)

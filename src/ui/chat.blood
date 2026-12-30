@@ -107,7 +107,7 @@ pub fn clip_text(value: str, limit: u64) -> str {
 fn message_window(s: AppState, t: Chrome, mut v: ui.View<Action>) {
     v.stack("timeline", ui.Box { h: .Fill }) { mut v =>
         v.scroll("history", ui.Box { h: .Fill }) { mut v =>
-            v.col("feed", ui.Box { justify: .End, min_h: std.num.max(0.0, v.vp().h - 130.0) }) { mut v =>
+            v.col("feed", ui.Box { justify: .End, min_h: std.num.max(0.0, v.vp().h - 130.0 - TITLE_BAR_H) }) { mut v =>
                 feed_rows(s, t, mut v)
             }
         }

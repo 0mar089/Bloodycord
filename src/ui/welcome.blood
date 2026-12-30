@@ -14,14 +14,20 @@ fn welcome_view(s: AppState, mut v: ui.View<Action>) {
         radius: 16.0, pad: ui.Insets.all(26.0), shadow_blur: 24.0, shadow_alpha: 0.22,
     })
     let wide = v.vp().w >= 780.0
-    v.col("welcome", ui.Box { h: .Fill, style: window }) { mut v =>
+    v.stack("welcome-window", ui.Box { h: .Fill, style: window }) { mut v =>
+        welcome_body(s, t, es, wide, card, mut v)
+        title_bar(s, t, mut v)
+    }
+}
+
+fn welcome_body(s: AppState, t: Chrome, es: bool, wide: bool, card: ui.StyleId, mut v: ui.View<Action>) {
+    let under_bar = v.style(ui.Style { pad: ui.Insets { top: TITLE_BAR_H } })
+    v.col("welcome", ui.Box { h: .Fill, style: under_bar }) { mut v =>
         v.key(.Char { ch: 113 }, ui.Mods { cmd: true }, .Quit)
         let brand = v.style(ui.Style { pad: ui.Insets.xy(26.0, 0.0) })
         v.row("welcome-header", ui.Box { h: .Fixed(72.0), style: brand, align: .Center, gap: 9.0 }) { mut v =>
             label(mut v, "mark", "◆", ui.Color.from_rgb(0xe36579, 1.0), 22.0, FACE_BOLD)
             label(mut v, "brand", "Bloodycord", t.ink, 21.0, FACE_BOLD)
-            v.space()
-            icon_button(mut v, "quit", .Power, 24.0, if es { "Salir" } else { "Quit Bloodycord" }, t, false, .Quit)
         }
         let margin = v.style(ui.Style { pad: ui.Insets.xy(20.0, 18.0) })
         v.col("welcome-center", ui.Box { h: .Fill, align: .Center, justify: .Center, style: margin }) { mut v =>
