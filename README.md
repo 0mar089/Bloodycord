@@ -23,7 +23,7 @@
 
 ---
 
-Bloodycord is an experimental native desktop chat client. It has an offline UI, a SQLite cache and, on Linux, read-only Discord sync through QR sign-in. The sign-in has been tested only against a local server. Voice, media and sending messages are not implemented yet.
+Bloodycord is an experimental native desktop client with an offline UI, SQLite cache and headless tests. Linux includes QR sign-in and read-only synchronization, verified against a local test server; real Discord validation is pending. Voice and media remain unavailable.
 
 Choose your language for the full README:
 
@@ -34,9 +34,9 @@ Choose your language for the full README:
 ## Project links
 
 - [UI inventory](docs/UI.md)
+- [Discord measurements](docs/UI_PARITY.md)
 - [Architecture](docs/ARQUITECTURA.md)
 - [Limitations](docs/LIMITACIONES.md)
-- [QR sign-in](docs/QR_LOGIN.md)
 - [Roadmap](docs/ROADMAP.md)
 - [Contributing](CONTRIBUTING.md)
 - [Security notes](docs/SEGURIDAD.md)
@@ -50,7 +50,6 @@ Choose your language for the full README:
 | Linux GPU build | Verified locally and in CI |
 | Windows build/test | Passing in CI |
 | macOS build/test | Manual GitHub Actions workflow |
-| Discord QR sign-in, read-only sync (Linux) | Works against a local test server, not yet tested with Discord |
-| Sending messages, voice and media | Not implemented |
+| Discord QR login and read-only sync | Linux only; tested against a local server, real Discord validation pending |
 
 Bloodycord is independent software and is not affiliated with Discord.

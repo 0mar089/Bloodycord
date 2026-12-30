@@ -40,10 +40,9 @@ El objetivo es construir una base rápida y transparente para un cliente de chat
 - Chat offline, DMs, búsqueda, borradores, perfiles, ajustes y eventos locales simulados.
 - 21 paletas integradas y catálogos de navegación para 12 idiomas.
 - Tests headless de storage/UI y smoke test que genera un PNG offscreen.
-- Inicio de sesión por QR con la app móvil de Discord y sincronización de solo lectura de servidores, canales, DMs, amigos y mensajes recientes (solo Linux).
 - Build GPU de Linux verificado con `wgpu-native v29.0.1.1`.
 
-La pantalla inicial ofrece el inicio de sesión por QR y una vista local. El QR solo se ha probado contra un servidor local, no contra Discord. Consulta el [inventario de UI](docs/UI.md) y las [limitaciones](docs/LIMITACIONES.md).
+Linux incluye inicio de sesión por QR, token en el llavero y sincronización de solo lectura mediante Gateway: servidores, categorías, canales, DMs, amigos y los últimos 50 mensajes por canal. Verificado contra un servidor local; falta validar con Discord real.
 
 ## ¿Por qué una aplicación nativa?
 
@@ -86,9 +85,9 @@ En Windows PowerShell:
 .\bloodycord.exe
 ```
 
-La ventana abre en la pantalla de inicio de sesión. Pulsa **Entrar sin conexión** para el espacio local o **Mostrar código QR** para iniciar sesión en Linux. Discord puede suspender las cuentas que usan clientes no oficiales, así que usa una secundaria. Consulta [el inicio de sesión por QR](docs/QR_LOGIN.md).
+Pulsa **Entrar sin conexión** para la demo o **Mostrar código QR** en Linux. El login requiere OpenSSL 3. Para conservar sesiones necesitas `secret-tool` y un llavero Secret Service; sin él, la sesión dura hasta cerrar la app.
 
-El build de Linux también necesita `libssl-dev` y `libharfbuzz-dev`. Para guardar la sesión hace falta `libsecret-tools`.
+El build de Linux también necesita `libssl-dev` y `libharfbuzz-dev`.
 
 ### Build GPU en Linux
 
@@ -112,16 +111,16 @@ Mantén los cambios acotados, conserva los namespaces del paquete y ejecuta las 
 
 ## Seguridad y alcance
 
-El inicio de sesión por QR usa el OpenSSL del sistema para TLS 1.3 y RSA, y guarda el token en el llavero del escritorio. Bloodycord nunca pide que pegues un token. La criptografía propia de Blood no está auditada y no se usa para credenciales. Los mensajes sincronizados se guardan sin cifrar en la caché local.
+El QR usa OpenSSL del sistema mediante `tls.openssl` de Blood. El token va al llavero del sistema, nunca a SQLite. Cerrar sesión borra las credenciales locales y la caché de Discord, pero no revoca la sesión remota. Discord puede suspender cuentas que usan clientes no oficiales. El adaptador OpenSSL y el paquete HTTP de Blood no tienen auditoría externa.
 
-Voz, vídeo, compartir pantalla, plugins, Rich Presence y el envío de mensajes no están implementados. Lee [docs/SEGURIDAD.md](docs/SEGURIDAD.md), [docs/QR_LOGIN.md](docs/QR_LOGIN.md) y [docs/LIMITACIONES.md](docs/LIMITACIONES.md).
+Enviar mensajes, voz, vídeo, compartir pantalla, plugins y Rich Presence siguen pendientes. Consulta [QR](docs/QR_LOGIN.md), [seguridad](docs/SEGURIDAD.md) y [limitaciones](docs/LIMITACIONES.md).
 
 ## Roadmap
 
-1. Probar el inicio de sesión por QR con una cuenta secundaria real.
+1. Mejorar la UI offline y la cobertura de interacciones.
 2. Verificar los builds nativos en todas las plataformas de escritorio.
-3. Cargar mensajes antiguos, hilos, avatares y presencia.
-4. Añadir envío, voz y multimedia después de revisar su seguridad y dependencias nativas.
+3. Validar el QR y la sincronización de solo lectura contra Discord real.
+4. Ampliar la sincronización y revisar las dependencias nativas de voz y multimedia.
 
 ## Licencia
 

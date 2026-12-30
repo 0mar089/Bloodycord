@@ -40,10 +40,9 @@ Bloodycord 是一个实验性的原生桌面客户端外壳，借鉴现代聊天
 - 离线聊天、私信、搜索、草稿、个人资料、设置和本地模拟事件。
 - 21 个内置主题，以及 12 种语言的导航目录。
 - Headless storage/UI 测试和离屏 PNG smoke test。
-- 使用 Discord 手机应用扫码登录，并以只读方式同步服务器、频道、私信、好友和最近消息（仅限 Linux）。
 - 已使用 `wgpu-native v29.0.1.1` 验证 Linux GPU 构建。
 
-启动页面提供扫码登录和本地预览。扫码登录目前只在本地测试服务器上验证过，尚未在 Discord 上测试。更多内容请查看 [UI 清单](docs/UI.md) 和[限制](docs/LIMITACIONES.md)。
+Linux 现已提供 QR 登录、系统密钥环存储和只读 Gateway 同步，包括服务器、分类、频道、私信、好友及每个频道最近 50 条消息。已通过本地测试服务器验证，尚未验证真实 Discord。
 
 ## 为什么使用原生客户端？
 
@@ -86,9 +85,9 @@ Windows PowerShell：
 .\bloodycord.exe
 ```
 
-窗口会首先显示登录页面。选择 **Continue offline** 可打开本地工作区；在 Linux 上选择 **Show QR code** 可扫码登录。Discord 可能会封禁使用非官方客户端的账户，请使用备用账户。详见[扫码登录](docs/QR_LOGIN.md)。
+选择 **Continue offline** 打开本地演示，或在 Linux 上选择 **Show QR code**。登录需要 OpenSSL 3。保存会话还需要 `secret-tool` 和运行中的 Secret Service 密钥环；否则会话仅持续到应用关闭。
 
-Linux 构建还需要 `libssl-dev` 和 `libharfbuzz-dev`。保存会话需要 `libsecret-tools`。
+Linux 构建还需要 `libssl-dev` 和 `libharfbuzz-dev`。
 
 ### Linux GPU 构建
 
@@ -112,16 +111,16 @@ blood test --show-output
 
 ## 安全与范围
 
-扫码登录使用系统 OpenSSL 处理 TLS 1.3 和 RSA，并把会话 token 保存在桌面密钥环中。Bloodycord 不会要求你粘贴 token。Blood 自带的加密代码未经审计，不会用于凭据。已同步的消息以未加密形式保存在本地缓存中。
+QR 登录通过 Blood 的 `tls.openssl` 使用系统 OpenSSL。令牌存储在系统密钥环中，不写入 SQLite。退出登录会删除本地凭据和 Discord 缓存，但不会撤销远程会话。Discord 可能封禁使用非官方客户端的账户。Blood 的 OpenSSL 适配层和 HTTP 包尚无外部审计。
 
-语音、视频、屏幕共享、插件、Rich Presence 和发送消息尚未实现。请阅读 [docs/SEGURIDAD.md](docs/SEGURIDAD.md)、[docs/QR_LOGIN.md](docs/QR_LOGIN.md) 和 [docs/LIMITACIONES.md](docs/LIMITACIONES.md)。
+发送消息、语音、视频、屏幕共享、插件和 Rich Presence 尚不可用。参阅 [QR 登录](docs/QR_LOGIN.md)、[安全](docs/SEGURIDAD.md)和[限制](docs/LIMITACIONES.md)。
 
 ## 路线图
 
-1. 使用真实的备用账户测试扫码登录。
+1. 改善离线 UI 和交互测试覆盖率。
 2. 在所有支持的桌面平台上验证原生 renderer 构建。
-3. 加载更早的消息、子区、头像和在线状态。
-4. 在审查安全性和原生依赖后加入发送消息、语音和媒体功能。
+3. 在真实 Discord 上验证 QR 登录和只读同步。
+4. 扩展同步并审查语音和媒体的原生依赖。
 
 ## 许可证
 

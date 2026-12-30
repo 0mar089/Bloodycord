@@ -40,10 +40,9 @@ The goal is a fast, transparent foundation for a native chat client: no embedded
 - Offline chat, DMs, search, drafts, profiles, settings and local simulated events.
 - 21 built-in palettes and navigation catalogs for 12 languages.
 - Headless storage/UI tests and an offscreen PNG smoke test.
-- QR sign-in with the Discord mobile app and read-only sync of servers, channels, DMs, friends and recent messages (Linux only).
 - Linux GPU build verified with `wgpu-native v29.0.1.1`.
 
-The startup screen offers QR sign-in and a local preview. Sign-in has been tested only against a local server, not against Discord. See the [UI inventory](docs/UI.md) and [limitations](docs/LIMITACIONES.md).
+Linux includes QR sign-in, system-keyring storage and read-only Gateway synchronization for servers, categories, channels, DMs, friends and the latest 50 messages per channel. Verified against a local test server; real Discord validation is pending.
 
 ## Why a native client?
 
@@ -86,9 +85,9 @@ On Windows PowerShell:
 .\bloodycord.exe
 ```
 
-The window opens on the sign-in screen. Choose **Continue offline** for the local workspace, or **Show QR code** to sign in on Linux. Discord may suspend accounts that use unofficial clients, so use a secondary account. See [QR sign-in](docs/QR_LOGIN.md).
+Choose **Continue offline** for the demo, or **Show QR code** on Linux. Sign-in requires OpenSSL 3. Persistent sessions need `secret-tool` and a Secret Service keyring; otherwise the session lasts until the app closes.
 
-The Linux build also needs `libssl-dev` and `libharfbuzz-dev`. Saving the session needs `libsecret-tools`.
+The Linux build also needs `libssl-dev` and `libharfbuzz-dev`.
 
 ### Linux GPU build
 
@@ -112,16 +111,16 @@ Keep changes focused, preserve the package namespaces and run the checks before 
 
 ## Security and scope
 
-QR sign-in uses the system OpenSSL for TLS 1.3 and RSA, and keeps the session token in the desktop keyring. Bloodycord never asks you to paste a token. Blood's own cryptography is unaudited and is not used for credentials. Synchronized messages are stored unencrypted in the local cache.
+QR sign-in uses system OpenSSL through Blood's `tls.openssl`. Tokens go to the OS keyring, never SQLite. Signing out clears local credentials and Discord cache but does not revoke the remote session. Discord may suspend accounts using unofficial clients. The Blood OpenSSL adapter and HTTP package have no external audit.
 
-Voice, video, screen sharing, plugins, Rich Presence and sending messages are not implemented. Read [docs/SEGURIDAD.md](docs/SEGURIDAD.md), [docs/QR_LOGIN.md](docs/QR_LOGIN.md) and [docs/LIMITACIONES.md](docs/LIMITACIONES.md).
+Sending messages, voice, video, screen sharing, plugins and Rich Presence remain unavailable. See [QR login](docs/QR_LOGIN.md), [security](docs/SEGURIDAD.md) and [limitations](docs/LIMITACIONES.md).
 
 ## Roadmap
 
-1. Test QR sign-in with a real secondary account.
+1. Improve the offline UI and interaction coverage.
 2. Verify native renderer builds on every supported desktop platform.
-3. Load older messages, threads, avatars and presence.
-4. Add sending, voice and media after reviewing their security and native dependencies.
+3. Validate QR sign-in and read-only synchronization against real Discord.
+4. Expand synchronization and review native dependencies for voice and media.
 
 ## License
 
