@@ -30,7 +30,7 @@ sign in, open a large server, send a message and a reply, load older messages, o
 - No `tls.Unaudited`. No CAPTCHA solving.
 - Identify as Bloodycord. Do not imitate the official client to avoid detection.
 - Yapfast is GPL-3.0: use it for protocol facts, do not copy its code.
-- Nothing here has run against real Discord. Say so until the owner reports a result.
+- Against real Discord, sign-in stops at a CAPTCHA (2026-12-30, see [QR_LOGIN.md](QR_LOGIN.md)). Nothing after it has run there. Say so until the owner reports a result.
 
 ## Environment
 

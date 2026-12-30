@@ -1,5 +1,10 @@
 # Progreso
 
+## Primera prueba con Discord real · 2026-12-30
+
+- **Resultado:** el QR y la aprobación en el móvil funcionan. Al canjear el ticket, Discord pide un CAPTCHA y el inicio de sesión se detiene. [Detalle](docs/QR_LOGIN.md).
+- **Bloqueado:** falta que el propietario decida si el usuario puede completar el CAPTCHA a mano. Todo lo posterior al login sigue sin probarse con Discord.
+
 ## Paquete .deb · 2026-12-30
 
 - **Completado:** `scripts/package-deb.sh` crea un paquete con la aplicación, `wgpu-native`, el icono y la entrada de menú. Declara `libsecret-tools` y las demás dependencias, así que `apt` las instala solo.
