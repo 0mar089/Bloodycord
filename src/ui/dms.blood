@@ -1,70 +1,113 @@
 namespace bloodycord
 
 pub fn friends(s: AppState, t: Chrome, mut v: ui.View<Action>) {
-    let bg = surface(mut v, t.base, 18.0, 0.0)
-    v.col("friends", ui.Box { h: .Fill, style: bg, gap: 13.0 }) { mut v =>
-        heading(mut v, "friends-title", tr(s, .Friends), t)
-        v.row("tabs", ui.Box { gap: 6.0 }) { mut v =>
-            let tabs: [str; 4] = ["All", "Online", "Pending", "Blocked"]
-            for i in 0..tabs.len() {
-                // Presence is not synchronized yet.
-                if linked(s) && i == 1 { continue }
-                control(mut v, "tab-${i}", tabs[i], .Hug, t, i == s.friend_tab, .FriendTab(i))
-            }
-            v.space()
-            control(mut v, "add-friend", "Add friend", .Hug, t, true, .Create("friend"))
+    let header = v.style(ui.Style { bg: .Some(t.base), pad: ui.Insets { left: 16.0, right: 8.0 } })
+    v.row("friends-header", ui.Box { h: .Fixed(47.0), style: header, align: .Center, gap: 8.0 }) { mut v =>
+        icon(mut v, "mark", .UserCheck, 24.0, t.channel_read)
+        line_text(mut v, "friends-title", tr(s, .Friends), .Hug, t.ink, 16.0, FACE_SEMIBOLD, 20.0)
+        let line = surface(mut v, t.edge, 0.0, 0.0)
+        v.rect("divider", ui.Box { w: .Fixed(1.0), h: .Fixed(24.0), style: line })
+        let tabs: [str; 4] = ["All", "Online", "Pending", "Blocked"]
+        for i in 0..tabs.len() {
+            // Presence is not synchronized yet.
+            if linked(s) && i == 1 { continue }
+            friend_tab(mut v, tabs[i], s.friend_tab == i, false, t, .FriendTab(i))
         }
-        rule(mut v, "friend-divider", t)
-        v.row("friend-content", ui.Box { h: .Fill, gap: 12.0 }) { mut v =>
-            v.col("people", ui.Box { h: .Fill, gap: 8.0 }) { mut v =>
-                if linked(s) { synced_friends(s, t, mut v) }
-                else if s.friend_tab == 2 {
-                    let name = preference(s, "friend_request", "")
-                    if name.is_empty() { caption(mut v, "pending", "No outgoing friend requests.", t) }
-                    else { caption(mut v, "pending", "Pending local request · ${name}", t) }
-                    control(mut v, "incoming", "Rune · Incoming request", .Fill, t, false, .Profile(201))
-                    control(mut v, "requests", "Message requests", .Fill, t, false, .Channel(-4))
-                } else {
-                    for id in [100i64, 101i64, 102i64, 200i64] {
-                        let blocked = enabled(s, "ignore:${id}")
-                        if (s.friend_tab == 3 && blocked) ||
-                            (s.friend_tab == 0 && !blocked) ||
-                            (s.friend_tab == 1 && !blocked && id != 200) {
-                            control(mut v, "friend-${id}", "${if id == 200 { "○" } else { "●" }}  ${person_name(s, id)}", .Fill, t, false, .Profile(id))
-                        }
-                    }
-                }
+        if !linked(s) { friend_tab(mut v, "Add Friend", s.friend_tab == 4, true, t, .FriendTab(4)) }
+        v.space()
+        icon_button(mut v, "inbox", .Inbox, 24.0, tr(s, .Inbox), t, false, .Open(.Inbox))
+        icon_button(mut v, "menu", .Help, 24.0, "Shortcuts and window", t, false, .Open(.Help))
+    }
+    rule(mut v, "friends-rule", t)
+    if s.friend_tab == 4 && !linked(s) { add_friend(s, t, mut v); return }
+    let people = friend_rows(s)
+    let names: [str; 4] = ["All friends", "Online", "Pending", "Blocked"]
+    let body = v.style(ui.Style { pad: ui.Insets { left: 24.0, right: 16.0 } })
+    v.scroll("friend-list", ui.Box { h: .Fill, style: body }) { mut v =>
+        v.col("friend-rows", ui.Box {}) { mut v =>
+            v.row("friend-count", ui.Box { h: .Fixed(48.0), align: .Center }) { mut v =>
+                eyebrow(mut v, "count", "${names[std.num.min(s.friend_tab, 3u64)]} — ${people.len()}", t)
             }
-            if linked(s) { return }
-            let card = surface(mut v, t.panel, 14.0, 10.0)
-            v.col("active-now", ui.Box { w: .Fixed(190.0), style: card, gap: 8.0 }) { mut v =>
-                label(mut v, "active", "Active now", t.ink, 17.0, ui.FACE_SEMIBOLD)
-                control(mut v, "mara-active", "Mara · Night shift", .Fill, t, false, .Profile(100))
-                caption(mut v, "status", "Activity from local demo", t)
-            }
+            for friend in people { friend_row(s, friend, t, mut v) }
+            if people.is_empty() { line_text(mut v, "nobody", "Nobody to show here.", .Fill, t.muted, 16.0, FACE_REGULAR, 22.0) }
         }
     }
 }
 
-fn synced_friends(s: AppState, t: Chrome, mut v: ui.View<Action>) {
-    let count: u64 = 0
-    v.scroll("friend-list", ui.Box { h: .Fill }) { mut v =>
-        v.col("friend-rows", ui.Box { gap: 4.0 }) { mut v =>
-            for friend in s.friends {
-                let pending = friend.relation == 3 || friend.relation == 4
-                let shown = match s.friend_tab { 2 => pending, 3 => friend.relation == 2, _ => friend.relation == 1 }
-                if !shown { continue }
-                count += 1
-                let style = list_row_style(mut v, t, false)
-                v.row("friend-${friend.id}", ui.Box { h: .Fixed(44.0), style, align: .Center, gap: 10.0 }) { mut v =>
-                    v.on_click(.Profile(friend.id))
-                    v.describe_label(friend.name)
-                    avatar(mut v, "face", friend.name, 32.0, t, friend.id)
-                    label(mut v, "name", friend.name, t.ink, 16.0, ui.FACE_SEMIBOLD)
-                    if pending { caption(mut v, "direction", if friend.relation == 3 { "Incoming request" } else { "Outgoing request" }, t) }
-                }
-            }
-            if count == 0 { caption(mut v, "nobody", "Nobody to show here.", t) }
+fn friend_tab(mut v: ui.View<Action>, name: str, active: bool, special: bool, t: Chrome, move action: Action) {
+    let bg = if special && !active { t.success } else if active && !special { t.selected } else { ui.Color.clear() }
+    let color = if special { if active { rgb(bloodycord.tokens.ONLINE) } else { rgb(0xffffff) } } else if active { t.channel_open } else { t.dim }
+    let style = v.style(ui.Style {
+        bg: .Some(bg), hover_bg: .Some(if special { bg } else { t.row_hover }), color: .Some(color), radius: 4.0, pad: ui.Insets.xy(8.0, 0.0),
+        text_align: .Some(.Center), text_trim: .Cap, font: ui.Font.sized(16.0, FACE_MEDIUM),
+    })
+    v.button_box("tab-${name}", name, .Hug, .Fixed(24.0), style, move action)
+}
+
+/// Rows for the open tab, from Discord or from the local demo.
+fn friend_rows(s: AppState) -> Vec<CachedPerson> {
+    let out: Vec<CachedPerson> = []
+    if linked(s) {
+        for friend in s.friends {
+            let pending = friend.relation == 3 || friend.relation == 4
+            if match s.friend_tab { 2 => pending, 3 => friend.relation == 2, _ => friend.relation == 1 } { out.push(friend.clone()) }
+        }
+        return out
+    }
+    if s.friend_tab == 2 {
+        out.push(CachedPerson { id: 201, name: person_name(s, 201), relation: 3 })
+        let sent = preference(s, "friend_request", "")
+        if !sent.is_empty() { out.push(CachedPerson { id: 0, name: sent, relation: 4 }) }
+        return out
+    }
+    for id in [100i64, 101i64, 102i64, 200i64] {
+        let blocked = enabled(s, "ignore:${id}")
+        let shown = match s.friend_tab { 3 => blocked, 1 => !blocked && member_status(s, id) != "Offline", _ => !blocked }
+        if shown { out.push(CachedPerson { id, name: person_name(s, id), relation: if blocked { 2 } else { 1 } }) }
+    }
+    out
+}
+
+fn friend_row(s: AppState, friend: CachedPerson, t: Chrome, mut v: ui.View<Action>) {
+    let id = friend.id
+    let key = "friend-${id}"
+    let hot = v.hover_within(v.scope_id().child(key))
+    let line = surface(mut v, t.edge, 0.0, 0.0)
+    v.rect("line-${id}", ui.Box { h: .Fixed(1.0), style: line })
+    let style = v.style(ui.Style { bg: .Some(ui.Color.clear()), hover_bg: .Some(t.row_hover), radius: 8.0, pad: ui.Insets.xy(8.0, 0.0) })
+    v.row(key, ui.Box { h: .Fixed(bloodycord.tokens.FRIEND_H), style, align: .Center, gap: 12.0 }) { mut v =>
+        v.on_click(.Profile(id))
+        v.describe_label(friend.name)
+        let status = member_status(s, id)
+        status_avatar(mut v, "face", friend.name, 32.0, status, if hot { t.row_hover } else { t.base }, t, id)
+        v.col("texts", ui.Box {}) { mut v =>
+            line_text(mut v, "name", friend.name, .Fill, t.ink, 16.0, FACE_MEDIUM, 20.0)
+            let detail = match friend.relation { 3 => "Incoming friend request", 4 => "Outgoing friend request", 2 => "Blocked", _ => status }
+            if !detail.is_empty() { line_text(mut v, "detail", detail, .Fill, t.muted, 14.0, FACE_REGULAR, 18.0) }
+        }
+        let direct = direct_with(s, friend)
+        if direct != 0 { icon_button(mut v, "message", .Message, 24.0, "Message", t, false, .Channel(direct)) }
+        icon_button(mut v, "more", .More, 24.0, "More", t, false, .Profile(id))
+    }
+}
+
+/// One-to-one conversation with a friend, or 0. Discord DMs are matched by name.
+fn direct_with(s: AppState, friend: CachedPerson) -> i64 {
+    if !linked(s) { return match friend.id { 100 => -1, 101 => -2, _ => 0 } }
+    for channel in s.channels { if channel.channel_type == "dm" && channel.name == friend.name { return channel.id } }
+    0
+}
+
+fn add_friend(s: AppState, t: Chrome, mut v: ui.View<Action>) {
+    let body = v.style(ui.Style { pad: ui.Insets.all(24.0) })
+    v.col("add-friend", ui.Box { style: body, gap: 8.0 }) { mut v =>
+        line_text(mut v, "title", "ADD FRIEND", .Fill, t.ink, 16.0, FACE_SEMIBOLD, 20.0)
+        line_text(mut v, "help", "This saves a pending request in the local demo.", .Fill, t.dim, 14.0, FACE_REGULAR, 18.0)
+        let frame = v.style(ui.Style { bg: .Some(t.input), radius: 8.0, pad: ui.Insets { left: 6.0, right: 12.0 } })
+        v.row("form", ui.Box { h: .Fixed(56.0), style: frame, align: .Center, gap: 12.0 }) { mut v =>
+            let spec = field_style(mut v, t, s.input.is_empty())
+            v.field("friend-name", "Enter a username", s.input, spec, |move text| .Input(move text))
+            control(mut v, "send-request", "Send Friend Request", .Hug, t, !s.input.trim().is_empty(), .AddFriend)
         }
     }
 }
