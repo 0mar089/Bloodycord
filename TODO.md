@@ -12,7 +12,10 @@
 
 ## Other
 
-- Profile frame latency with large cached histories and variable message heights.
+- Compare the window with the official client and record the result in `docs/UI_PARITY.md`.
+- Color emoji and italics, once Blood supports them.
+- Avatars, server icons, attachments and embeds as images.
+- Profile frame latency with large cached histories.
 - Complete the remaining offline Markdown, media and forum flows.
 - Record an explicit project license decision.
 - See [the roadmap](docs/ROADMAP.md) and [limitations](docs/LIMITACIONES.md) for the next implementation milestones.

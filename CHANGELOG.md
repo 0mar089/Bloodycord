@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.0.6-ui-parity
+
+- Rebuilt the interface with Discord's measurements and colors: rail, channels, messages, members, composer, overlays, friends and settings.
+- Added vector icons from Lucide.
+- Added pixel scrolling, channel unread counts and direct message previews.
+- Fixed letters being lost, or sent with the wrong message, when several keys arrived in one frame.
+
 ## v0.0.5-qr-login
 
 - Added QR sign-in on Linux through the system OpenSSL, with the token in the desktop keyring.

@@ -12,7 +12,11 @@
 - La lógica de aplicación, caché SQLite, tests y modo headless es portable entre Linux, macOS y Windows. La ventana nativa se verifica en Linux; macOS y Windows están automatizados como objetivos de build/test de CI y necesitan validación manual de cada backend gráfico.
 - Las métricas RSS/CPU usan `/proc` únicamente en Linux. En macOS y Windows se muestran como no disponibles hasta añadir proveedores nativos.
 - La UI offline incluye navegación, chat y ajustes persistentes. La paridad completa con Yapfast sigue pendiente. Markdown tiene un parser acotado y representación parcial de estilos. Quedan pendientes el resaltado de sintaxis, los embeds multimedia, los emoji animados y los selectores avanzados. Los GIFs y stickers seleccionados son referencias locales de ejemplo.
-- El historial virtualiza por filas y usa una cantidad visible fija por densidad. Falta validar scroll por píxel con contenido de altura variable y medir el objetivo de 16 ms por frame.
+- El historial carga ventanas de filas desde SQLite y se desplaza por píxel. Falta medir el objetivo de 16 ms por frame.
+- **Bloqueo: emoji en color.** Blood 0.0.27 dibuja el texto con un atlas de un solo canal. Los emoji salen en blanco y se han quitado los que la fuente no tiene. Hace falta soporte de glifos en color en el motor.
+- **Bloqueo: cursiva.** Blood no permite elegir la variante cursiva de una familia de fuentes. El énfasis usa un peso mayor.
+- DM Sans no se distribuye con la aplicación. Si no está instalada se usa Inter o la fuente del sistema, y el ancho de los textos cambia.
+- La interfaz sigue medidas escritas de Discord y no se ha comparado con capturas del cliente oficial. [Detalle](UI_PARITY.md).
 - Foros e hilos se representan como canales de demostración. Las fichas de foro con etiquetas/imagen, los formularios completos de roles y permisos y los efectos de perfil siguen pendientes. Los ajustes de dispositivos, permisos avanzados y apps conectadas son locales o de demostración.
 - El catálogo de 12 idiomas traduce controles de navegación. Las vistas secundarias y parte del texto descriptivo siguen en inglés. Los atajos configurables cubren las acciones enumeradas en [KEYBINDS.md](KEYBINDS.md).
 - El editor de temas aplica colores hexadecimales en vivo. Quedan pendientes la importación de paquetes, el modo automático del escritorio y la ventana con blur. El adjunto local registra su nombre sin subir ni reproducir el archivo.

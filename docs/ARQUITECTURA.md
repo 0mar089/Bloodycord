@@ -32,3 +32,9 @@ Preferences and drafts are written to SQLite on change. Set `BLOODYCORD_DATA_DIR
 `desktop.blood` starts one background task, `bloodycord.session.work`. Two channels connect them: commands go to the task, and notices come back. The task owns the token, the sockets and the keyring. The window loop applies each notice to SQLite and to the state through `src/storage/sync.blood`, so only one thread uses the database. Closing the window cancels the task.
 
 Discord rows share the tables with the local demo. Discord ids are always at least 2^32 and demo ids are below that, so each view selects its own range. Migration 5 adds channel order, parent categories and the `people` table.
+
+## Timeline and input
+
+`src/app/scroll.blood` runs after each frame. It keeps the timeline at the newest message while the reader is there, loads the next window of rows near either end, and holds the visible message still when rows change above it.
+
+Typed text is applied to the state as soon as each key arrives. The database write follows in the same loop. Without this, keys that arrive in one frame would overwrite each other.

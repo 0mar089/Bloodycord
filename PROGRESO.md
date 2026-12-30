@@ -1,5 +1,14 @@
 # Progreso
 
+## Interfaz con las medidas de Discord · 2026-12-30
+
+- **Completado:** ramas `ui/yapfast-parity` y `docs/readme-multilingual` integradas, tokens, iconos y todas las secciones rediseñadas. [Detalle por sección](docs/UI_PARITY.md).
+- **Verificado:** `blood check` y 24 de 24 pruebas en cada commit, build GPU, `scripts/check-session.sh`, 21 capturas y uso en una ventana real en Xvfb.
+- **Corregido:** se perdían letras al escribir varias en el mismo fotograma.
+- **Sin verificar:** no se ha comparado con capturas de Discord ni se ha probado con una cuenta real.
+- **Bloqueado por Blood:** emoji en color y cursiva.
+- **Próximo paso:** iniciar sesión con una cuenta secundaria y comparar la ventana con el cliente oficial.
+
 ## Inicio de sesión por QR y carga de datos · 2026-12-30
 
 - **Completado:** login por QR (Remote Auth v2), token en el llavero, Gateway, servidores, categorías, canales, DMs, amigos y mensajes recientes. Es de solo lectura.

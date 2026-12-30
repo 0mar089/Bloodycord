@@ -1,0 +1,56 @@
+# Paridad visual con Discord
+
+Las medidas y los colores salen de la especificación del encargo. El entorno no tenía acceso a Discord, así que **no se ha comparado con capturas del cliente oficial**. Lo comprobado es que Bloodycord cumple esos valores.
+
+Bloodycord conserva su marca. Los iconos son de [Lucide](https://lucide.dev), no los de Discord.
+
+## Cómo se ha comprobado
+
+- `tools/ui_gallery.blood` dibuja 21 secciones a 1280 × 800 con densidad 2×. Se revisaron una a una buscando desalineaciones y tamaños distintos en el mismo componente.
+- En la captura del chat, los píxeles del fondo, la barra de canales y el rail miden `#313338`, `#2B2D31` y `#1E1F22`.
+- En una ventana real (Xvfb, Vulkan por software) se probaron el scroll, **Jump to present**, los tooltips del rail, el menú contextual, Ctrl+K, el envío, el perfil, el cierre y el QR contra el servidor local.
+
+Para repetir las capturas:
+
+```sh
+mkdir -p target/capturas
+BLOOD_CC="$PWD/scripts/wgpu-clang" blood build bloodycord.ui_gallery.main -o target/ui-gallery
+target/ui-gallery target/capturas
+```
+
+## Secciones
+
+| Sección | Medidas aplicadas | Captura |
+| --- | --- | --- |
+| Rail | 72 px, fichas de 48, radio 16 (24 al pasar el puntero), indicador de 4 px con alto 8/20/40 | [chat](capturas/chat.png) |
+| Canales | 240 px, cabecera de 48, filas de 32, panel de usuario | [chat](capturas/chat.png), [voz](capturas/voice.png) |
+| Cabecera | 48 px, iconos de 24 en cajas de 32 | [chat](capturas/chat.png) |
+| Mensajes | Avatar de 40, texto de 16/22, autor de 16, hora de 12, agrupación por autor | [chat](capturas/chat.png), [acciones](capturas/hover.png), [no leídos](capturas/unread.png) |
+| Miembros | 240 px, filas de 42, avatar de 32 con estado | [chat](capturas/chat.png) |
+| Composer | 44 px de alto, radio 8, iconos de 24 | [composer](capturas/composer.png) |
+| Perfil | 300 px, avatar de 80 | [perfil](capturas/profile.png) |
+| Emoji, GIF y stickers | 424 × 470, casillas de 100 × 100 en GIF y stickers | [emoji](capturas/emoji.png), [GIF](capturas/gifs.png), [stickers](capturas/stickers.png) |
+| Menú contextual | 188 px, filas de 32, se abre en el puntero | [menú](capturas/context-menu.png) |
+| Ajustes | Barra lateral de 218 px | [perfil](capturas/settings.png), [accesibilidad](capturas/accessibility.png), [temas](capturas/themes.png) |
+| Cambio rápido y búsqueda | 500 px de ancho, 400 de alto como máximo, filtros en pastillas | [Ctrl+K](capturas/switcher.png), [búsqueda](capturas/search.png) |
+| Amigos | Pestañas, filas de 64 | [todos](capturas/friends.png), [pendientes](capturas/pending.png), [añadir](capturas/add-friend.png) |
+| Mensajes directos | Avatar de 32, vista previa de 12 px, contador | [conversación](capturas/direct.png) |
+| Diálogos | Confirmar y explorar canales | [borrar](capturas/delete.png), [explorar](capturas/browse.png) |
+
+Los valores exactos están en `src/ui/tokens.blood`. Solo Bonfire usa todos; los demás temas conservan sus colores.
+
+## Diferencias que quedan
+
+- **Emoji en color.** El motor de texto de Blood 0.0.27 usa un atlas de un solo canal, así que los emoji salen en blanco. Los que la fuente no tiene, como 👍 y 🔥, se han quitado del selector y de las reacciones rápidas.
+- **Cursiva.** Blood no permite elegir la variante cursiva de una familia. El énfasis usa un peso mayor.
+- **Fuente.** Se usa DM Sans si está instalada; si no, Inter o la del sistema. No se distribuye con la aplicación.
+- **Imágenes.** No hay avatares, iconos de servidor, adjuntos ni embeds. Se ven iniciales y fichas de archivo.
+- **GIF y stickers.** Son ejemplos locales, sin proveedor conectado.
+- **Datos de Discord.** Con una cuenta conectada no hay presencia, roles ni lista completa de miembros. El panel muestra a quienes han escrito hace poco.
+- **Etiqueta de bot.** No se muestra, porque la sincronización no guarda ese dato.
+- **Marca.** El logo y el dibujo de los iconos son distintos a propósito.
+
+## Interpretaciones
+
+- El espacio de 8 px se aplica entre grupos de mensajes. Dentro de un grupo no hay separación.
+- El estado de una persona combina color y forma, para no depender solo del color.
