@@ -4,7 +4,7 @@ Bloodycord signs in with Discord's remote-auth protocol v2. A phone that already
 
 **Risk:** Discord does not allow unofficial clients or automated use of user accounts, and it can suspend the account. Test with a secondary account.
 
-**Status:** verified against `tools/fake_discord.py`, a loopback server. First test against Discord on 2026-12-30: the owner scanned the code and the phone confirmed the sign-in, but Discord asked for a CAPTCHA when Bloodycord exchanged the ticket. No token was received, so nothing after that step has been tested against Discord.
+**Status:** verified against `tools/fake_discord.py`, a loopback server. First test against Discord on 2026-12-30: the owner scanned the code and the phone confirmed the sign-in, but Discord asked for a CAPTCHA when Bloodycord exchanged the ticket. No token was received, so nothing after that step has been tested against Discord. The CAPTCHA page below was added after that test.
 
 ## Flow
 
@@ -22,10 +22,20 @@ Bloodycord signs in with Discord's remote-auth protocol v2. A phone that already
 
 The unofficial [protocol page](https://github.com/discord-userdoccers/discord-userdoccers/blob/main/pages/remote-authentication/desktop.mdx) describes a `nonce` field with the raw nonce. [Yapfast](https://github.com/yapfast/yapfast/blob/main/crates/yapfast-discord/src/remote_auth.rs) and [agent-messenger](https://github.com/agent-messenger/agent-messenger/pull/257) send `proof` with the hash, and Bloodycord does the same. If Discord closes the connection after `nonce_proof`, check this first.
 
-If Discord asks for a CAPTCHA, the sign-in stops with a message. Bloodycord does not solve or bypass it.
+## CAPTCHA
 
-Our request sends the documented body (`ticket`) to the documented endpoint, so no mistake was found in it. Yapfast, which presents itself as Firefox, also handles a CAPTCHA at this step: it opens a page in the browser where the person solves it, and repeats the request with `X-Captcha-Key`, `X-Captcha-Rqtoken` and `X-Captcha-Session-Id`. That page has to tell hCaptcha that it is on `discord.com`. Whether Bloodycord should do something similar is the owner's decision and is not implemented.
+Discord can answer the ticket exchange with an hCaptcha. **The person completes it; Bloodycord never solves it.**
+
+1. `src/platform/captcha.blood` serves the challenge at `http://127.0.0.1:<random port>/<random path>` and `browser.blood` opens it with `xdg-open`.
+2. The person completes it, and the page posts the answer back to that address.
+3. `qr_login.blood` repeats the request with `X-Captcha-Key`, `X-Captcha-Rqtoken` and `X-Captcha-Session-Id`. The remote-auth connection keeps its heartbeat meanwhile.
+
+It stops after three CAPTCHAs in one sign-in, after 10 minutes, or when the person cancels. The answer is not written to disk or logs.
+
+The widget is told that its host is `discord.com`, because the site key belongs to Discord. The owner approved that on 2026-12-30. Requests to Discord still identify as Bloodycord. Yapfast uses the same approach and served as a protocol reference; its code (GPL-3.0) was not copied. Field and header names come from the unofficial [CAPTCHA page](https://docs.discord.food/topics/captcha-handling).
+
+**Not verified:** whether Discord accepts the answer. It can reject a correct one if it distrusts the client.
 
 ## Checks
 
-`blood test` covers the crypto, QR encoder, payload decoding and SQLite sync. `scripts/check-session.sh` runs the whole flow over TLS 1.3, including a CAPTCHA, a false fingerprint and a revoked session.
+`blood test` covers the crypto, QR encoder, payload decoding and SQLite sync. `scripts/check-session.sh` runs the whole flow over TLS 1.3, including a CAPTCHA with a stand-in browser, refused CAPTCHAs, a false fingerprint and a revoked session.

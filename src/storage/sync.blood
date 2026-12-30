@@ -2,13 +2,15 @@
 namespace bloodycord
 
 @derive(Copy, Eq)
-pub enum LinkPhase { Idle, Preparing, Code, Scanned, Connecting, Failed }
+pub enum LinkPhase { Idle, Preparing, Code, Scanned, Captcha, Connecting, Failed }
 
 pub struct Link {
     pub phase: LinkPhase = .Idle,
     pub code: Option<bloodycord.qr.Code> = .None,
     pub name: str = "",
     pub note: str = "",
+    /// The CAPTCHA page, while one is waiting.
+    pub page: str = "",
 }
 
 @derive(sql.Row)
@@ -188,6 +190,8 @@ pub fn apply_notice(mut s: AppState, notice: bloodycord.session.Notice) needs { 
             s.link = Link { phase: .Code, code: .Some(code) }
         }
         .Scanned(name) => s.link = Link { phase: .Scanned, name: name.clone() }
+        .Captcha(page) => s.link = Link { phase: .Captcha, page: page.clone() }
+        .CaptchaAnswered => s.link = Link { phase: .Connecting }
         .SignedIn { saved } => {
             s.link = Link { phase: .Connecting }
             if !saved { s.info = "The system keyring is unavailable. You'll need to sign in again after closing Bloodycord." }

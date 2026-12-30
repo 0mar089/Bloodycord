@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Loopback stand-in for Discord's remote-auth gateway, REST API and Gateway.
 
-Test support only: python3 tools/fake_discord.py PORT DIRECTORY [--captcha|--bad-fingerprint]
+Test support only: python3 tools/fake_discord.py PORT DIRECTORY [--captcha|--captcha-refused|--bad-fingerprint]
 It creates a throwaway CA in DIRECTORY and never contacts Discord.
 """
 import asyncio, base64, datetime, hashlib, ipaddress, json, pathlib, ssl, sys
@@ -87,8 +87,10 @@ async def remote_auth(request):
 
 async def login(request):
     body = await request.json()
-    if "--captcha" in FLAGS:
-        return web.json_response({"captcha_key": ["captcha-required"], "captcha_sitekey": "x"}, status=400)
+    solved = {"X-Captcha-Key": "answer-from-the-page", "X-Captcha-Rqtoken": "fake-rqtoken", "X-Captcha-Session-Id": "fake-session"}
+    if "--captcha-refused" in FLAGS or "--captcha" in FLAGS and any(request.headers.get(k) != v for k, v in solved.items()):
+        return web.json_response({"captcha_key": ["captcha-required"], "captcha_service": "hcaptcha", "captcha_sitekey": "fake-sitekey",
+                                  "captcha_rqdata": "fake-rqdata", "captcha_rqtoken": "fake-rqtoken", "captcha_session_id": "fake-session"}, status=400)
     if body != {"ticket": TICKET}:
         return web.json_response({"message": "bad ticket"}, status=400)
     return web.json_response({"encrypted_token": seal(keys["current"], TOKEN.encode())})

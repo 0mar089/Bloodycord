@@ -102,7 +102,7 @@ test "sign-in screen draws every phase" {
         s.welcome = true
         let scene = ui.Scene.new<Action>(1280.0, 800.0)
         let host = ui.FakeShell {}
-        for phase in [LinkPhase.Idle, .Preparing, .Code, .Scanned, .Connecting, .Failed] {
+        for phase in [LinkPhase.Idle, .Preparing, .Code, .Scanned, .Captcha, .Connecting, .Failed] {
             s.link.phase = phase
             s.link.code = .Some(bloodycord.qr.encode("https://discord.com/ra/UZ0-kOVzXDZTFVV5_QlpURSO2BQHrtkKWHNpIGoDI0k")?)
             scene.invalidate()

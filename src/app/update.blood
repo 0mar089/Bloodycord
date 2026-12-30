@@ -400,6 +400,7 @@ pub fn update(mut s: AppState, move msg: Action, mut cmds: ui.Cmds<Action>) need
             }
         }
         .FlushEffects | .Quit => {}
+        .OpenPage(_) => ()
         .Copy(_) => { if s.panel == .Menu { s.panel = .Chat } }
         .ReadServer(id) => {
             s.panel = if s.channel == 0 { .Friends } else { .Chat }

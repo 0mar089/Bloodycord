@@ -18,8 +18,10 @@ pub enum Failure {
     Untrusted,
     Expired,
     Cancelled,
-    /// Discord wants a CAPTCHA. Bloodycord never solves or bypasses it.
+    /// Discord wants a CAPTCHA that can't be shown, or it refused the person's answers.
     Captcha,
+    /// Nobody completed the CAPTCHA in time.
+    Unanswered,
     Refused(u16),
 }
 
@@ -29,7 +31,8 @@ pub fn Failure.text(f: Failure) -> str {
         .Untrusted => "Discord's reply didn't match this session. Nothing was saved."
         .Expired => "The code expired. Get a new one."
         .Cancelled => "Sign-in was cancelled."
-        .Captcha => "Discord asked for a CAPTCHA, which Bloodycord doesn't support. Try again later."
+        .Captcha => "Discord didn't accept the CAPTCHA. Try again later."
+        .Unanswered => "The CAPTCHA wasn't completed in time. Try again."
         .Refused(status) => "Discord refused the sign-in (HTTP ${status})."
     }
 }
@@ -58,22 +61,41 @@ pub fn proof(nonce: [u8]) -> str needs { bloodycord.rsa.Native } fails { bloodyc
     bloodycord.rsa.base64url(bloodycord.rsa.digest(nonce)?)
 }
 
-fn exchange(key: bloodycord.rsa.KeyPair, ticket: str, at: bloodycord.tls_ws.Endpoints) -> str
-    needs { bloodycord.rsa.Native, http.Client } fails { Failure } {
+/// How many CAPTCHAs the person may be asked to complete in one sign-in.
+const CAPTCHA_TRIES: u64 = 3
+const BEAT_NS: u64 = 41_250_000_000
+
+fn exchange(key: bloodycord.rsa.KeyPair, ticket: str, at: bloodycord.tls_ws.Endpoints, stopped: () -> bool, show: Shown -> ()) -> str
+    needs { std.sys.Net, std.sys.Clock, std.sys.Random, bloodycord.rsa.Native, http.Client, std.tasks.Tasks } fails { Failure } {
     let body = std.bytes.Bytes.new()
     body.push_str("{\"ticket\":")
     std.json.push_str(mut body, ticket)
     body.push_str("}")
     let text = body.to_str() catch { _ => fail .Untrusted }
-    let request = bloodycord.api.request(.Post, "${at.api}/users/@me/remote-auth/login")
-        .with_json_body(text)
-    let reply = http.Client.execute(request) catch { _ => fail .Offline }
-    let c = std.json.Cursor.new(reply.bytes())
-    if !reply.is_ok() {
-        let captcha = try { c.opt_field("captcha_key")?.is_some() || c.opt_field("captcha_sitekey")?.is_some() } catch { _ => false }
-        if captcha { fail .Captcha }
-        fail .Refused(reply.status)
+    let url = "${at.api}/users/@me/remote-auth/login"
+    let reply = http.Client.execute(bloodycord.api.request(.Post, url).with_json_body(text)) catch { _ => fail .Offline }
+    let asked: u64 = 0
+    while !reply.is_ok() {
+        let .Some(ask) = bloodycord.captcha.parse(reply.bytes()) else {
+            let other = try { std.json.Cursor.new(reply.bytes()).opt_field("captcha_key")?.is_some() } catch { _ => false }
+            if other { fail .Captcha }
+            fail .Refused(reply.status)
+        }
+        if asked == CAPTCHA_TRIES { fail .Captcha }
+        asked += 1
+        let answer = bloodycord.captcha.ask_person(ask, { page => show(.Captcha(page.clone())) }, stopped) catch {
+            bloodycord.captcha.Unsolved.Cancelled => fail .Cancelled
+            bloodycord.captcha.Unsolved.Expired => fail .Unanswered
+            bloodycord.captcha.Unsolved.Unavailable => fail .Captcha
+        }
+        show(.Answered)
+        let again = bloodycord.api.request(.Post, url).with_json_body(text)
+        again.headers.set("X-Captcha-Key", answer) catch { _ => fail .Captcha }
+        if !ask.rqtoken.is_empty() { again.headers.set("X-Captcha-Rqtoken", ask.rqtoken) catch { _ => fail .Captcha } }
+        if !ask.session.is_empty() { again.headers.set("X-Captcha-Session-Id", ask.session) catch { _ => fail .Captcha } }
+        reply = http.Client.execute(again) catch { _ => fail .Offline }
     }
+    let c = std.json.Cursor.new(reply.bytes())
     let sealed = try { c.field("encrypted_token")?.as_str()? } catch { _ => fail .Untrusted }
     let token = key.decrypt_base64(sealed) catch { _ => fail .Untrusted }
     let clear = token.to_str() catch { _ => fail .Untrusted }
@@ -87,17 +109,35 @@ pub fn run(
     stopped: () -> bool,
     show: Shown -> (),
 ) -> str
-    needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup, http.Client, tls.Tls, bloodycord.rsa.Native }
+    needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup, http.Client, tls.Tls, bloodycord.rsa.Native, std.tasks.Tasks }
     fails { Failure } {
     let key = bloodycord.rsa.KeyPair.generate() catch { _ => fail .Offline }
     defer key.close()
     let conn = bloodycord.tls_ws.open(at.remote_auth, at.loopback) catch { http.WsConnError.Protocol(_) | http.WsConnError.Transport(_) => fail .Offline }
-    let outcome: Result<str, Failure> = try { converse(key, mut conn, at, stopped, show)? }
+    let outcome: Result<str, Failure> = try {
+        let ticket = converse(key, mut conn, at, stopped, show)?
+        // The connection stays alive while the person completes a CAPTCHA.
+        let beat = std.sys.Clock.now() + BEAT_NS
+        let open = true
+        exchange(key, ticket, at, { =>
+            if open && std.sys.Clock.now() >= beat {
+                open = bloodycord.tls_ws.send(mut conn, "{\"op\":\"heartbeat\"}")
+                beat = std.sys.Clock.now() + BEAT_NS
+            }
+            stopped()
+        }, show)?
+    }
     conn.close(http.WsClose.normal(), 500)
-    match move outcome { .Ok(ticket) => exchange(key, ticket, at)?, .Err(why) => fail why }
+    outcome?
 }
 
-pub enum Shown { Link(str), Account(str) }
+pub enum Shown {
+    Link(str),
+    Account(str),
+    /// The address of the page where the person completes Discord's CAPTCHA.
+    Captcha(str),
+    Answered,
+}
 
 fn converse(
     key: bloodycord.rsa.KeyPair,
@@ -108,7 +148,7 @@ fn converse(
 ) -> str
     needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, tls.Tls, bloodycord.rsa.Native }
     fails { Failure } {
-    let every: u64 = 41_250_000_000
+    let every = BEAT_NS
     let beat = std.sys.Clock.now() + every
     loop {
         if stopped() { fail .Cancelled }

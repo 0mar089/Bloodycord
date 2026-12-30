@@ -17,6 +17,8 @@ fn describe(notice: bloodycord.session.Notice) -> str {
         .Preparing => "preparing"
         .Link(link) => "link ${link}"
         .Scanned(name) => "scanned by ${name}"
+        .Captcha(_) => "captcha page shown"
+        .CaptchaAnswered => "captcha answered"
         .SignedIn { saved } => "signed in, saved=${saved}"
         .Failed(why) => "failed: ${why}"
         .Online => "online"

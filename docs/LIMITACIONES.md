@@ -1,6 +1,6 @@
 # Limitaciones de la alpha de interfaz
 
-- El inicio de sesión por QR funciona contra un servidor local. Con Discord real, el móvil lo aprueba pero Discord pide un CAPTCHA y no se completa. Solo funciona en Linux. [Estado](QR_LOGIN.md).
+- El inicio de sesión por QR funciona contra un servidor local. Con Discord real, el móvil lo aprueba y Discord pide un CAPTCHA, que el usuario completa en su navegador. Falta comprobar que Discord acepte la respuesta. Solo funciona en Linux. [Estado](QR_LOGIN.md).
 - Con una cuenta de Discord solo se envían mensajes de texto y respuestas. No edita, borra, reacciona ni adjunta archivos, y tampoco marca mensajes como leídos en Discord.
 - Un envío nunca se reintenta solo. Si falla, el texto vuelve al borrador.
 - Cada canal carga los 50 mensajes más recientes y **Load older messages** trae páginas anteriores. Al volver a abrir el canal o al reconectar, se queda otra vez con la última página.
@@ -10,7 +10,7 @@
 - Una conexión perdida se vuelve a identificar desde cero, sin `RESUME`. Mientras se carga el historial, el resto de eventos espera.
 - `READY` se recibe sin comprimir, con un máximo de 64 MiB. No se ha medido la memoria con cuentas grandes.
 - Voz, video, screen share, cancelación de eco, supresión de ruido y Go Live requieren FFI a WebRTC/Audio nativo auditado.
-- Plugins QuickJS, Rich Presence, Matrix, auto-update, captchas y multi-cuenta real no están implementados.
+- Plugins QuickJS, Rich Presence, Matrix, auto-update y multi-cuenta real no están implementados.
 - La lógica de aplicación, caché SQLite, tests y modo headless es portable entre Linux, macOS y Windows. La ventana nativa se verifica en Linux; macOS y Windows están automatizados como objetivos de build/test de CI y necesitan validación manual de cada backend gráfico.
 - Las métricas RSS/CPU usan `/proc` únicamente en Linux. En macOS y Windows se muestran como no disponibles hasta añadir proveedores nativos.
 - La UI offline incluye navegación, chat y ajustes persistentes. La paridad completa con Yapfast sigue pendiente. Markdown tiene un parser acotado y representación parcial de estilos. Quedan pendientes el resaltado de sintaxis, los embeds multimedia, los emoji animados y los selectores avanzados. Los GIFs y stickers seleccionados son referencias locales de ejemplo.

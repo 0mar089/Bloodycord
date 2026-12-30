@@ -4,7 +4,7 @@
 
 - [x] QR sign-in, keyring storage and sign-out (verified against a local server).
 - [x] Gateway connection, servers, channels, direct messages, friends and recent messages.
-- [ ] **Next:** decide what to do about the CAPTCHA that Discord asks for at sign-in (see `docs/QR_LOGIN.md`).
+- [ ] **Next:** complete the CAPTCHA page against real Discord and record the result in `docs/QR_LOGIN.md`.
 - [ ] Load older messages, then threads, avatars, presence and the full member list.
 - [ ] Gateway resume and compression. Measure memory with a large account.
 - [x] Sending text messages and replies (not yet validated against real Discord).

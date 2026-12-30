@@ -27,10 +27,10 @@ sign in, open a large server, send a message and a reply, load older messages, o
 
 - `blood check` and `blood test` before each commit; `scripts/check-session.sh` for network changes.
 - Token only in `src/platform/session.blood`; never in SQLite, logs or arguments.
-- No `tls.Unaudited`. No CAPTCHA solving.
+- No `tls.Unaudited`. No automatic CAPTCHA solving: only the person completes it.
 - Identify as Bloodycord. Do not imitate the official client to avoid detection.
 - Yapfast is GPL-3.0: use it for protocol facts, do not copy its code.
-- Against real Discord, sign-in stops at a CAPTCHA (2026-12-30, see [QR_LOGIN.md](QR_LOGIN.md)). Nothing after it has run there. Say so until the owner reports a result.
+- Against real Discord, sign-in reached a CAPTCHA (2026-12-30, see [QR_LOGIN.md](QR_LOGIN.md)). The page to complete it, and everything after it, has not run there yet. Say so until the owner reports a result.
 
 ## Environment
 

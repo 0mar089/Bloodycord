@@ -1,0 +1,143 @@
+/// Lets the person complete the CAPTCHA that Discord asks for at sign-in.
+/// Bloodycord never solves it: it serves the challenge on a loopback page, the person completes it
+/// in their browser, and the page hands back the answer. Protocol facts:
+/// https://docs.discord.food/topics/captcha-handling
+namespace bloodycord.captcha
+
+/// What Discord sent. Fields it left out are empty.
+pub struct Challenge { pub sitekey: str, pub rqdata: str, pub rqtoken: str, pub session: str }
+
+pub enum Unsolved { Cancelled, Expired, Unavailable }
+
+pub enum Asked { Page, Answer(str), Wrong, Unfinished }
+
+const WAIT_NS: u64 = 600_000_000_000
+/// Browsers open spare connections and send nothing on them.
+const REQUEST_NS: u64 = 1_500_000_000
+const MAX_REQUEST: u64 = 65_536
+const LOOPBACK: u32 = 0x7f00_0001
+
+/// Reads a refusal's body. Only hCaptcha, the service Discord uses, can be shown.
+pub fn parse(body: [u8]) -> Option<Challenge> {
+    try {
+        let c = std.json.Cursor.new(body)
+        if c.opt_field("captcha_key")? is .None { return .None }
+        if c.str_or("captcha_service", "hcaptcha")? != "hcaptcha" { return .None }
+        let sitekey = c.opt_str("captcha_sitekey")? ?? ""
+        if sitekey.is_empty() { return .None }
+        .Some(Challenge {
+            sitekey,
+            rqdata: c.opt_str("captcha_rqdata")? ?? "",
+            rqtoken: c.opt_str("captcha_rqtoken")? ?? "",
+            session: c.opt_str("captcha_session_id")? ?? "",
+        })
+    } catch { _ => .None }
+}
+
+/// A JavaScript string that cannot close the script element.
+fn script_text(value: str) -> str {
+    let out = std.bytes.Bytes.new()
+    std.json.push_str(mut out, value)
+    let text = out.to_str() catch { _ => "\"\"" }
+    text.replace("<", "\\u003c")
+}
+
+/// The challenge only works for Discord's host name, so the widget is told that one.
+pub fn page(ask: Challenge) -> str {
+    let out = std.bytes.Bytes.new()
+    out.push_str("<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>Bloodycord sign-in</title>")
+    out.push_str("<style>html{color-scheme:dark;background:#1e1f22;color:#f2f3f5;font:16px/1.5 sans-serif}main{max-width:26rem;margin:16vh auto;padding:0 1rem;text-align:center}#check{min-height:80px;margin-top:1.5rem}</style></head>")
+    out.push_str("<body><main><h1>Finish signing in</h1><p id=\"status\" role=\"status\">Discord asks you to complete this check. Bloodycord is an unofficial client.</p><div id=\"check\"></div></main><script>")
+    out.push_str("const ask={key:")
+    out.push_str(script_text(ask.sitekey))
+    out.push_str(",data:")
+    out.push_str(script_text(ask.rqdata))
+    out.push_str("};const say=t=>{document.getElementById('status').textContent=t};")
+    out.push_str("function done(answer){fetch(location.href,{method:'POST',body:answer}).then(r=>say(r.ok?'Done. Close this tab and go back to Bloodycord.':'Bloodycord could not use the answer. Start the sign-in again.'),()=>say('Bloodycord is no longer waiting. Start the sign-in again.'))}")
+    out.push_str("function begin(){const box=hcaptcha.render('check',{sitekey:ask.key,theme:'dark',callback:done,'error-callback':e=>say('The check failed to load ('+e+'). Reload this page.')});if(ask.data)hcaptcha.setData(box,{rqdata:ask.data})}")
+    out.push_str("</script><script src=\"https://js.hcaptcha.com/1/api.js?onload=begin&amp;render=explicit&amp;host=discord.com\" async defer onerror=\"say('Could not load hCaptcha. Check the connection or your ad blocker, then reload.')\"></script></body></html>")
+    out.to_str() catch { _ => "" }
+}
+
+/// Reads one HTTP request. `path` is secret, so other pages and programs cannot guess it.
+pub fn read_request(raw: str, path: str) -> Asked {
+    let end = raw.find("\r\n\r\n") catch { _ => return .Unfinished }
+    let lines = raw[0..end].lines()
+    let words = lines[0].split(" ")
+    if words.len() != 3 || words[1] != path { return .Wrong }
+    if words[0] == "GET" { return .Page }
+    if words[0] != "POST" { return .Wrong }
+    let length: u64 = 0
+    for line in lines {
+        let colon = line.find(":") catch { _ => continue }
+        if std.text.eq_ignore_ascii_case(line[0..colon], "content-length") {
+            length = std.num.parse_u64(line[colon + 1..line.len()].trim()) catch { _ => return .Wrong }
+        }
+    }
+    if length == 0 || length > MAX_REQUEST { return .Wrong }
+    let body = raw[end + 4..raw.len()]
+    if body.len() < length { return .Unfinished }
+    // The answer becomes a header value.
+    let answer = body[0..length].trim()
+    for i in 0..answer.len() { if answer.byte(i) <= 32 || answer.byte(i) >= 127 { return .Wrong } }
+    if answer.is_empty() { .Wrong } else { .Answer(answer) }
+}
+
+fn respond(fd: std.os.Fd, status: str, kind: str, body: str) needs { std.sys.Net } {
+    let text = "HTTP/1.1 ${status}\r\nContent-Type: ${kind}; charset=utf-8\r\nContent-Length: ${body.len()}\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nX-Frame-Options: DENY\r\nConnection: close\r\n\r\n${body}"
+    let out = std.bytes.of_str(text)
+    try {
+        std.sys.Net.send(fd, out)?
+        std.sys.Net.shutdown_write(fd)?
+    } catch { _ => () }
+}
+
+fn pause() needs { std.tasks.Tasks } fails { Unsolved } {
+    std.tasks.sleep(std.time.Duration { ns: 50_000_000 }) catch { _ => fail .Cancelled }
+}
+
+/// Answers one connection. It returns the person's answer when the request carried one.
+fn serve(fd: std.os.Fd, html: str, path: str) -> Option<str>
+    needs { std.sys.Net, std.sys.Clock, std.tasks.Tasks } fails { Unsolved } {
+    let until = std.sys.Clock.now() + REQUEST_NS
+    let raw = std.bytes.Bytes.new()
+    loop {
+        let got = std.sys.Net.recv_upto(fd, mut raw, 16_384) catch { error => {
+            if error.kind != std.sys.IoKind.WouldBlock || std.sys.Clock.now() >= until { return .None }
+            pause()?
+            continue
+        } }
+        if got == 0 || raw.len() > MAX_REQUEST { return .None }
+        let text = raw.to_str() catch { _ => return .None }
+        match read_request(text, path) {
+            .Unfinished => if std.sys.Clock.now() >= until { return .None }
+            .Page => { respond(fd, "200 OK", "text/html", html); return .None }
+            .Wrong => { respond(fd, "404 Not Found", "text/plain", ""); return .None }
+            .Answer(answer) => { respond(fd, "200 OK", "text/plain", ""); return .Some(answer) }
+        }
+    }
+}
+
+/// Shows the challenge and waits for the person. `show` receives the page's address, and `stopped`
+/// runs often while it waits.
+pub fn ask_person(ask: Challenge, show: str -> (), stopped: () -> bool) -> str
+    needs { std.sys.Net, std.sys.Clock, std.sys.Random, std.tasks.Tasks } fails { Unsolved } {
+    let secret = std.sys.Random.bytes(16) catch { _ => fail .Unavailable }
+    let path = "/${std.enc.hex_str(secret)}"
+    let address = std.sys.SocketAddr.v4(std.sys.Ipv4Addr.from_bits(LOOPBACK), 0)
+    let listener = std.sys.Net.listen(address, .{}) catch { _ => fail .Unavailable }
+    defer { let _ = try std.sys.Net.close(move listener) }
+    std.sys.Net.set_nonblocking(listener, true) catch { _ => fail .Unavailable }
+    let port = std.sys.Net.local_port(listener) catch { _ => fail .Unavailable }
+    let html = page(ask)
+    show("http://127.0.0.1:${port}${path}")
+    let until = std.sys.Clock.now() + WAIT_NS
+    while std.sys.Clock.now() < until {
+        if stopped() { fail .Cancelled }
+        let client = std.sys.Net.accept_nonblocking(listener) catch { _ => { pause()?; continue } }
+        let answer: Result<Option<str>, Unsolved> = try serve(client, html, path)
+        let _ = try std.sys.Net.close(move client)
+        if answer? is .Some(found) { return found }
+    }
+    fail .Expired
+}

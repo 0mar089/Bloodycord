@@ -1,0 +1,25 @@
+namespace bloodycord.captcha_tests
+
+const REFUSED: str = "{\"captcha_key\":[\"captcha-required\"],\"captcha_service\":\"hcaptcha\",\"captcha_sitekey\":\"site\",\"captcha_session_id\":\"s1\",\"captcha_rqdata\":\"a</script>b\",\"captcha_rqtoken\":\"t1\"}"
+
+test "a CAPTCHA refusal keeps every field Discord wants back" {
+    let found = bloodycord.captcha.parse(std.bytes.of_str(REFUSED))
+    let .Some(ask) = found else { assert false; return }
+    assert ask.sitekey == "site" && ask.session == "s1" && ask.rqtoken == "t1"
+    let html = bloodycord.captcha.page(ask)
+    assert html.contains("a\\u003c/script>b") && !html.contains("a</script>b")
+    assert bloodycord.captcha.parse(b"{\"message\":\"bad ticket\"}") is .None
+    assert bloodycord.captcha.parse(b"{\"captcha_key\":[],\"captcha_service\":\"other\",\"captcha_sitekey\":\"x\"}") is .None
+    assert bloodycord.captcha.parse(b"nonsense") is .None
+}
+
+test "the CAPTCHA page only answers its secret address" {
+    assert bloodycord.captcha.read_request("GET /k HTTP/1.1\r\n\r\n", "/k") is .Page
+    assert bloodycord.captcha.read_request("GET / HTTP/1.1\r\n\r\n", "/k") is .Wrong
+    assert bloodycord.captcha.read_request("GET /k HTTP/1.1\r\nHost", "/k") is .Unfinished
+    assert bloodycord.captcha.read_request("POST /k HTTP/1.1\r\ncontent-length: 4\r\n\r\nab", "/k") is .Unfinished
+    let whole = bloodycord.captcha.read_request("POST /k HTTP/1.1\r\nContent-Length: 4\r\n\r\nabcd", "/k")
+    assert whole is .Answer(text) && text == "abcd"
+    // It becomes a header, so it can't hold line breaks.
+    assert bloodycord.captcha.read_request("POST /k HTTP/1.1\r\nContent-Length: 4\r\n\r\na\r\nb", "/k") is .Wrong
+}

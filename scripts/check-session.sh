@@ -17,6 +17,16 @@ export HOME="$work/home" XDG_RUNTIME_DIR="$work/run" XDG_DATA_HOME="$work/data"
 mkdir -p "$HOME" "$XDG_RUNTIME_DIR" "$XDG_DATA_HOME"
 chmod 700 "$XDG_RUNTIME_DIR"
 printf 'test' | gnome-keyring-daemon --unlock --components=secrets >/dev/null 2>&1
+# Stands in for the browser and the person: the fake server accepts a fixed answer, not a real CAPTCHA.
+mkdir -p "$work/bin"
+cat >"$work/bin/xdg-open" <<'BROWSER'
+#!/bin/sh
+[ "$(curl -s -o /dev/null -w '%{http_code}' "${1%/*}/")" = 404 ] || exit 1
+curl -s "$1" | grep -q fake-sitekey || exit 1
+curl -s --data-binary answer-from-the-page "$1"
+BROWSER
+chmod +x "$work/bin/xdg-open"
+export PATH="$work/bin:$PATH"
 port=18801
 round() {
     flags=$1; shift
@@ -38,7 +48,8 @@ round() {
 }
 round "" sign-in resume dm older send sign-out
 [ -z "$(secret-tool lookup application bloodycord kind session || true)" ]
-round --captcha untrusted
+round --captcha sign-in sign-out
+round --captcha-refused untrusted
 round --bad-fingerprint untrusted
 round --revoked untrusted
 echo "session checks passed"

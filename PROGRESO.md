@@ -1,9 +1,16 @@
 # Progreso
 
+## CAPTCHA en el navegador · 2026-12-30
+
+- **Completado:** si Discord pide un CAPTCHA al iniciar sesión, se abre una página local, el usuario lo completa y el login continúa. Bloodycord no lo resuelve. [Detalle](docs/QR_LOGIN.md#captcha).
+- **Verificado:** `blood check`, 26 de 26 pruebas y `scripts/check-session.sh`, con un sustituto de `secret-tool` y otro del navegador. La página carga el hCaptcha real con su clave pública de pruebas, sin completarlo.
+- **Sin verificar:** que Discord acepte la respuesta.
+- **Próximo paso:** que el propietario repita el inicio de sesión con la cuenta de prueba.
+
 ## Primera prueba con Discord real · 2026-12-30
 
 - **Resultado:** el QR y la aprobación en el móvil funcionan. Al canjear el ticket, Discord pide un CAPTCHA y el inicio de sesión se detiene. [Detalle](docs/QR_LOGIN.md).
-- **Bloqueado:** falta que el propietario decida si el usuario puede completar el CAPTCHA a mano. Todo lo posterior al login sigue sin probarse con Discord.
+- **Decisión:** el propietario eligió que el usuario complete el CAPTCHA a mano. Todo lo posterior al login sigue sin probarse con Discord.
 
 ## Paquete .deb · 2026-12-30
 

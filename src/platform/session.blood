@@ -22,6 +22,9 @@ pub enum Notice {
     Preparing,
     Link(str),
     Scanned(str),
+    /// The address of the CAPTCHA page, already sent to the browser.
+    Captcha(str),
+    CaptchaAnswered,
     /// `false` means that the keyring was unavailable, so the session ends with the app.
     SignedIn { saved: bool },
     Failed(str),
@@ -84,6 +87,11 @@ fn sign_in(commands: std.sync.Channel<Command>, notices: std.sync.Channel<Notice
         bloodycord.qr_login.run(at, { => cancelled(commands) }, { shown => match shown {
             .Link(link) => tell(notices, .Link(link.clone()))
             .Account(name) => tell(notices, .Scanned(name.clone()))
+            .Captcha(page) => {
+                tell(notices, .Captcha(page.clone()))
+                let _ = bloodycord.browser.open(page)
+            }
+            .Answered => tell(notices, .CaptchaAnswered)
         } })?
     } catch {
         bloodycord.qr_login.Failure.Cancelled => { tell(notices, .SignedOut); return .None }

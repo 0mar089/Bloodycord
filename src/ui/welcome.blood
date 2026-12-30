@@ -67,6 +67,11 @@ fn discord_welcome(s: AppState, t: Chrome, es: bool, mut v: ui.View<Action>) {
                 welcome_text(mut v, "help", if es { "Confirma el inicio de sesión en tu móvil." } else { "Confirm the sign-in on your phone." }, t)
                 control(mut v, "cancel", if es { "Cancelar" } else { "Cancel" }, .Hug, t, false, .CancelSignIn)
             }
+            .Captcha => {
+                welcome_text(mut v, "help", if es { "Discord pide un CAPTCHA. Complétalo en la página que se ha abierto en tu navegador." } else { "Discord asks for a CAPTCHA. Complete it on the page that opened in your browser." }, t)
+                primary_button(mut v, "captcha", if es { "Abrir la página otra vez" } else { "Open the page again" }, t, .OpenPage(s.link.page.clone()))
+                control(mut v, "cancel", if es { "Cancelar" } else { "Cancel" }, .Hug, t, false, .CancelSignIn)
+            }
             .Connecting => {
                 welcome_text(mut v, "help", if !s.link.note.is_empty() { s.link.note.clone() } else if es { "Conectando con Discord…" } else { "Connecting to Discord…" }, t)
                 control(mut v, "cancel", if es { "Cerrar sesión" } else { "Sign out" }, .Hug, t, false, .SignOut)

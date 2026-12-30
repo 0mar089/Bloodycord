@@ -117,6 +117,10 @@ fn run_window(commands: std.sync.Channel<bloodycord.session.Command>, notices: s
                     if win.clipboard_write(value) { app.state.info = "Copied to clipboard." }
                     continue
                 }
+                if action is .OpenPage(page) {
+                    if !bloodycord.browser.open(page) { app.state.info = "Couldn't open the browser. Go to ${page}" }
+                    continue
+                }
                 update(mut app.state, move action, mut app.effects) catch { error => {
                     app.state.info = "Local storage error: ${std.text.show(error)}"
                     add_log(mut app.state, app.state.info.clone())
