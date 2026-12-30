@@ -1,54 +1,124 @@
 namespace bloodycord
 
 pub fn composer(s: AppState, t: Chrome, mut v: ui.View<Action>) {
-    let bg = surface(mut v, t.base, 12.0, 0.0)
-    v.col("composer", ui.Box { style: bg, gap: 6.0 }) { mut v =>
-        if s.typing { caption(mut v, "typing", "Niko is typing…", t) }
-        if s.reply != 0 || s.edit != 0 {
-            let target = if s.edit != 0 { s.edit } else { s.reply }
-            v.row("reference", ui.Box { gap: 7.0, align: .Center }) { mut v =>
-                caption(mut v, "draft-kind", if s.edit != 0 { "Editing message" } else { "Reply draft" }, t)
-                let context = if s.reply_text.is_empty() { "Message ${target}" } else { clip_text(s.reply_text, 52) }
-                control(mut v, "target", context, .Hug, t, false, .Jump(target))
-                control(mut v, "cancel", "Cancel", .Hug, t, false, .Reply(0))
+    let outer = v.style(ui.Style { bg: .Some(t.base), pad: ui.Insets { left: 16.0, right: 16.0 } })
+    v.col("composer", ui.Box { style: outer }) { mut v =>
+        if linked(s) { read_only_bar(t, mut v) }
+        else {
+            if s.typing {
+                v.row("typing", ui.Box { h: .Fixed(24.0), align: .Center, gap: 8.0 }) { mut v =>
+                    typing_dots(mut v, t)
+                    line_text(mut v, "typing-text", "Niko is typing…", .Fill, t.dim, 13.0, FACE_REGULAR, 24.0)
+                }
+            }
+            suggestions(s, t, mut v)
+            if s.preview && !s.draft.is_empty() { markdown_view(s.draft, 0, s.reveal == 0, 600.0, t, mut v) }
+            let joined = s.reply != 0 || s.edit != 0
+            if joined { reference_bar(s, t, mut v) }
+            if s.composer_tools { format_bar(s, t, joined, mut v) }
+            compose_row(s, t, joined || s.composer_tools, mut v)
+        }
+        v.spacer("composer-end", .Fill, .Fixed(24.0))
+    }
+}
+
+fn typing_dots(mut v: ui.View<Action>, t: Chrome) {
+    let drift: ui.canvas.Drift = if t.motion { .Breathe { period_ns: 1_200_000_000, low: 0.3 } } else { .Still }
+    v.canvas("typing-dots", ui.Size { w: 24.0, h: 8.0 }) { mut canvas, _time =>
+        for i in 0..3u64 {
+            let x = 4.0 + i.to_f32() * 8.0
+            canvas.line(ui.canvas.Pt.new(x, 4.0), ui.canvas.Pt.new(x + 0.01, 4.0),
+                ui.canvas.StrokeStyle { ink: t.dim, width: 6.0, caps: ui.CAP_ROUND, drift })
+        }
+    }
+}
+
+fn read_only_bar(t: Chrome, mut v: ui.View<Action>) {
+    let bar = v.style(ui.Style { bg: .Some(t.composer), pad: ui.Insets.xy(16.0, 0.0), radius: 8.0 })
+    v.row("read-only", ui.Box { h: .Fixed(44.0), style: bar, align: .Center }) { mut v =>
+        line_text(mut v, "read-only-text", "Read-only: sending messages to Discord isn't available yet.", .Fill, t.placeholder, 16.0, FACE_REGULAR, 22.0)
+    }
+}
+
+fn suggestions(s: AppState, t: Chrome, mut v: ui.View<Action>) {
+    if !(s.draft.ends_with("@") || s.draft.ends_with("#") || s.draft == "/") { return }
+    let card = v.style(ui.Style { bg: .Some(t.panel), radius: 8.0, pad: ui.Insets.all(8.0) })
+    v.row("suggest", ui.Box { style: card, gap: 8.0 }) { mut v =>
+        if s.draft == "/" {
+            control(mut v, "poll", "/poll", .Hug, t, false, .Create("poll"))
+            control(mut v, "shrug", "/shrug", .Hug, t, false, .Insert("shrug  ¯\\_(ツ)_/¯"))
+        } else if s.draft.ends_with("@") {
+            control(mut v, "mara", "@Mara", .Hug, t, false, .Insert("Mara "))
+            control(mut v, "niko", "@Niko", .Hug, t, false, .Insert("Niko "))
+        } else { control(mut v, "channel", "#general", .Hug, t, false, .Insert("general ")) }
+    }
+    v.spacer("suggest-gap", .Fill, .Fixed(8.0))
+}
+
+fn top_bar_style(mut v: ui.View<Action>, t: Chrome, square_top: bool, left: f32) -> ui.StyleId {
+    let top: f32 = if square_top { 0.0 } else { 8.0 }
+    v.style(ui.Style {
+        bg: .Some(t.panel), radii: .Some(ui.CornerRadii { tl: top, tr: top, br: 0.0, bl: 0.0 }), pad: ui.Insets { left, right: 8.0 },
+    })
+}
+
+fn reference_bar(s: AppState, t: Chrome, mut v: ui.View<Action>) {
+    let target = if s.edit != 0 { s.edit } else { s.reply }
+    let style = top_bar_style(mut v, t, false, 16.0)
+    v.row("reference", ui.Box { h: .Fixed(32.0), style, align: .Center, gap: 8.0 }) { mut v =>
+        let text = if s.edit != 0 { "Editing message" } else { "Reply to ${reply_source(s, target)}" }
+        line_text(mut v, "draft-kind", text, .Fill, t.dim, 14.0, FACE_REGULAR, 18.0)
+        icon_button(mut v, "cancel", .Close, 16.0, "Cancel", t, false, .Reply(0))
+    }
+}
+
+fn format_bar(s: AppState, t: Chrome, square_top: bool, mut v: ui.View<Action>) {
+    let style = top_bar_style(mut v, t, square_top, 12.0)
+    v.row("format-tools", ui.Box { h: .Fixed(40.0), style, align: .Center }) { mut v =>
+        icon_button(mut v, "attach", .File, 20.0, "Attach local file", t, false, .Create("attachment"))
+        icon_button(mut v, "bold", .Bold, 20.0, "Insert bold text", t, false, .Insert("**bold**"))
+        icon_button(mut v, "italic", .Italic, 20.0, "Insert emphasized text", t, false, .Insert("*italic*"))
+        icon_button(mut v, "code", .Code, 20.0, "Insert code", t, false, .Insert("`code`"))
+        icon_button(mut v, "spoiler", .Spoiler, 20.0, "Insert spoiler", t, false, .Insert("||spoiler||"))
+        icon_button(mut v, "poll", .List, 20.0, "Create a poll", t, false, .Create("poll"))
+        icon_button(mut v, "preview", .Search, 20.0, "Preview formatting", t, s.preview, .Preview)
+    }
+}
+
+fn compose_row(s: AppState, t: Chrome, square_top: bool, mut v: ui.View<Action>) {
+    let top: f32 = if square_top { 0.0 } else { 8.0 }
+    let bar = v.style(ui.Style {
+        bg: .Some(t.composer), radii: .Some(ui.CornerRadii { tl: top, tr: top, br: 8.0, bl: 8.0 }), pad: ui.Insets { left: 16.0, right: 16.0 },
+    })
+    v.row("compose-row", ui.Box { h: .Fixed(44.0), style: bar, align: .Center, gap: 16.0 }) { mut v =>
+        let spec = composer_field(mut v, t, s.draft.is_empty())
+        let channel = channel_name(s, s.channel)
+        let target = if s.channel < 0 { "@${channel}" } else { "#${channel}" }
+        v.field("draft", "Message ${target}", s.draft, spec, |move text| .Draft(move text))
+        v.on_input_masked(ui.InputMask.of(.Key), compose_keys)
+        composer_button(mut v, "plus", .CirclePlus, "Attachments and formatting", s.composer_tools, t, .ComposerTools)
+        composer_button(mut v, "gift", .Gift, "Send a gift", false, t, .Stub("Gifts"))
+        composer_button(mut v, "gif", .Gif, "Open GIF picker", s.picker == .Gif, t, .Pick(.Gif))
+        composer_button(mut v, "sticker", .Sticker, "Open sticker picker", s.picker == .Sticker, t, .Pick(.Sticker))
+        if s.draft.is_empty() { composer_button(mut v, "emoji", .Emoji, "Open emoji picker", s.picker == .Emoji, t, .Pick(.Emoji)) }
+        else {
+            let plain = v.style(ui.Style { bg: .Some(ui.Color.clear()) })
+            v.row("send", ui.Box { w: .Fixed(24.0), h: .Fixed(24.0), style: plain }) { mut v =>
+                v.on_click(.Send)
+                v.describe_label(tr(s, .Send))
+                icon(mut v, "icon", .Send, 24.0, t.accent)
             }
         }
-        if s.preview && !s.draft.is_empty() { markdown_view(s.draft, 0, s.reveal == 0, 600.0, t, mut v) }
-        if s.picker != .Closed { picker_view(s, t, mut v) }
-        if s.draft.ends_with("@") || s.draft.ends_with("#") || s.draft == "/" {
-            v.row("suggest", ui.Box { gap: 6.0 }) { mut v =>
-                if s.draft == "/" {
-                    control(mut v, "poll", "/poll", .Hug, t, false, .Create("poll"))
-                    control(mut v, "shrug", "/shrug", .Hug, t, false, .Insert("shrug  ¯\\_(ツ)_/¯"))
-                } else if s.draft.ends_with("@") {
-                    control(mut v, "mara", "@Mara", .Hug, t, false, .Insert("Mara "))
-                    control(mut v, "niko", "@Niko", .Hug, t, false, .Insert("Niko "))
-                } else { control(mut v, "channel", "#general", .Hug, t, false, .Insert("general ")) }
-            }
-        }
-        if s.composer_tools {
-            v.row("format-tools", ui.Box { gap: 4.0, align: .Center }) { mut v =>
-                toolbar_button(mut v, "bold", "B", "Insert bold text", t, false, .Insert("**bold**"))
-                toolbar_button(mut v, "italic", "I", "Insert italic text", t, false, .Insert("*italic*"))
-                toolbar_button(mut v, "code", "〈〉", "Insert code", t, false, .Insert("`code`"))
-                toolbar_button(mut v, "spoiler", "▧", "Insert spoiler", t, false, .Insert("||spoiler||"))
-                control(mut v, "preview", "Preview", .Hug, t, s.preview, .Preview)
-            }
-        }
-        let bar = v.style(ui.Style { bg: .Some(t.composer), pad: ui.Insets.xy(8.0, 2.0), radius: 8.0 })
-        v.row("compose-row", ui.Box { style: bar, align: .Center, gap: 3.0 }) { mut v =>
-            toolbar_button(mut v, "attach", "+", "Attach local file", t, false, .Create("attachment"))
-            let spec = composer_field(mut v, t, false)
-            let channel = channel_name(s, s.channel)
-            let target = if s.channel < 0 { channel } else { "#${channel}" }
-            v.field("draft", "Message ${target}", s.draft, spec, |move text| .Draft(move text))
-            v.on_input_masked(ui.InputMask.of(.Key), compose_keys)
-            toolbar_button(mut v, "format", "≡", "Formatting tools", t, s.composer_tools, .ComposerTools)
-            toolbar_button(mut v, "gif", "▧", "GIF picker", t, s.picker == .Gif, .Pick(.Gif))
-            toolbar_button(mut v, "sticker", "◇", "Sticker picker", t, s.picker == .Sticker, .Pick(.Sticker))
-            toolbar_button(mut v, "emoji", "☺", "Emoji picker", t, s.picker == .Emoji, .Pick(.Emoji))
-            toolbar_button(mut v, "send", "➤", tr(s, .Send), t, !s.draft.is_empty(), .Send)
-        }
+    }
+}
+
+fn composer_button(mut v: ui.View<Action>, key: str, which: Icon, hint: str, active: bool, t: Chrome, move action: Action) {
+    let hot = v.hover_within(v.scope_id().child(key))
+    let plain = v.style(ui.Style { bg: .Some(ui.Color.clear()) })
+    v.row(key, ui.Box { w: .Fixed(24.0), h: .Fixed(24.0), style: plain }) { mut v =>
+        v.on_click(move action)
+        v.describe_label(hint)
+        icon(mut v, "icon", which, 24.0, if active || hot { t.ink } else { t.dim })
     }
 }
 
