@@ -1,0 +1,91 @@
+/// Runs the real session worker against `tools/fake_discord.py`. It is not part of the shipped app.
+/// Usage: PORT CA_FILE (sign-in|resume|sign-out|untrusted|window)
+namespace bloodycord.session_check
+
+layer TestRoots(pem: str): std.sys.TlsRoots {
+    fn system_roots() -> std.sys.RootSource fails { std.sys.IoError } {
+        let bytes = std.bytes.Bytes.new()
+        bytes.push_str(pem)
+        .Pem { bytes }
+    }
+}
+
+fn describe(notice: bloodycord.session.Notice) -> str {
+    match notice {
+        .SignedOut => "signed out"
+        .Resuming => "resuming"
+        .Preparing => "preparing"
+        .Link(link) => "link ${link}"
+        .Scanned(name) => "scanned by ${name}"
+        .SignedIn { saved } => "signed in, saved=${saved}"
+        .Failed(why) => "failed: ${why}"
+        .Online => "online"
+        .Offline => "offline"
+        .Event(event) => match event { .Ready(_) => "event ready", .MessageAdded(m) => "event message: ${m.content}", _ => "event" }
+        .History { messages, .. } => "history of ${messages.len()}"
+        .HistoryFailed { reason, .. } => "history failed: ${reason}"
+    }
+}
+
+fn run(mode: str, at: bloodycord.tls_ws.Endpoints) -> u8
+    needs { sql.Db, std.sys.Stdio, std.sys.Process, std.sys.Fs, std.sys.Env, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup, http.Client, tls.Tls, bloodycord.rsa.Native, std.tasks.Tasks }
+    fails { sql.Error } {
+    bloodycord.prepare_local()?
+    let s = bloodycord.initial_state()?
+    s.welcome = true
+    let commands = std.sync.Channel.new<bloodycord.session.Command>(64)
+    let notices = std.sync.Channel.new<bloodycord.session.Notice>(256)
+    defer std.sync.Channel.release(move commands)
+    defer std.sync.Channel.release(move notices)
+    let ok: Result<bool, sql.Error> = scope {
+        let worker = fork { bloodycord.session.work(commands, notices, at) }
+        let done: Result<bool, sql.Error> = try {
+            let _ = commands.send(if mode == "sign-in" || mode == "untrusted" { .SignIn } else { .Start })
+            let deadline = std.sys.Clock.now() + 12_000_000_000
+            let good = false
+            while std.sys.Clock.now() < deadline {
+                let notice = match notices.recv_timeout(200_000_000) { .Ok(found) => found, .Err(_) => continue }
+                std.sys.Stdio.eprintln(describe(notice))
+                bloodycord.apply_notice(mut s, notice)?
+                if notice is .Event(.Ready(_)) && mode == "sign-out" { let _ = commands.send(.SignOut) }
+                if notice is .SignedOut && mode == "sign-out" { good = !bloodycord.linked(s); break }
+                if notice is .Failed(_) { good = mode == "untrusted"; break }
+                if notice is .Event(.MessageAdded(_)) && mode != "sign-out" { good = s.total == 8 && !s.welcome; break }
+                for command in std.mem.take(mut s.outbox) { let _ = commands.send(command.clone()) }
+            }
+            let secrets = sql"SELECT count(*) FROM ui_preferences WHERE value LIKE '%fake.session.token%'".scalar<i64>()?
+                + sql"SELECT count(*) FROM messages WHERE content LIKE '%fake.session.token%'".scalar<i64>()?
+            std.sys.Stdio.eprintln("servers=${s.servers.len()} channels=${s.channels.len()} messages=${s.total} friends=${s.friends.len()} secrets=${secrets}")
+            good && secrets == 0
+        }
+        std.sync.Channel.close(commands)
+        std.sync.Channel.close(notices)
+        std.tasks.Task.cancel(move worker)
+        done
+    }
+    if ok? { 0u8 } else { 1u8 }
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        let args = std.os.args()
+        if args.len() != 3 { std.sys.Stdio.eprintln("Usage: PORT CA_FILE MODE"); return 2u8 }
+        let pem = std.sys.Fs.read_text(args[1]) catch { _ => return 2u8 }
+        let base = "localhost:${args[0]}"
+        let at = bloodycord.tls_ws.Endpoints {
+            remote_auth: "wss://${base}/remote-auth/?v=2", gateway: "wss://${base}/gateway/?v=9&encoding=json",
+            api: "https://${base}/api/v9", loopback: true,
+        }
+        let window = args[2] == "window"
+        try {
+            provide {
+                sql.sqlite.Memory, ui.WindowHost, std.tasks.PoolTasks, http.DnsLookup, TestRoots(pem),
+                tls.openssl.Sys, tls.openssl.Live, bloodycord.rsa.Native,
+                http.ClientFetch(http.ClientFetchConfig { allow_private_ips: true }),
+            } { if window { bloodycord.run_local(at)? } else { run(args[2], at)? } }
+        } catch { error => {
+            std.sys.Stdio.eprintln("storage error: ${std.text.show(error)}")
+            1u8
+        } }
+    }
+}
