@@ -7,12 +7,24 @@ Package {
     deps: [
         Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }
         Dep { name: "http", source: .Blood, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] }
+        Dep { name: "tls", source: .Blood, caps: [.Fs] }
+        Dep { name: "tls.openssl", source: .Blood, allow_ffi: true, caps: [.Fs, .Random] }
         Dep { name: "sql", source: .Blood, caps: [.Clock] }
         Dep { name: "sql.sqlite", source: .Blood, caps: [.Clock, .Fs, .Random, .Stdio] }
     ]
+    ffi: Ffi {
+        symbols: [
+            "bloodycord_rsa_new", "bloodycord_rsa_free", "bloodycord_rsa_spki",
+            "bloodycord_rsa_decrypt", "bloodycord_rsa_encrypt", "bloodycord_sha256",
+        ]
+        linux: Link {
+            c_sources: ["src/platform/native/session_crypto.c"]
+            c_flags: ["-std=c11", "-Wall", "-Wextra", "-O2"]
+            libs: ["crypto"]
+        }
+    }
     grants: [
         Grant { source: .Blood, via: ["http", "schedule"], caps: [.Clock] }
-        Grant { source: .Blood, via: ["http", "tls"], caps: [.Fs] }
         Grant { source: .Blood, via: ["http", "tls.io"], caps: [.Fs, .Net] }
         Grant { source: .Blood, via: ["sql.sqlite", "bsqlite"], caps: [.Clock, .Fs, .Random, .Stdio] }
     ]

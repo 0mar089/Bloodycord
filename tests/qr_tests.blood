@@ -1,0 +1,14 @@
+namespace bloodycord.qr_tests
+
+test "Reed-Solomon matches the reference HELLO WORLD block" {
+    let data: Vec<u8> = [32, 91, 11, 120, 209, 114, 220, 77, 67, 64, 236, 17, 236, 17, 236, 17]
+    let want: Vec<u8> = [196, 35, 39, 119, 235, 215, 231, 226, 93, 23]
+    assert bloodycord.qr.reed_solomon(data, 10) == want
+}
+
+test "sign-in link fits and the finder corners are dark" {
+    let link = "https://discord.com/ra/UZ0-kOVzXDZTFVV5_QlpURSO2BQHrtkKWHNpIGoDI0k"
+    let code = bloodycord.qr.encode(link)?
+    assert code.at(0, 0) && code.at(32, 0) && code.at(0, 32) && !code.at(7, 7)
+    assert (try bloodycord.qr.encode("https://discord.com/ra/UZ0-kOVzXDZTFVV5_QlpURSO2BQHrtkKWHNpIGoDI0k-more-than-it-can-hold")) is .Err(.TooLong)
+}

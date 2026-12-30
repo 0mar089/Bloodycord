@@ -1,0 +1,76 @@
+/// RSA-OAEP(SHA-256) for the QR sign-in, computed by the system OpenSSL 3 library.
+/// The private key never leaves native memory. Callers release each `KeyPair` with `close`.
+namespace bloodycord.rsa
+
+const MAX_SPKI: u64 = 1024
+const MODULUS_BYTES: u64 = 256
+
+@derive(Copy)
+@repr(transparent)
+priv struct KeyHandle { priv raw: u64 }
+
+pub shareable extern service Native {
+    priv fn rsa_new() -> Option<KeyHandle> = "bloodycord_rsa_new"
+    priv fn rsa_free(key: KeyHandle) = "bloodycord_rsa_free"
+    priv fn rsa_spki(key: KeyHandle, mut out: [u8], mut written: u64) -> i32 = "bloodycord_rsa_spki"
+    priv fn rsa_decrypt(key: KeyHandle, data: [u8], mut out: [u8], mut written: u64) -> i32 = "bloodycord_rsa_decrypt"
+    priv fn rsa_encrypt(key: KeyHandle, data: [u8], mut out: [u8], mut written: u64) -> i32 = "bloodycord_rsa_encrypt"
+    priv fn sha256(data: [u8], mut out: [u8]) -> i32 = "bloodycord_sha256"
+}
+
+@derive(Copy, Eq, Show)
+pub enum CryptoError { KeyGeneration, Encoding, Decryption }
+
+pub linear struct KeyPair { priv handle: KeyHandle }
+
+pub fn KeyPair.generate() -> KeyPair needs { Native } fails { CryptoError } {
+    let .Some(handle) = Native.rsa_new() else { fail .KeyGeneration }
+    KeyPair { handle }
+}
+
+pub fn KeyPair.close(move k: KeyPair) needs { Native } {
+    let KeyPair { handle } = move k
+    Native.rsa_free(handle)
+}
+
+/// Public key as SubjectPublicKeyInfo DER.
+pub fn KeyPair.spki(k: KeyPair) -> Vec<u8> needs { Native } fails { CryptoError } {
+    let out: Vec<u8> = Vec.filled(MAX_SPKI, 0)
+    let written: u64 = 0
+    if Native.rsa_spki(k.handle, mut out.slice_mut(0, MAX_SPKI), mut written) != 0 { fail .Encoding }
+    out.truncate(written)
+    out
+}
+
+pub fn KeyPair.decrypt(k: KeyPair, data: [u8]) -> Vec<u8> needs { Native } fails { CryptoError } {
+    if data.len() != MODULUS_BYTES { fail .Decryption }
+    let out: Vec<u8> = Vec.filled(MODULUS_BYTES, 0)
+    let written: u64 = 0
+    if Native.rsa_decrypt(k.handle, data, mut out.slice_mut(0, MODULUS_BYTES), mut written) != 0 { fail .Decryption }
+    out.truncate(written)
+    out
+}
+
+/// Decrypts standard base64 text, the form used by every encrypted remote-auth field.
+pub fn KeyPair.decrypt_base64(k: KeyPair, text: str) -> Vec<u8> needs { Native } fails { CryptoError } {
+    let data = std.enc.base64_decode_vec(text, .Standard) catch { _ => fail .Encoding }
+    k.decrypt(data)?
+}
+
+/// Base64url SHA-256 of the public key: the fingerprint that Discord must return.
+pub fn KeyPair.fingerprint(k: KeyPair) -> str needs { Native } fails { CryptoError } {
+    let spki = k.spki()?
+    let digest: Vec<u8> = Vec.filled(32, 0)
+    if Native.sha256(spki, mut digest.slice_mut(0, 32)) != 0 { fail .Encoding }
+    base64url(digest)
+}
+
+pub fn KeyPair.encrypt_for_test(k: KeyPair, data: [u8]) -> Vec<u8> needs { Native } fails { CryptoError } {
+    let out: Vec<u8> = Vec.filled(MODULUS_BYTES, 0)
+    let written: u64 = 0
+    if Native.rsa_encrypt(k.handle, data, mut out.slice_mut(0, MODULUS_BYTES), mut written) != 0 { fail .Encoding }
+    out.truncate(written)
+    out
+}
+
+pub fn base64url(data: [u8]) -> str { std.enc.base64_str(data, .UrlNoPad) }

@@ -1,0 +1,22 @@
+namespace bloodycord.crypto_tests
+
+test "RSA session key round-trips OAEP data and rejects tampering" {
+    provide { bloodycord.rsa.Native } {
+        let key = bloodycord.rsa.KeyPair.generate()?
+        defer key.close()
+        assert key.spki()?.len() == 294
+        assert key.fingerprint()?.len() == 43
+        let sealed = key.encrypt_for_test(b"nonce")?
+        assert key.decrypt(sealed)? == b"nonce"
+        let text = std.enc.base64_str(sealed, .Standard)
+        assert key.decrypt_base64(text)? == b"nonce"
+        sealed[0] = sealed[0] ^ 1
+        assert (try key.decrypt(sealed)) is .Err(.Decryption)
+        assert (try key.decrypt(b"short")) is .Err(.Decryption)
+        assert (try key.decrypt_base64("%%%")) is .Err(.Encoding)
+    }
+}
+
+test "base64url drops padding" {
+    assert bloodycord.rsa.base64url([0xffu8, 0xfeu8]) == "__4"
+}
