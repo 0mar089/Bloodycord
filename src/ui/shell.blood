@@ -17,7 +17,8 @@ pub fn shell(s: AppState, mut v: ui.View<Action>) {
                 } else {
                     chat(s, t, mut v)
                 }
-                if s.panel == .Profile { profile_popover(s, t, mut v) }
+                if s.picker != .Closed && s.channel != 0 { picker_popout(s, t, mut v) }
+                if s.panel == .Profile { profile_popout(s, t, mut v) }
                 else if s.panel != .Chat && s.panel != .Friends { overlay(s, t, mut v) }
             }
             if s.members && s.server != 0 && (s.panel == .Chat || s.panel == .Profile) && v.vp().w >= 1000.0 {

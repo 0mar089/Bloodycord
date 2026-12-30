@@ -133,3 +133,7 @@ pub fn toolbar_symbol(mut v: ui.View<Action>, key: str, glyph: str, color: ui.Co
         }
     }
 }
+
+fn settings_modal(s: AppState, t: Chrome, mut v: ui.View<Action>) {
+    dialog(s, "Settings", 800.0, 640.0, t, mut v) { mut v => settings_view(s, t, mut v) }
+}

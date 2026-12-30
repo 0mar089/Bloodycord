@@ -1,21 +1,97 @@
 namespace bloodycord
 
-fn message_menu(s: AppState, t: Chrome, mut v: ui.View<Action>) {
-    let id = s.selected
-    caption(mut v, "ref", "Local message ${id}", t)
-    if !s.input.is_empty() { caption(mut v, "original", clip_text(s.input, 120), t) }
-    v.row("quick-react", ui.Box { gap: 7.0 }) { mut v =>
-        for sign in REACTIONS {
-            control(mut v, sign, sign, .Hug, t, enabled(s, "reaction:${id}:${sign}"), .React(id, sign.clone()))
+/// 188 px menu opened at the pointer and kept inside the window.
+fn context_menu(s: AppState, height: f32, t: Chrome, mut v: ui.View<Action>, body: |mut ui.View<Action>| -> ()) {
+    let layer = v.style(ui.Style { overlay: true })
+    v.stack("overlay", ui.Box { h: .Fill, style: layer }) { mut v =>
+        v.key(.Escape, ui.Mods {}, .Close)
+        backdrop(mut v, 0.0, .Close)
+        let left = std.num.clamp(s.press_x, 8.0, std.num.max(8.0, v.vp().w - 196.0))
+        let top = std.num.clamp(s.press_y, 8.0, std.num.max(8.0, v.vp().h - height - 8.0))
+        let place = v.style(ui.Style { blocks_input: false, pad: ui.Insets { left, top } })
+        v.col("menu-place", ui.Box { h: .Fill, style: place }) { mut v =>
+            let card = v.style(ui.Style {
+                overlay: true, bg: .Some(t.popover), radius: 4.0, pad: ui.Insets.all(8.0),
+                shadow_blur: 16.0, shadow_dy: 8.0, shadow_alpha: 0.24,
+            })
+            v.col("menu", ui.Box { w: .Fixed(188.0), style: card }) { mut v => body(mut v) }
         }
     }
-    control(mut v, "reply", "Reply", .Fill, t, false, .Reply(id))
-    control(mut v, "pin", if enabled(s, "pin:${id}") { "Unpin" } else { "Pin" }, .Fill, t, false, .Pin(id))
-    control(mut v, "forward", "Forward…", .Fill, t, false, .Forward(id))
-    control(mut v, "thread", "Create thread…", .Fill, t, false, .Create("thread"))
-    control(mut v, "unread", "Mark unread", .Fill, t, false, .Unread(id))
-    control(mut v, "copy-id", "Copy ID", .Fill, t, false, .Copy("${id}"))
-    control(mut v, "copy-link", "Copy local link", .Fill, t, false, .Copy("bloodycord://message/${id}"))
-    control(mut v, "edit", "Edit own message", .Fill, t, false, .Edit(id))
-    control(mut v, "delete", "Delete own message…", .Fill, t, false, .Delete(id))
+}
+
+fn menu_item(mut v: ui.View<Action>, key: str, name: str, which: Icon, danger: bool, t: Chrome, move action: Action) {
+    let hot = v.hover_within(v.scope_id().child(key))
+    let style = v.style(ui.Style {
+        bg: .Some(ui.Color.clear()), hover_bg: .Some(if danger { t.danger } else { t.accent_hover }), radius: 2.0,
+        pad: ui.Insets { left: 12.0, right: 8.0 },
+    })
+    let color = if hot { rgb(0xffffff) } else if danger { t.danger } else { t.dim }
+    v.row(key, ui.Box { h: .Fixed(32.0), style, align: .Center, gap: 8.0 }) { mut v =>
+        v.on_click(move action)
+        v.describe_label(name)
+        line_text(mut v, "name", name, .Fill, color, 14.0, FACE_MEDIUM, 18.0)
+        icon(mut v, "icon", which, 16.0, color)
+    }
+}
+
+fn menu_line(mut v: ui.View<Action>, key: str, t: Chrome) {
+    let line = surface(mut v, t.panel, 0.0, 0.0)
+    v.row(key, ui.Box { h: .Fixed(9.0), align: .Center }) { mut v =>
+        v.rect("line", ui.Box { h: .Fixed(1.0), style: line })
+    }
+}
+
+fn message_menu(s: AppState, t: Chrome, mut v: ui.View<Action>) {
+    let id = s.selected
+    let own = false
+    for row in s.rows { if row.id == id && row.author_id == 1 { own = true } }
+    let height: f32 = if linked(s) { 121.0 } else if own { 386.0 } else { 322.0 }
+    context_menu(s, height, t, mut v) { mut v =>
+        if !linked(s) {
+            v.row("quick-react", ui.Box { h: .Fixed(40.0), justify: .SpaceBetween }) { mut v =>
+                for sign in REACTIONS {
+                    let style = v.style(ui.Style {
+                        bg: .Some(if enabled(s, "reaction:${id}:${sign}") { t.mention_bg } else { t.panel }), hover_bg: .Some(t.selected),
+                        color: .Some(t.ink), radius: 16.0, pad: ui.Insets.zero(), text_align: .Some(.Center), text_trim: .Cap, font: ui.Font.sized(16.0, ui.FACE_REGULAR),
+                    })
+                    v.button_box(sign, sign, .Fixed(32.0), .Fixed(32.0), style, .React(id, sign.clone()))
+                }
+            }
+            if own { menu_item(mut v, "edit", "Edit Message", .Edit, false, t, .Edit(id)) }
+            menu_item(mut v, "reply", "Reply", .Reply, false, t, .Reply(id))
+            menu_item(mut v, "forward", "Forward", .Forward, false, t, .Forward(id))
+            menu_item(mut v, "thread", "Create Thread", .Thread, false, t, .Create("thread"))
+            menu_line(mut v, "line-a", t)
+            menu_item(mut v, "pin", if enabled(s, "pin:${id}") { "Unpin Message" } else { "Pin Message" }, .Pin, false, t, .Pin(id))
+        }
+        menu_item(mut v, "copy-text", "Copy Text", .Copy, false, t, .Copy(s.input.clone()))
+        menu_item(mut v, "unread", "Mark Unread", .Unread, false, t, .Unread(id))
+        if own {
+            menu_line(mut v, "line-b", t)
+            menu_item(mut v, "delete", "Delete Message", .Delete, true, t, .Delete(id))
+        }
+        if !own && !linked(s) { menu_item(mut v, "copy-link", "Copy Message Link", .Link, false, t, .Copy("bloodycord://message/${id}")) }
+        menu_line(mut v, "line-c", t)
+        menu_item(mut v, "copy-id", "Copy Message ID", .Copy, false, t, .Copy("${id}"))
+    }
+}
+
+pub fn rail_menu(s: AppState, t: Chrome, mut v: ui.View<Action>) {
+    let id = s.selected
+    if id == 0 {
+        dialog(s, "Folder", 440.0, 300.0, t, mut v) { mut v =>
+            pref_field(s, "folder-name", "Folder name", t, mut v)
+            pref_field(s, "folder-color", "Folder color · #RRGGBB", t, mut v)
+            danger_button(mut v, "delete-folder", "Remove folder", t, .Pref("folder-name", ""))
+        }
+        return
+    }
+    context_menu(s, 80.0, t, mut v) { mut v =>
+        menu_item(mut v, "read", "Mark As Read", .Check, false, t, .ReadServer(id))
+        if enabled(s, "folder-member:${id}") {
+            menu_item(mut v, "unfolder", "Leave Folder", .Folder, false, t, .Pref("folder-member:${id}", "0"))
+        } else {
+            menu_item(mut v, "folder-server", "Move To Folder", .Folder, false, t, .MoveToFolder(id))
+        }
+    }
 }

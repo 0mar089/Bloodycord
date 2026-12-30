@@ -18,10 +18,10 @@ fn welcome_view(s: AppState, mut v: ui.View<Action>) {
         v.key(.Char { ch: 113 }, ui.Mods { cmd: true }, .Quit)
         let brand = v.style(ui.Style { pad: ui.Insets.xy(26.0, 0.0) })
         v.row("welcome-header", ui.Box { h: .Fixed(72.0), style: brand, align: .Center, gap: 9.0 }) { mut v =>
-            label(mut v, "mark", "◆", ui.Color.from_rgb(0xe36579, 1.0), 22.0, ui.FACE_BOLD)
-            label(mut v, "brand", "Bloodycord", t.ink, 21.0, ui.FACE_BOLD)
+            label(mut v, "mark", "◆", ui.Color.from_rgb(0xe36579, 1.0), 22.0, FACE_BOLD)
+            label(mut v, "brand", "Bloodycord", t.ink, 21.0, FACE_BOLD)
             v.space()
-            toolbar_button(mut v, "quit", "⏻", if es { "Salir" } else { "Quit Bloodycord" }, t, false, .Quit)
+            icon_button(mut v, "quit", .Power, 24.0, if es { "Salir" } else { "Quit Bloodycord" }, t, false, .Quit)
         }
         let margin = v.style(ui.Style { pad: ui.Insets.xy(20.0, 18.0) })
         v.col("welcome-center", ui.Box { h: .Fill, align: .Center, justify: .Center, style: margin }) { mut v =>
@@ -45,7 +45,7 @@ fn welcome_view(s: AppState, mut v: ui.View<Action>) {
 
 fn discord_welcome(s: AppState, t: Chrome, es: bool, mut v: ui.View<Action>) {
     v.col("discord-link", ui.Box { gap: 9.0, w: .Fill }) { mut v =>
-        label(mut v, "method", if es { "CÓDIGO QR" } else { "QR CODE" }, t.accent, 12.0, ui.FACE_BOLD)
+        label(mut v, "method", if es { "CÓDIGO QR" } else { "QR CODE" }, t.accent, 12.0, FACE_BOLD)
         heading(mut v, "discord-title", if es { "Inicia sesión con Discord" } else { "Sign in with Discord" }, t)
         match s.link.phase {
             .Idle => {
@@ -63,7 +63,7 @@ fn discord_welcome(s: AppState, t: Chrome, es: bool, mut v: ui.View<Action>) {
                 control(mut v, "cancel", if es { "Cancelar" } else { "Cancel" }, .Hug, t, false, .CancelSignIn)
             }
             .Scanned => {
-                label(mut v, "who", s.link.name, t.ink, 17.0, ui.FACE_SEMIBOLD)
+                label(mut v, "who", s.link.name, t.ink, 17.0, FACE_SEMIBOLD)
                 welcome_text(mut v, "help", if es { "Confirma el inicio de sesión en tu móvil." } else { "Confirm the sign-in on your phone." }, t)
                 control(mut v, "cancel", if es { "Cancelar" } else { "Cancel" }, .Hug, t, false, .CancelSignIn)
             }
@@ -80,19 +80,19 @@ fn discord_welcome(s: AppState, t: Chrome, es: bool, mut v: ui.View<Action>) {
 }
 
 fn welcome_text(mut v: ui.View<Action>, key: str, value: str, t: Chrome) {
-    let style = ink(mut v, t.dim, 14.0, ui.FACE_REGULAR)
+    let style = ink(mut v, t.dim, 14.0, FACE_REGULAR)
     v.text_box(key, value, .Fill, .Hug, style)
 }
 
 fn primary_button(mut v: ui.View<Action>, key: str, value: str, t: Chrome, move action: Action) {
-    wide_button(mut v, key, value, t.accent, ui.Color.from_rgb(0xffffff, 1.0), t, move action)
+    wide_button(mut v, key, value, t.accent, t.on_accent, t, move action)
 }
 
 fn wide_button(mut v: ui.View<Action>, key: str, value: str, fill: ui.Color, text: ui.Color, t: Chrome, move action: Action) {
     let style = v.style(ui.Style {
         bg: .Some(fill), hover_bg: .Some(ui.Color.mix_srgb(fill, t.ink, 0.16)),
         color: .Some(text), radius: 8.0, text_align: .Some(.Center), text_trim: .Cap,
-        font: ui.Font.sized(15.0, ui.FACE_BOLD),
+        font: ui.Font.sized(15.0, FACE_BOLD),
     })
     v.button_box(key, value, .Fill, .Fixed(42.0), style, move action)
 }
@@ -122,7 +122,7 @@ fn local_welcome(t: Chrome, es: bool, mut v: ui.View<Action>) {
     v.col("local-preview", ui.Box { gap: 9.0 }) { mut v =>
         heading(mut v, "preview-title", if es { "Vista local" } else { "Local preview" }, t)
         label(mut v, "preview-details", if es { "Abre el chat de ejemplo sin conexión." }
-            else { "Open the sample chat offline." }, t.dim, 14.0, ui.FACE_REGULAR)
+            else { "Open the sample chat offline." }, t.dim, 14.0, FACE_REGULAR)
         wide_button(mut v, "preview", if es { "Entrar sin conexión" } else { "Continue offline" }, t.raised, t.ink, t, .EnterLocalPreview)
     }
 }

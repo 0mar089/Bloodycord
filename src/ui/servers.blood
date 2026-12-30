@@ -24,6 +24,7 @@ pub fn server_settings(s: AppState, t: Chrome, mut v: ui.View<Action>) {
     if enabled(s, "invite:${s.server}") {
         caption(mut v, "invite-preview", "Invite preview · ${server_name(s)} · local workspace", t)
     }
+    control(mut v, "fold-channels", if s.sidebar_folded { "Keep the channel list open" } else { "Fold the channel list" }, .Hug, t, false, .ToggleSidebar)
     toggle_pref(s, "verified:${s.server}", "Membership verification complete", t, mut v)
 }
 
@@ -39,21 +40,5 @@ pub fn channel_settings(s: AppState, t: Chrome, mut v: ui.View<Action>) {
         control(mut v, "rename", "Rename group", .Hug, t, false, .Create("group-name"))
         pref_field(s, "group_icon:${id}", "Group icon", t, mut v)
         pref_field(s, "group_owner:${id}", "Local owner", t, mut v)
-    }
-}
-
-pub fn rail_menu(s: AppState, t: Chrome, mut v: ui.View<Action>) {
-    let id = s.selected
-    if id > 0 {
-        control(mut v, "read", "Mark server read", .Fill, t, false, .ReadServer(id))
-        if enabled(s, "folder-member:${id}") {
-            control(mut v, "unfolder", "Remove from folder", .Fill, t, false, .Pref("folder-member:${id}", "0"))
-        } else {
-            control(mut v, "folder-server", "Move into folder", .Fill, t, false, .MoveToFolder(id))
-        }
-    } else {
-        pref_field(s, "folder-name", "Folder name", t, mut v)
-        pref_field(s, "folder-color", "Folder color · #RRGGBB", t, mut v)
-        control(mut v, "delete-folder", "Remove folder", .Fill, t, false, .Pref("folder-name", ""))
     }
 }

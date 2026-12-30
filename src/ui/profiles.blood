@@ -1,41 +1,89 @@
 namespace bloodycord
 
-pub fn profile_popover(s: AppState, t: Chrome, mut v: ui.View<Action>) {
-    let config = ui.kit.PopoverConfig { width: 360.0, max_height: 400.0, radius: 12.0, side: .Left }
-    ui.kit.popover(mut v, "profile-card", true, if palette(s).light { .Light } else { .Dark }, config, .Close, |mut v| {
-        v.row("profile-head", ui.Box { align: .Center, gap: 8.0 }) { mut v =>
-            caption(mut v, "profile-title", "LOCAL PROFILE", t)
-            v.space()
-            control(mut v, "dismiss", tr(s, .Close), .Hug, t, false, .Close)
+/// 300 px card beside the click that opened it.
+fn profile_popout(s: AppState, t: Chrome, mut v: ui.View<Action>) {
+    let layer = v.style(ui.Style { overlay: true })
+    v.stack("profile-layer", ui.Box { h: .Fill, style: layer }) { mut v =>
+        v.key(.Escape, ui.Mods {}, .Close)
+        backdrop(mut v, 0.0, .Close)
+        let to_right = s.press_x + 16.0 + 300.0 <= v.vp().w - 16.0
+        let left = std.num.max(16.0, if to_right { s.press_x + 16.0 } else { s.press_x - 340.0 })
+        let height = std.num.min(520.0, v.vp().h - 32.0)
+        let top = std.num.clamp(s.press_y - 80.0, 16.0, std.num.max(16.0, v.vp().h - height - 16.0))
+        let place = v.style(ui.Style { blocks_input: false, pad: ui.Insets { left, top, bottom: 16.0 } })
+        v.col("profile-place", ui.Box { h: .Fill, style: place }) { mut v =>
+            let card = v.style(ui.Style {
+                overlay: true, bg: .Some(t.user_panel), radius: 8.0, clip_children: true,
+                shadow_blur: 16.0, shadow_dy: 8.0, shadow_alpha: 0.24,
+            })
+            v.scroll("profile-card", ui.Box { w: .Fixed(300.0), max_h: height, style: card }) { mut v => profile_view(s, t, mut v) }
         }
-        profile_view(s, t, mut v)
-    })
+    }
 }
 
 pub fn profile_view(s: AppState, t: Chrome, mut v: ui.View<Action>) {
     let id = s.profile
+    let own = id == 1 || (linked(s) && id == s.me)
     let name = person_name(s, id)
-    let banner = surface(mut v, ui.Color.mix_srgb(t.base, t.accent, 0.28), 16.0, 12.0)
-    v.col("banner", ui.Box { style: banner, gap: 6.0 }) { mut v =>
-        heading(mut v, "profile-name", name, t)
-        caption(mut v, "profile-meta", if id == 1 { preference(s, "presence", "Online") } else { "Night shift · Local profile" }, t)
-        let bio = preference(s, if id == 1 { "bio" } else { "note:${id}" }, "")
-        if !bio.is_empty() { label(mut v, "bio", bio, t.ink, 15.0, ui.FACE_REGULAR) }
+    v.col("profile", ui.Box {}) { mut v =>
+        v.stack("profile-top", ui.Box { h: .Fixed(116.0) }) { mut v =>
+            let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(0.0, 0.0, 300.0, 60.0), fill: ui.Color.mix_srgb(t.accent, t.rail, 0.25) })
+            // The avatar has a 6 px ring in the card color and overlaps the banner by 24 px.
+            let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(16.0, 24.0, 92.0, 92.0), fill: t.user_panel, radius: 46.0 })
+            let inset = v.style(ui.Style { pad: ui.Insets { left: 22.0, top: 30.0 } })
+            v.col("face-place", ui.Box { style: inset }) { mut v =>
+                status_avatar(mut v, "face", name, bloodycord.tokens.AVATAR_PROFILE, member_status(s, id), t.user_panel, t, id)
+            }
+        }
+        let inner = v.style(ui.Style { pad: ui.Insets { left: 16.0, right: 16.0, top: 8.0, bottom: 16.0 } })
+        v.col("profile-body", ui.Box { style: inner, gap: 12.0 }) { mut v =>
+            v.col("names", ui.Box {}) { mut v =>
+                line_text(mut v, "profile-name", name, .Fill, rgb(0xffffff), 20.0, FACE_SEMIBOLD, 24.0)
+                let custom = if own { preference(s, "custom_status", "") } else { "" }
+                let line = if !custom.is_empty() { custom } else { member_status(s, id) }
+                if !line.is_empty() { line_text(mut v, "tagline", line, .Fill, t.dim, 13.0, FACE_REGULAR, 18.0) }
+            }
+            let edge = surface(mut v, t.edge, 0.0, 0.0)
+            v.rect("line", ui.Box { h: .Fixed(1.0), style: edge })
+            if bloodycord.discord.is_synced(id) || (linked(s) && own) {
+                let real = if own { s.me } else { id }
+                section(mut v, "since", "On Discord since", std.time.format_date(std.time.civil_from_days(bloodycord.discord.created_at(real) / 86400)), t)
+                for friend in s.friends { if friend.id == id && friend.relation == 1 { section(mut v, "friend", "Relationship", "Friend", t) } }
+            } else { local_profile(s, id, t, mut v) }
+        }
     }
+}
+
+fn section(mut v: ui.View<Action>, key: str, title: str, text: str, t: Chrome) {
+    v.col(key, ui.Box { gap: 4.0 }) { mut v =>
+        eyebrow(mut v, "title", title, t)
+        line_text(mut v, "text", text, .Fill, t.ink, 14.0, FACE_REGULAR, 18.0)
+    }
+}
+
+fn local_profile(s: AppState, id: i64, t: Chrome, mut v: ui.View<Action>) {
+    let bio = preference(s, if id == 1 { "bio" } else { "note:${id}" }, "")
+    section(mut v, "about", if id == 1 { "About me" } else { "Note" }, if bio.is_empty() { "Nothing here yet." } else { bio }, t)
     if id == 1 {
-        pref_field(s, "custom_status", "Custom status", t, mut v)
-        v.row("states", ui.Box { gap: 6.0 }) { mut v =>
+        eyebrow(mut v, "status-title", "Status", t)
+        v.col("states", ui.Box { gap: 2.0 }) { mut v =>
+            let current = preference(s, "presence", "Online")
             for status in ["Online", "Idle", "Do not disturb", "Invisible"] {
-                control(mut v, status, status, .Hug, t, preference(s, "presence", "Online") == status, .Pref("presence", status.clone()))
+                let style = list_row_style(mut v, t, status == current)
+                v.row(status, ui.Box { h: .Fixed(32.0), style, align: .Center, gap: 8.0 }) { mut v =>
+                    v.on_click(.Pref("presence", status.clone()))
+                    status_dot(mut v, "dot", status, t.user_panel)
+                    line_text(mut v, "name", status, .Fill, t.ink, 14.0, FACE_MEDIUM, 18.0)
+                }
             }
         }
         control(mut v, "edit-profile", "Edit profile", .Hug, t, true, .Settings(1))
-    } else {
-        pref_field(s, "note:${id}", "Private note", t, mut v)
-        pref_field(s, "nickname:${id}", "Nickname", t, mut v)
-        toggle_pref(s, "ignore:${id}", "Ignore messages", t, mut v)
-        if id == 100 || id == 101 {
-            control(mut v, "dm", "Message", .Hug, t, true, .Channel(if id == 100 { -1i64 } else { -2i64 }))
-        }
+        return
     }
+    section(mut v, "roles", "Roles", if id == 100 { "Moderator" } else { "Crew" }, t)
+    section(mut v, "since", "Member since", "2023-11-14 · demo data", t)
+    pref_field(s, "nickname:${id}", "Nickname", t, mut v)
+    pref_field(s, "note:${id}", "Private note", t, mut v)
+    toggle_pref(s, "ignore:${id}", "Ignore messages", t, mut v)
+    if id == 100 || id == 101 { control(mut v, "dm", "Message", .Hug, t, true, .Channel(if id == 100 { -1i64 } else { -2i64 })) }
 }
