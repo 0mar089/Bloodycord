@@ -1,0 +1,135 @@
+/// Text-glyph buttons, kept until every view uses the vector icons.
+namespace bloodycord
+
+pub fn toolbar_button(mut v: ui.View<Action>, key: str, glyph: str, hint: str, t: Chrome, active: bool, move action: Action) {
+    let style = v.style(ui.Style {
+        bg: .Some(ui.Color.clear()), hover_bg: .Some(t.raised), pressed_bg: .Some(t.edge),
+        color: .Some(if active { t.accent } else { t.dim }), hover_color: .Some(t.ink),
+        radius: 5.0, text_align: .Some(.Center), text_trim: .Cap,
+        font: ui.Font.sized(18.0, ui.FACE_SEMIBOLD),
+    })
+    if glyph == "⌕" || glyph == "⏻" || glyph == "+" || glyph == "#" || glyph == "◖" || glyph == "⚙" || glyph == "♩" || glyph == "◕" || glyph == "♟" || glyph == "⚑" || glyph == "▣" || glyph == "···" || glyph == "⌄" || glyph == "‹" || glyph == "›" || glyph == "◇" || glyph == "≡" || glyph == "▧" || glyph == "☺" || glyph == "➤" || glyph == "♙" || glyph == "◉" || glyph == "☷" || glyph == "▦" || glyph == "·" {
+        v.row(key, ui.Box { w: .Fixed(30.0), h: .Fixed(30.0), style, align: .Center, justify: .Center }) { mut v =>
+            v.on_click(move action)
+            v.describe_label(hint)
+            toolbar_symbol(mut v, "symbol", glyph, if active { t.accent } else { t.dim })
+        }
+    } else {
+        v.button_box(key, glyph, .Fixed(30.0), .Fixed(30.0), style, move action)
+        v.describe_label(hint)
+    }
+}
+
+pub fn toolbar_symbol(mut v: ui.View<Action>, key: str, glyph: str, color: ui.Color) {
+    let stroke = ui.canvas.StrokeStyle { ink: color, width: 1.65 }
+    v.canvas_static(key, ui.Size { w: 18.0, h: 18.0 }) { mut canvas =>
+        if glyph == "⏻" {
+            canvas.arc(ui.canvas.Pt.new(9.0, 9.0), 5.4, -0.84, 3.98, stroke)
+            canvas.line(ui.canvas.Pt.new(9.0, 2.0), ui.canvas.Pt.new(9.0, 8.5), stroke)
+        } else if glyph == "+" {
+            canvas.line(ui.canvas.Pt.new(9.0, 3.0), ui.canvas.Pt.new(9.0, 15.0), stroke)
+            canvas.line(ui.canvas.Pt.new(3.0, 9.0), ui.canvas.Pt.new(15.0, 9.0), stroke)
+        } else if glyph == "#" {
+            canvas.line(ui.canvas.Pt.new(5.5, 3.0), ui.canvas.Pt.new(4.0, 15.0), stroke)
+            canvas.line(ui.canvas.Pt.new(11.5, 3.0), ui.canvas.Pt.new(10.0, 15.0), stroke)
+            canvas.line(ui.canvas.Pt.new(2.5, 7.0), ui.canvas.Pt.new(14.5, 7.0), stroke)
+            canvas.line(ui.canvas.Pt.new(1.5, 11.0), ui.canvas.Pt.new(13.5, 11.0), stroke)
+        } else if glyph == "◖" {
+            canvas.line(ui.canvas.Pt.new(2.5, 7.0), ui.canvas.Pt.new(2.5, 11.0), stroke)
+            canvas.line(ui.canvas.Pt.new(2.5, 7.0), ui.canvas.Pt.new(5.5, 7.0), stroke)
+            canvas.line(ui.canvas.Pt.new(5.5, 7.0), ui.canvas.Pt.new(10.5, 4.0), stroke)
+            canvas.line(ui.canvas.Pt.new(10.5, 4.0), ui.canvas.Pt.new(10.5, 14.0), stroke)
+            canvas.line(ui.canvas.Pt.new(10.5, 14.0), ui.canvas.Pt.new(5.5, 11.0), stroke)
+            canvas.line(ui.canvas.Pt.new(5.5, 11.0), ui.canvas.Pt.new(2.5, 11.0), stroke)
+            canvas.arc(ui.canvas.Pt.new(10.0, 9.0), 5.2, -0.72, 0.72, stroke)
+            canvas.arc(ui.canvas.Pt.new(10.0, 9.0), 7.5, -0.55, 0.55, stroke)
+        } else if glyph == "⚙" {
+            canvas.arc(ui.canvas.Pt.new(9.0, 9.0), 3.0, 0.0, 6.283185, stroke)
+            canvas.arc(ui.canvas.Pt.new(9.0, 9.0), 5.5, 0.0, 6.283185, stroke)
+            canvas.line(ui.canvas.Pt.new(9.0, 1.5), ui.canvas.Pt.new(9.0, 3.0), stroke)
+            canvas.line(ui.canvas.Pt.new(9.0, 15.0), ui.canvas.Pt.new(9.0, 16.5), stroke)
+            canvas.line(ui.canvas.Pt.new(1.5, 9.0), ui.canvas.Pt.new(3.0, 9.0), stroke)
+            canvas.line(ui.canvas.Pt.new(15.0, 9.0), ui.canvas.Pt.new(16.5, 9.0), stroke)
+        } else if glyph == "♩" {
+            canvas.arc(ui.canvas.Pt.new(8.5, 6.0), 2.3, 0.0, 6.283185, stroke)
+            canvas.line(ui.canvas.Pt.new(8.5, 8.3), ui.canvas.Pt.new(8.5, 13.0), stroke)
+            canvas.arc(ui.canvas.Pt.new(8.5, 13.0), 3.0, 0.0, 3.141592, stroke)
+            canvas.line(ui.canvas.Pt.new(3.0, 3.0), ui.canvas.Pt.new(15.0, 15.0), stroke)
+        } else if glyph == "◕" {
+            canvas.arc(ui.canvas.Pt.new(9.0, 9.0), 5.7, 0.0, 6.283185, stroke)
+            canvas.line(ui.canvas.Pt.new(2.5, 3.0), ui.canvas.Pt.new(15.5, 15.0), stroke)
+        } else if glyph == "♟" || glyph == "♙" {
+            canvas.arc(ui.canvas.Pt.new(6.0, 5.5), 2.2, 0.0, 6.283185, stroke)
+            canvas.arc(ui.canvas.Pt.new(12.0, 5.5), 2.2, 0.0, 6.283185, stroke)
+            canvas.arc(ui.canvas.Pt.new(6.0, 13.5), 3.5, 3.2, 6.1, stroke)
+            canvas.arc(ui.canvas.Pt.new(12.0, 13.5), 3.5, 3.2, 6.1, stroke)
+        } else if glyph == "⚑" {
+            canvas.line(ui.canvas.Pt.new(4.0, 2.0), ui.canvas.Pt.new(4.0, 16.0), stroke)
+            canvas.line(ui.canvas.Pt.new(4.0, 3.0), ui.canvas.Pt.new(13.5, 3.0), stroke)
+            canvas.line(ui.canvas.Pt.new(13.5, 3.0), ui.canvas.Pt.new(10.5, 7.0), stroke)
+            canvas.line(ui.canvas.Pt.new(10.5, 7.0), ui.canvas.Pt.new(13.5, 10.0), stroke)
+            canvas.line(ui.canvas.Pt.new(13.5, 10.0), ui.canvas.Pt.new(4.0, 10.0), stroke)
+        } else if glyph == "▣" {
+            canvas.line(ui.canvas.Pt.new(2.5, 4.0), ui.canvas.Pt.new(15.5, 4.0), stroke)
+            canvas.line(ui.canvas.Pt.new(2.5, 4.0), ui.canvas.Pt.new(2.5, 14.0), stroke)
+            canvas.line(ui.canvas.Pt.new(15.5, 4.0), ui.canvas.Pt.new(15.5, 14.0), stroke)
+            canvas.line(ui.canvas.Pt.new(2.5, 14.0), ui.canvas.Pt.new(15.5, 14.0), stroke)
+            canvas.line(ui.canvas.Pt.new(5.0, 8.0), ui.canvas.Pt.new(13.0, 8.0), stroke)
+        } else if glyph == "···" {
+            canvas.arc(ui.canvas.Pt.new(3.5, 9.0), 1.0, 0.0, 6.283185, stroke)
+            canvas.arc(ui.canvas.Pt.new(9.0, 9.0), 1.0, 0.0, 6.283185, stroke)
+            canvas.arc(ui.canvas.Pt.new(14.5, 9.0), 1.0, 0.0, 6.283185, stroke)
+        } else if glyph == "⌄" || glyph == "›" || glyph == "‹" {
+            if glyph == "⌄" { canvas.line(ui.canvas.Pt.new(3.0, 6.0), ui.canvas.Pt.new(9.0, 12.0), stroke); canvas.line(ui.canvas.Pt.new(9.0, 12.0), ui.canvas.Pt.new(15.0, 6.0), stroke) }
+            else if glyph == "›" { canvas.line(ui.canvas.Pt.new(6.0, 3.0), ui.canvas.Pt.new(12.0, 9.0), stroke); canvas.line(ui.canvas.Pt.new(12.0, 9.0), ui.canvas.Pt.new(6.0, 15.0), stroke) }
+            else { canvas.line(ui.canvas.Pt.new(12.0, 3.0), ui.canvas.Pt.new(6.0, 9.0), stroke); canvas.line(ui.canvas.Pt.new(6.0, 9.0), ui.canvas.Pt.new(12.0, 15.0), stroke) }
+        } else if glyph == "◇" {
+            canvas.line(ui.canvas.Pt.new(9.0, 2.5), ui.canvas.Pt.new(15.0, 9.0), stroke)
+            canvas.line(ui.canvas.Pt.new(15.0, 9.0), ui.canvas.Pt.new(9.0, 15.5), stroke)
+            canvas.line(ui.canvas.Pt.new(9.0, 15.5), ui.canvas.Pt.new(3.0, 9.0), stroke)
+            canvas.line(ui.canvas.Pt.new(3.0, 9.0), ui.canvas.Pt.new(9.0, 2.5), stroke)
+        } else if glyph == "≡" {
+            canvas.line(ui.canvas.Pt.new(3.0, 4.5), ui.canvas.Pt.new(15.0, 4.5), stroke)
+            canvas.line(ui.canvas.Pt.new(3.0, 9.0), ui.canvas.Pt.new(15.0, 9.0), stroke)
+            canvas.line(ui.canvas.Pt.new(3.0, 13.5), ui.canvas.Pt.new(15.0, 13.5), stroke)
+        } else if glyph == "▧" {
+            canvas.line(ui.canvas.Pt.new(3.0, 3.0), ui.canvas.Pt.new(15.0, 3.0), stroke)
+            canvas.line(ui.canvas.Pt.new(3.0, 3.0), ui.canvas.Pt.new(3.0, 15.0), stroke)
+            canvas.line(ui.canvas.Pt.new(15.0, 3.0), ui.canvas.Pt.new(15.0, 15.0), stroke)
+            canvas.line(ui.canvas.Pt.new(3.0, 15.0), ui.canvas.Pt.new(15.0, 15.0), stroke)
+            canvas.line(ui.canvas.Pt.new(6.0, 6.0), ui.canvas.Pt.new(12.0, 12.0), stroke)
+        } else if glyph == "➤" {
+            canvas.line(ui.canvas.Pt.new(2.5, 3.0), ui.canvas.Pt.new(15.5, 9.0), stroke)
+            canvas.line(ui.canvas.Pt.new(15.5, 9.0), ui.canvas.Pt.new(2.5, 15.0), stroke)
+            canvas.line(ui.canvas.Pt.new(2.5, 15.0), ui.canvas.Pt.new(5.0, 9.0), stroke)
+            canvas.line(ui.canvas.Pt.new(5.0, 9.0), ui.canvas.Pt.new(2.5, 3.0), stroke)
+        } else if glyph == "☺" {
+            canvas.arc(ui.canvas.Pt.new(9.0, 9.0), 6.2, 0.0, 6.283185, stroke)
+            canvas.arc(ui.canvas.Pt.new(6.5, 8.0), 0.7, 0.0, 6.283185, stroke)
+            canvas.arc(ui.canvas.Pt.new(11.5, 8.0), 0.7, 0.0, 6.283185, stroke)
+            canvas.arc(ui.canvas.Pt.new(9.0, 9.0), 3.0, 0.35, 2.79, stroke)
+        } else if glyph == "◉" {
+            canvas.arc(ui.canvas.Pt.new(9.0, 9.0), 5.8, 0.0, 6.283185, stroke)
+            canvas.arc(ui.canvas.Pt.new(9.0, 9.0), 1.6, 0.0, 6.283185, stroke)
+        } else if glyph == "☷" {
+            canvas.line(ui.canvas.Pt.new(5.0, 4.0), ui.canvas.Pt.new(15.0, 4.0), stroke)
+            canvas.line(ui.canvas.Pt.new(5.0, 9.0), ui.canvas.Pt.new(15.0, 9.0), stroke)
+            canvas.line(ui.canvas.Pt.new(5.0, 14.0), ui.canvas.Pt.new(15.0, 14.0), stroke)
+            canvas.arc(ui.canvas.Pt.new(2.5, 4.0), 0.7, 0.0, 6.283185, stroke)
+            canvas.arc(ui.canvas.Pt.new(2.5, 9.0), 0.7, 0.0, 6.283185, stroke)
+            canvas.arc(ui.canvas.Pt.new(2.5, 14.0), 0.7, 0.0, 6.283185, stroke)
+        } else if glyph == "▦" {
+            canvas.line(ui.canvas.Pt.new(3.0, 3.0), ui.canvas.Pt.new(15.0, 3.0), stroke)
+            canvas.line(ui.canvas.Pt.new(3.0, 3.0), ui.canvas.Pt.new(3.0, 15.0), stroke)
+            canvas.line(ui.canvas.Pt.new(15.0, 3.0), ui.canvas.Pt.new(15.0, 15.0), stroke)
+            canvas.line(ui.canvas.Pt.new(3.0, 15.0), ui.canvas.Pt.new(15.0, 15.0), stroke)
+            canvas.line(ui.canvas.Pt.new(9.0, 3.0), ui.canvas.Pt.new(9.0, 15.0), stroke)
+            canvas.line(ui.canvas.Pt.new(3.0, 9.0), ui.canvas.Pt.new(15.0, 9.0), stroke)
+        } else if glyph == "·" {
+            canvas.arc(ui.canvas.Pt.new(9.0, 9.0), 2.0, 0.0, 6.283185, stroke)
+        } else {
+            canvas.arc(ui.canvas.Pt.new(7.5, 7.5), 4.5, 0.0, 6.283185, stroke)
+            canvas.line(ui.canvas.Pt.new(10.9, 10.9), ui.canvas.Pt.new(15.0, 15.0), stroke)
+        }
+    }
+}

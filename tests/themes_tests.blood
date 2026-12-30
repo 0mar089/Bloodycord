@@ -7,7 +7,9 @@ test "theme catalogue and strict color parsing" {
     let base = palette(s)
     assert base.name == "Bonfire"
     assert base.base == 0x313338 && base.accent == 0x5865f2
-    assert base.channel_read == .Some(0x81828au32) && base.channel_open == .Some(0xfbfbfbu32)
+    let t = chrome(s)
+    assert t.channel_read == ui.Color.from_rgb(0x80848e, 1.0) && t.channel_open == ui.Color.from_rgb(0xffffff, 1.0)
+    assert t.selected == ui.Color.from_rgb(0x404249, 1.0) && t.danger == ui.Color.from_rgb(0xda373c, 1.0)
     assert parse_hex("#FF778e") == .Some(0xff778eu32)
     assert parse_hex("black").is_none()
     assert parse_hex("#ff008x").is_none()

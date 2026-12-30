@@ -8,7 +8,7 @@ pub const SETTINGS_PAGES: [str; 14] = [
 
 pub fn pref_field(s: AppState, key: str, hint: str, t: Chrome, mut v: ui.View<Action>) {
     caption(mut v, "label-${key}", hint, t)
-    let spec = field_style(mut v, t)
+    let spec = field_style(mut v, t, false)
     v.field(key, hint, preference(s, key, ""), spec, |move text| .Pref(key.clone(), move text))
 }
 
@@ -86,7 +86,7 @@ fn settings_page(s: AppState, t: Chrome, mut v: ui.View<Action>) {
                 let key = "key:${i}"
                 let text = preference(s, key, DEFAULT_KEYS[i])
                 caption(mut v, "key-label-${i}", SHORTCUTS[i], t)
-                let spec = field_style(mut v, t)
+                let spec = field_style(mut v, t, false)
                 v.field("key-${i}", SHORTCUTS[i], text, spec, |move value| .Pref(key.clone(), move value))
                 if parse_shortcut(text).is_none() {
                     caption(mut v, "invalid-${i}", "Enter a key such as Ctrl+k or Shift+PageUp.", t)

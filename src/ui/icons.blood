@@ -1,0 +1,44 @@
+/// Icons are Lucide paths drawn as strokes. The 24-unit square and the stroke scale together,
+/// so 16, 20 and 24 px versions keep the same proportions. Path data is static, and
+/// `canvas_static` lets the scene reuse the drawing between frames.
+namespace bloodycord
+
+pub fn icon(mut v: ui.View<Action>, key: str, which: Icon, size: f32, color: ui.Color) {
+    let k = size / 24.0
+    let stroke = ui.canvas.StrokeStyle { ink: color, width: 2.0 * k, caps: ui.CAP_ROUND }
+    let (from, to) = icon_span(which)
+    v.canvas_static(key, ui.Size { w: size, h: size }) { mut canvas =>
+        for i in from..to {
+            let s = ICON_SEGMENTS[i]
+            let a = ui.canvas.Pt.new(s.x0 * k, s.y0 * k)
+            let b = ui.canvas.Pt.new(s.x1 * k, s.y1 * k)
+            if s.curve { canvas.quad_bezier(a, ui.canvas.Pt.new(s.cx * k, s.cy * k), b, stroke) }
+            else { canvas.line(a, b, stroke) }
+        }
+    }
+}
+
+/// Square button with 4 px of padding around the icon.
+pub fn icon_button(mut v: ui.View<Action>, key: str, which: Icon, size: f32, hint: str, t: Chrome, active: bool, move action: Action) {
+    let hot = v.hover_within(v.scope_id().child(key))
+    let side = size + 8.0
+    let style = v.style(ui.Style { bg: .Some(ui.Color.clear()), hover_bg: .Some(t.selected), radius: 4.0 })
+    v.row(key, ui.Box { w: .Fixed(side), h: .Fixed(side), style, align: .Center, justify: .Center }) { mut v =>
+        v.on_click(move action)
+        v.describe_label(hint)
+        icon(mut v, "icon", which, size, if active || hot { t.ink } else { t.dim })
+    }
+}
+
+pub fn channel_icon(s: AppState, id: i64, kind: str) -> Icon {
+    if enabled(s, "hidden:${id}") { return .Lock }
+    match kind {
+        "voice" => .Volume
+        "forum" => .Forum
+        "thread" => .Thread
+        "group" => .Members
+        "requests" => .Inbox
+        "dm" => .User
+        _ => .Hash
+    }
+}

@@ -22,7 +22,7 @@ pub fn overlay(s: AppState, t: Chrome, mut v: ui.View<Action>) {
                 settings_view(s, t, mut v)
             } else {
                 if s.panel == .Search || s.panel == .Switcher {
-                    let spec = field_style(mut v, t)
+                    let spec = field_style(mut v, t, false)
                     v.field("query", if s.panel == .Search { "Search messages" } else { "Find a server, channel or DM" }, s.query, spec, |move text| .Query(move text))
                 }
                 v.scroll("dialog-scroll", ui.Box { h: .Fill }) { mut v =>
@@ -165,7 +165,7 @@ fn create_view(s: AppState, t: Chrome, mut v: ui.View<Action>) {
         "attachment" => "Path or filename"
         _ => "Name"
     }
-    let spec = field_style(mut v, t)
+    let spec = field_style(mut v, t, false)
     v.field("input", prompt, s.input, spec, |move text| .Input(move text))
     if s.create_kind == "attachment" {
         control(mut v, "choose", "Choose a file…", .Hug, t, false, .ChooseFile)

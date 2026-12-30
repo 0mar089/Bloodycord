@@ -9,12 +9,9 @@ pub struct Palette {
     pub ink: Option<u32> = .None,
     pub dim: Option<u32> = .None,
     pub composer: Option<u32> = .None,
-    pub mention: u32 = 0xea9800,
-    pub channel_read: Option<u32> = .None,
-    pub channel_open: Option<u32> = .None,
-    pub danger: u32 = 0xed4245,
-    pub success: u32 = 0x23a55a,
     pub light: bool = false,
+    /// Uses the exact token table instead of derived colors.
+    pub exact: bool = false,
 }
 pub const DEFAULT_THEME: str = "1"
 

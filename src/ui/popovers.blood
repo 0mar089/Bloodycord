@@ -3,7 +3,7 @@ namespace bloodycord
 fn picker_view(s: AppState, t: Chrome, mut v: ui.View<Action>) {
     let card = surface(mut v, t.raised, 9.0, 10.0)
     v.col("picker", ui.Box { gap: 6.0, style: card }) { mut v =>
-        let spec = field_style(mut v, t)
+        let spec = field_style(mut v, t, false)
         let name = match s.picker { .Gif => "Search sample GIFs", .Sticker => "Search sample stickers", _ => "Search emoji" }
         v.field("picker-filter", name, s.picker_filter, spec, |move q| .PickerFilter(move q))
         let items: [str; 4] = match s.picker {

@@ -265,7 +265,7 @@ fn members(s: AppState, t: Chrome, mut v: ui.View<Action>) {
             toolbar_button(mut v, "filter-toggle", "⌕", "Filter members", t, s.member_filter_open, .MemberFilterToggle)
         }
         if s.member_filter_open {
-            let spec = field_style(mut v, t)
+            let spec = field_style(mut v, t, false)
             v.field("filter-members", "Find a member", s.member_filter, spec, |move text| .MemberFilter(move text))
         }
         v.scroll("member-list", ui.Box { h: .Fill }) { mut v =>

@@ -1,53 +1,133 @@
 namespace bloodycord
 
+/// Text faces registered by `load_fonts`: DM Sans, then Inter, then the system font.
+pub const FACE_REGULAR: u8 = 16
+pub const FACE_MEDIUM: u8 = 17
+pub const FACE_SEMIBOLD: u8 = 18
+pub const FACE_BOLD: u8 = 19
+
+pub fn load_fonts(mut win: ui.Window) needs { ui.WindowHost } {
+    for i in 0..4u8 {
+        for family in ["DM Sans", "Inter", "Segoe UI", "Avenir Next", "sans-serif"] {
+            if win.font(FACE_REGULAR + i, family, i) { break }
+        }
+    }
+}
+
 @derive(Copy)
 pub struct Chrome {
     pub base: ui.Color,
     pub panel: ui.Color,
-    pub accent: ui.Color,
+    pub rail: ui.Color,
+    pub raised: ui.Color,
+    pub selected: ui.Color,
+    pub popover: ui.Color,
+    pub input: ui.Color,
+    pub composer: ui.Color,
+    pub user_panel: ui.Color,
+    pub row_hover: ui.Color,
+    pub message_hover: ui.Color,
+    pub line: ui.Color,
+    pub edge: ui.Color,
     pub ink: ui.Color,
     pub dim: ui.Color,
-    pub edge: ui.Color,
-    pub raised: ui.Color,
-    pub rail: ui.Color,
-    pub composer: ui.Color,
-    pub mention: ui.Color,
-    pub channel_read: ui.Color,
+    pub muted: ui.Color,
+    pub link: ui.Color,
+    pub placeholder: ui.Color,
     pub channel_open: ui.Color,
+    pub channel_read: ui.Color,
+    pub channel_unread: ui.Color,
+    pub channel_muted: ui.Color,
+    pub button: ui.Color,
+    pub button_hover: ui.Color,
+    pub accent: ui.Color,
+    pub accent_hover: ui.Color,
+    pub on_accent: ui.Color,
+    pub mention: ui.Color,
+    pub mention_text: ui.Color,
+    pub mention_bg: ui.Color,
     pub danger: ui.Color,
+    pub danger_hover: ui.Color,
     pub success: ui.Color,
     pub motion: bool,
     pub size: f32,
 }
 
+fn rgb(value: u32) -> ui.Color { ui.Color.from_rgb(value, 1.0) }
+
 pub fn chrome(s: AppState) -> Chrome {
     let p = palette(s)
-    let base = ui.Color.from_rgb(p.base, 1.0)
-    let ink = ui.Color.from_rgb(p.ink ?? (if p.light { 0x251f2b } else { 0xf4ebf6 }), 1.0)
-    let size = std.num.parse_u64(preference(s, "font", "16")) catch { _ => 16u64 }
-    let rail = if p.rail is .Some(rgb) { ui.Color.from_rgb(rgb, 1.0) }
-        else { ui.Color.mix_srgb(base, ui.Color.from_rgb(if p.light { 0xffffff } else { 0x000000 }, 1.0), 0.36) }
+    let base = rgb(p.base)
+    let panel = rgb(p.panel)
+    let ink = rgb(p.ink ?? (if p.light { 0x251f2b } else { 0xf4ebf6 }))
+    let accent = rgb(p.accent)
+    let size = std.num.clamp(std.num.parse_u64(preference(s, "font", "16")) catch { _ => 16u64 }, 12u64, 24u64).to_f32()
+    let contrast = enabled(s, "contrast")
+    let rail = if p.rail is .Some(value) { rgb(value) }
+        else { ui.Color.mix_srgb(base, rgb(if p.light { 0xffffff } else { 0x000000 }), 0.36) }
+    let dim = if contrast { ui.Color.mix_srgb(base, ink, 0.9) }
+        else if p.dim is .Some(value) { rgb(value) } else { ui.Color.mix_srgb(base, ink, 0.72) }
+    let muted = if contrast { dim } else { ui.Color.mix_srgb(base, ink, 0.62) }
     let raised = ui.Color.mix_srgb(base, ink, 0.075)
-    let dim = if enabled(s, "contrast") { ui.Color.mix_srgb(base, ink, 0.9) }
-        else if p.dim is .Some(rgb) { ui.Color.from_rgb(rgb, 1.0) }
-        else { ui.Color.mix_srgb(base, ink, 0.66) }
-    Chrome {
-        base,
-        panel: ui.Color.from_rgb(p.panel, 1.0),
-        accent: ui.Color.from_rgb(p.accent, 1.0),
-        ink,
-        dim,
-        edge: ui.Color.mix_srgb(base, ink, 0.15),
-        raised,
-        rail,
-        composer: if p.composer is .Some(rgb) { ui.Color.from_rgb(rgb, 1.0) } else { raised },
-        mention: ui.Color.mix_srgb(base, ui.Color.from_rgb(p.mention, 1.0), 0.086),
-        channel_read: if enabled(s, "contrast") { dim } else if p.channel_read is .Some(rgb) { ui.Color.from_rgb(rgb, 1.0) } else { dim },
-        channel_open: if p.channel_open is .Some(rgb) { ui.Color.from_rgb(rgb, 1.0) } else { ink },
-        danger: ui.Color.from_rgb(p.danger, 1.0),
-        success: ui.Color.from_rgb(p.success, 1.0),
+    let bright = (p.accent & 0xff00) > 0x9000
+    let c = Chrome {
+        base, panel, rail, raised,
+        selected: ui.Color.mix_srgb(panel, ink, 0.14),
+        popover: ui.Color.mix_srgb(rail, rgb(if p.light { 0xffffff } else { 0x000000 }), 0.3),
+        input: rail,
+        composer: if p.composer is .Some(value) { rgb(value) } else { raised },
+        user_panel: ui.Color.mix_srgb(panel, rail, 0.55),
+        row_hover: ui.Color.mix_srgb(panel, ink, 0.07),
+        message_hover: ui.Color.mix_srgb(base, rail, 0.18),
+        line: ui.Color.mix_srgb(base, rail, 0.8),
+        edge: ui.Color.mix_srgb(base, ink, 0.13),
+        ink, dim, muted,
+        link: if p.light { rgb(0x006ce7) } else { rgb(bloodycord.tokens.TEXT_LINK) },
+        placeholder: ui.Color.mix_srgb(base, ink, 0.45),
+        channel_open: ink,
+        channel_read: if contrast { dim } else { ui.Color.mix_srgb(panel, ink, 0.55) },
+        channel_unread: ink,
+        channel_muted: ui.Color.mix_srgb(panel, ink, 0.3),
+        button: ui.Color.mix_srgb(base, ink, 0.2),
+        button_hover: ui.Color.mix_srgb(base, ink, 0.3),
+        accent,
+        accent_hover: ui.Color.mix_srgb(accent, rgb(0x000000), 0.18),
+        on_accent: rgb(if bright && !p.light { 0x16161b } else { 0xffffff }),
+        mention: ui.Color.mix_srgb(base, rgb(bloodycord.tokens.MENTIONED_ROW), bloodycord.tokens.MENTIONED_ROW_ALPHA),
+        mention_text: if p.light { accent } else { ui.Color.mix_srgb(accent, ink, 0.6) },
+        mention_bg: ui.Color.from_rgb(p.accent, bloodycord.tokens.MENTION_ALPHA),
+        danger: rgb(bloodycord.tokens.DANGER),
+        danger_hover: rgb(bloodycord.tokens.DANGER_HOVER),
+        success: rgb(bloodycord.tokens.SUCCESS),
         motion: !enabled(s, "reduced_motion"),
-        size: std.num.clamp(size, 12u64, 24u64).to_f32(),
+        size,
+    }
+    if p.exact && !(s.theme_preview is .None && enabled(s, "custom_theme")) { exact_roles(mut c, contrast) }
+    c
+}
+
+/// Bonfire takes every role straight from the token table.
+fn exact_roles(mut c: Chrome, contrast: bool) {
+    c.raised = rgb(bloodycord.tokens.RAISED)
+    c.selected = rgb(bloodycord.tokens.SELECTED)
+    c.popover = rgb(bloodycord.tokens.POPOVER)
+    c.input = rgb(bloodycord.tokens.INPUT)
+    c.user_panel = rgb(bloodycord.tokens.USER_PANEL)
+    c.row_hover = rgb(bloodycord.tokens.ROW_HOVER)
+    c.message_hover = rgb(bloodycord.tokens.MESSAGE_HOVER)
+    c.line = rgb(bloodycord.tokens.LINE)
+    c.edge = rgb(bloodycord.tokens.CARD_LINE)
+    c.placeholder = rgb(bloodycord.tokens.PLACEHOLDER)
+    c.channel_open = rgb(bloodycord.tokens.CHANNEL_ACTIVE)
+    c.channel_unread = rgb(bloodycord.tokens.CHANNEL_UNREAD)
+    c.channel_muted = rgb(bloodycord.tokens.CHANNEL_MUTED)
+    c.button = rgb(bloodycord.tokens.BUTTON)
+    c.button_hover = rgb(bloodycord.tokens.BUTTON_HOVER)
+    c.accent_hover = rgb(bloodycord.tokens.BRAND_HOVER)
+    c.mention_text = rgb(bloodycord.tokens.MENTION_TEXT)
+    if !contrast {
+        c.muted = rgb(bloodycord.tokens.TEXT_MUTED)
+        c.channel_read = rgb(bloodycord.tokens.CHANNEL_READ)
     }
 }
 
@@ -62,199 +142,160 @@ pub fn label(mut v: ui.View<Action>, key: str, value: str, color: ui.Color, size
     v.text(key, value, style)
 }
 pub fn heading(mut v: ui.View<Action>, key: str, value: str, t: Chrome) {
-    label(mut v, key, value, t.ink, 23.0, ui.FACE_SEMIBOLD)
+    label(mut v, key, value, t.ink, 20.0, FACE_SEMIBOLD)
 }
 pub fn caption(mut v: ui.View<Action>, key: str, value: str, t: Chrome) {
-    label(mut v, key, value, t.dim, 12.0, ui.FACE_REGULAR)
+    let style = ink(mut v, t.muted, 12.0, FACE_REGULAR)
+    v.text_box(key, value, .Fill, .Hug, style)
 }
+/// Text on a fixed line box, so rows with different weights share one baseline.
+pub fn line_text(mut v: ui.View<Action>, key: str, value: str, w: ui.Sizing, color: ui.Color, size: f32, face: u8, line: f32) {
+    let font = ui.Font.sized(size, face)
+    font.line_height = line
+    font.trim_line_height = false
+    let style = v.style(ui.Style { color: .Some(color), font })
+    v.text_box(key, value, w, .Fixed(line), style)
+}
+/// Section label: 12 px semibold capitals.
+pub fn eyebrow(mut v: ui.View<Action>, key: str, value: str, t: Chrome) {
+    line_text(mut v, key, capitals(value), .Fill, t.muted, 12.0, FACE_SEMIBOLD, 16.0)
+}
+pub fn capitals(value: str) -> str { std.text.ascii_upper_str(value) }
+
+/// Standard button: 14 px medium, 8 px vertical and 16 px horizontal padding.
 pub fn control(mut v: ui.View<Action>, key: str, value: str, w: ui.Sizing, t: Chrome, active: bool, move action: Action) {
-    let bg = if active { ui.Color.mix_srgb(t.base, t.accent, 0.24) } else { t.raised }
+    filled_button(mut v, key, value, w, if active { t.accent } else { t.button }, if active { t.accent_hover } else { t.button_hover },
+        if active { t.on_accent } else { t.ink }, w == ui.Sizing.Fill, move action)
+}
+pub fn danger_button(mut v: ui.View<Action>, key: str, value: str, t: Chrome, move action: Action) {
+    filled_button(mut v, key, value, .Hug, t.danger, t.danger_hover, rgb(0xffffff), false, move action)
+}
+fn filled_button(mut v: ui.View<Action>, key: str, value: str, w: ui.Sizing, bg: ui.Color, hover: ui.Color, text: ui.Color, left: bool, move action: Action) {
     let style = v.style(ui.Style {
-        bg: .Some(bg), color: .Some(if active { t.accent } else { t.ink }),
-        hover_bg: .Some(ui.Color.mix_srgb(bg, t.accent, 0.16)),
-        pressed_bg: .Some(ui.Color.mix_srgb(bg, t.accent, 0.28)),
-        pad: ui.Insets.xy(9.0, 3.0), radius: 8.0,
-        font: ui.Font.sized(13.0, ui.FACE_SEMIBOLD),
+        bg: .Some(bg), hover_bg: .Some(hover), color: .Some(text), radius: 4.0,
+        pad: ui.Insets.xy(16.0, 0.0), text_align: .Some(if left { .Left } else { .Center }), text_trim: .Cap,
+        font: ui.Font.sized(14.0, FACE_MEDIUM),
     })
-    v.button_box(key, value, w, .Fixed(34.0), style, move action)
+    v.button_box(key, value, w, .Fixed(32.0), style, move action)
 }
-pub fn toolbar_button(mut v: ui.View<Action>, key: str, glyph: str, hint: str, t: Chrome, active: bool, move action: Action) {
+
+/// `empty` fields show their hint in the placeholder color.
+pub fn field_style(mut v: ui.View<Action>, t: Chrome, empty: bool) -> ui.FieldSpec {
     let style = v.style(ui.Style {
-        bg: .Some(ui.Color.clear()), hover_bg: .Some(t.raised), pressed_bg: .Some(t.edge),
-        color: .Some(if active { t.accent } else { t.dim }), hover_color: .Some(t.ink),
-        radius: 5.0, text_align: .Some(.Center), text_trim: .Cap,
-        font: ui.Font.sized(18.0, ui.FACE_SEMIBOLD),
+        bg: .Some(t.input), color: .Some(if empty { t.placeholder } else { t.ink }), caret_ink: .Some(t.ink), radius: 4.0,
+        pad: ui.Insets.xy(10.0, 10.0), font: ui.Font.sized(16.0, FACE_REGULAR),
     })
-    if glyph == "⌕" || glyph == "⏻" || glyph == "+" || glyph == "#" || glyph == "◖" || glyph == "⚙" || glyph == "♩" || glyph == "◕" || glyph == "♟" || glyph == "⚑" || glyph == "▣" || glyph == "···" || glyph == "⌄" || glyph == "‹" || glyph == "›" || glyph == "◇" || glyph == "≡" || glyph == "▧" || glyph == "☺" || glyph == "➤" || glyph == "♙" || glyph == "◉" || glyph == "☷" || glyph == "▦" || glyph == "·" {
-        v.row(key, ui.Box { w: .Fixed(30.0), h: .Fixed(30.0), style, align: .Center, justify: .Center }) { mut v =>
-            v.on_click(move action)
-            v.describe_label(hint)
-            toolbar_symbol(mut v, "symbol", glyph, if active { t.accent } else { t.dim })
-        }
-    } else {
-        v.button_box(key, glyph, .Fixed(30.0), .Fixed(30.0), style, move action)
-        v.describe_label(hint)
-    }
+    ui.FieldSpec { style, h: .Fixed(40.0) }
 }
-
-pub fn toolbar_symbol(mut v: ui.View<Action>, key: str, glyph: str, color: ui.Color) {
-    let stroke = ui.canvas.StrokeStyle { ink: color, width: 1.65 }
-    v.canvas_static(key, ui.Size { w: 18.0, h: 18.0 }) { mut canvas =>
-        if glyph == "⏻" {
-            canvas.arc(ui.canvas.Pt.new(9.0, 9.0), 5.4, -0.84, 3.98, stroke)
-            canvas.line(ui.canvas.Pt.new(9.0, 2.0), ui.canvas.Pt.new(9.0, 8.5), stroke)
-        } else if glyph == "+" {
-            canvas.line(ui.canvas.Pt.new(9.0, 3.0), ui.canvas.Pt.new(9.0, 15.0), stroke)
-            canvas.line(ui.canvas.Pt.new(3.0, 9.0), ui.canvas.Pt.new(15.0, 9.0), stroke)
-        } else if glyph == "#" {
-            canvas.line(ui.canvas.Pt.new(5.5, 3.0), ui.canvas.Pt.new(4.0, 15.0), stroke)
-            canvas.line(ui.canvas.Pt.new(11.5, 3.0), ui.canvas.Pt.new(10.0, 15.0), stroke)
-            canvas.line(ui.canvas.Pt.new(2.5, 7.0), ui.canvas.Pt.new(14.5, 7.0), stroke)
-            canvas.line(ui.canvas.Pt.new(1.5, 11.0), ui.canvas.Pt.new(13.5, 11.0), stroke)
-        } else if glyph == "◖" {
-            canvas.line(ui.canvas.Pt.new(2.5, 7.0), ui.canvas.Pt.new(2.5, 11.0), stroke)
-            canvas.line(ui.canvas.Pt.new(2.5, 7.0), ui.canvas.Pt.new(5.5, 7.0), stroke)
-            canvas.line(ui.canvas.Pt.new(5.5, 7.0), ui.canvas.Pt.new(10.5, 4.0), stroke)
-            canvas.line(ui.canvas.Pt.new(10.5, 4.0), ui.canvas.Pt.new(10.5, 14.0), stroke)
-            canvas.line(ui.canvas.Pt.new(10.5, 14.0), ui.canvas.Pt.new(5.5, 11.0), stroke)
-            canvas.line(ui.canvas.Pt.new(5.5, 11.0), ui.canvas.Pt.new(2.5, 11.0), stroke)
-            canvas.arc(ui.canvas.Pt.new(10.0, 9.0), 5.2, -0.72, 0.72, stroke)
-            canvas.arc(ui.canvas.Pt.new(10.0, 9.0), 7.5, -0.55, 0.55, stroke)
-        } else if glyph == "⚙" {
-            canvas.arc(ui.canvas.Pt.new(9.0, 9.0), 3.0, 0.0, 6.283185, stroke)
-            canvas.arc(ui.canvas.Pt.new(9.0, 9.0), 5.5, 0.0, 6.283185, stroke)
-            canvas.line(ui.canvas.Pt.new(9.0, 1.5), ui.canvas.Pt.new(9.0, 3.0), stroke)
-            canvas.line(ui.canvas.Pt.new(9.0, 15.0), ui.canvas.Pt.new(9.0, 16.5), stroke)
-            canvas.line(ui.canvas.Pt.new(1.5, 9.0), ui.canvas.Pt.new(3.0, 9.0), stroke)
-            canvas.line(ui.canvas.Pt.new(15.0, 9.0), ui.canvas.Pt.new(16.5, 9.0), stroke)
-        } else if glyph == "♩" {
-            canvas.arc(ui.canvas.Pt.new(8.5, 6.0), 2.3, 0.0, 6.283185, stroke)
-            canvas.line(ui.canvas.Pt.new(8.5, 8.3), ui.canvas.Pt.new(8.5, 13.0), stroke)
-            canvas.arc(ui.canvas.Pt.new(8.5, 13.0), 3.0, 0.0, 3.141592, stroke)
-            canvas.line(ui.canvas.Pt.new(3.0, 3.0), ui.canvas.Pt.new(15.0, 15.0), stroke)
-        } else if glyph == "◕" {
-            canvas.arc(ui.canvas.Pt.new(9.0, 9.0), 5.7, 0.0, 6.283185, stroke)
-            canvas.line(ui.canvas.Pt.new(2.5, 3.0), ui.canvas.Pt.new(15.5, 15.0), stroke)
-        } else if glyph == "♟" || glyph == "♙" {
-            canvas.arc(ui.canvas.Pt.new(6.0, 5.5), 2.2, 0.0, 6.283185, stroke)
-            canvas.arc(ui.canvas.Pt.new(12.0, 5.5), 2.2, 0.0, 6.283185, stroke)
-            canvas.arc(ui.canvas.Pt.new(6.0, 13.5), 3.5, 3.2, 6.1, stroke)
-            canvas.arc(ui.canvas.Pt.new(12.0, 13.5), 3.5, 3.2, 6.1, stroke)
-        } else if glyph == "⚑" {
-            canvas.line(ui.canvas.Pt.new(4.0, 2.0), ui.canvas.Pt.new(4.0, 16.0), stroke)
-            canvas.line(ui.canvas.Pt.new(4.0, 3.0), ui.canvas.Pt.new(13.5, 3.0), stroke)
-            canvas.line(ui.canvas.Pt.new(13.5, 3.0), ui.canvas.Pt.new(10.5, 7.0), stroke)
-            canvas.line(ui.canvas.Pt.new(10.5, 7.0), ui.canvas.Pt.new(13.5, 10.0), stroke)
-            canvas.line(ui.canvas.Pt.new(13.5, 10.0), ui.canvas.Pt.new(4.0, 10.0), stroke)
-        } else if glyph == "▣" {
-            canvas.line(ui.canvas.Pt.new(2.5, 4.0), ui.canvas.Pt.new(15.5, 4.0), stroke)
-            canvas.line(ui.canvas.Pt.new(2.5, 4.0), ui.canvas.Pt.new(2.5, 14.0), stroke)
-            canvas.line(ui.canvas.Pt.new(15.5, 4.0), ui.canvas.Pt.new(15.5, 14.0), stroke)
-            canvas.line(ui.canvas.Pt.new(2.5, 14.0), ui.canvas.Pt.new(15.5, 14.0), stroke)
-            canvas.line(ui.canvas.Pt.new(5.0, 8.0), ui.canvas.Pt.new(13.0, 8.0), stroke)
-        } else if glyph == "···" {
-            canvas.arc(ui.canvas.Pt.new(3.5, 9.0), 1.0, 0.0, 6.283185, stroke)
-            canvas.arc(ui.canvas.Pt.new(9.0, 9.0), 1.0, 0.0, 6.283185, stroke)
-            canvas.arc(ui.canvas.Pt.new(14.5, 9.0), 1.0, 0.0, 6.283185, stroke)
-        } else if glyph == "⌄" || glyph == "›" || glyph == "‹" {
-            if glyph == "⌄" { canvas.line(ui.canvas.Pt.new(3.0, 6.0), ui.canvas.Pt.new(9.0, 12.0), stroke); canvas.line(ui.canvas.Pt.new(9.0, 12.0), ui.canvas.Pt.new(15.0, 6.0), stroke) }
-            else if glyph == "›" { canvas.line(ui.canvas.Pt.new(6.0, 3.0), ui.canvas.Pt.new(12.0, 9.0), stroke); canvas.line(ui.canvas.Pt.new(12.0, 9.0), ui.canvas.Pt.new(6.0, 15.0), stroke) }
-            else { canvas.line(ui.canvas.Pt.new(12.0, 3.0), ui.canvas.Pt.new(6.0, 9.0), stroke); canvas.line(ui.canvas.Pt.new(6.0, 9.0), ui.canvas.Pt.new(12.0, 15.0), stroke) }
-        } else if glyph == "◇" {
-            canvas.line(ui.canvas.Pt.new(9.0, 2.5), ui.canvas.Pt.new(15.0, 9.0), stroke)
-            canvas.line(ui.canvas.Pt.new(15.0, 9.0), ui.canvas.Pt.new(9.0, 15.5), stroke)
-            canvas.line(ui.canvas.Pt.new(9.0, 15.5), ui.canvas.Pt.new(3.0, 9.0), stroke)
-            canvas.line(ui.canvas.Pt.new(3.0, 9.0), ui.canvas.Pt.new(9.0, 2.5), stroke)
-        } else if glyph == "≡" {
-            canvas.line(ui.canvas.Pt.new(3.0, 4.5), ui.canvas.Pt.new(15.0, 4.5), stroke)
-            canvas.line(ui.canvas.Pt.new(3.0, 9.0), ui.canvas.Pt.new(15.0, 9.0), stroke)
-            canvas.line(ui.canvas.Pt.new(3.0, 13.5), ui.canvas.Pt.new(15.0, 13.5), stroke)
-        } else if glyph == "▧" {
-            canvas.line(ui.canvas.Pt.new(3.0, 3.0), ui.canvas.Pt.new(15.0, 3.0), stroke)
-            canvas.line(ui.canvas.Pt.new(3.0, 3.0), ui.canvas.Pt.new(3.0, 15.0), stroke)
-            canvas.line(ui.canvas.Pt.new(15.0, 3.0), ui.canvas.Pt.new(15.0, 15.0), stroke)
-            canvas.line(ui.canvas.Pt.new(3.0, 15.0), ui.canvas.Pt.new(15.0, 15.0), stroke)
-            canvas.line(ui.canvas.Pt.new(6.0, 6.0), ui.canvas.Pt.new(12.0, 12.0), stroke)
-        } else if glyph == "➤" {
-            canvas.line(ui.canvas.Pt.new(2.5, 3.0), ui.canvas.Pt.new(15.5, 9.0), stroke)
-            canvas.line(ui.canvas.Pt.new(15.5, 9.0), ui.canvas.Pt.new(2.5, 15.0), stroke)
-            canvas.line(ui.canvas.Pt.new(2.5, 15.0), ui.canvas.Pt.new(5.0, 9.0), stroke)
-            canvas.line(ui.canvas.Pt.new(5.0, 9.0), ui.canvas.Pt.new(2.5, 3.0), stroke)
-        } else if glyph == "☺" {
-            canvas.arc(ui.canvas.Pt.new(9.0, 9.0), 6.2, 0.0, 6.283185, stroke)
-            canvas.arc(ui.canvas.Pt.new(6.5, 8.0), 0.7, 0.0, 6.283185, stroke)
-            canvas.arc(ui.canvas.Pt.new(11.5, 8.0), 0.7, 0.0, 6.283185, stroke)
-            canvas.arc(ui.canvas.Pt.new(9.0, 9.0), 3.0, 0.35, 2.79, stroke)
-        } else if glyph == "◉" {
-            canvas.arc(ui.canvas.Pt.new(9.0, 9.0), 5.8, 0.0, 6.283185, stroke)
-            canvas.arc(ui.canvas.Pt.new(9.0, 9.0), 1.6, 0.0, 6.283185, stroke)
-        } else if glyph == "☷" {
-            canvas.line(ui.canvas.Pt.new(5.0, 4.0), ui.canvas.Pt.new(15.0, 4.0), stroke)
-            canvas.line(ui.canvas.Pt.new(5.0, 9.0), ui.canvas.Pt.new(15.0, 9.0), stroke)
-            canvas.line(ui.canvas.Pt.new(5.0, 14.0), ui.canvas.Pt.new(15.0, 14.0), stroke)
-            canvas.arc(ui.canvas.Pt.new(2.5, 4.0), 0.7, 0.0, 6.283185, stroke)
-            canvas.arc(ui.canvas.Pt.new(2.5, 9.0), 0.7, 0.0, 6.283185, stroke)
-            canvas.arc(ui.canvas.Pt.new(2.5, 14.0), 0.7, 0.0, 6.283185, stroke)
-        } else if glyph == "▦" {
-            canvas.line(ui.canvas.Pt.new(3.0, 3.0), ui.canvas.Pt.new(15.0, 3.0), stroke)
-            canvas.line(ui.canvas.Pt.new(3.0, 3.0), ui.canvas.Pt.new(3.0, 15.0), stroke)
-            canvas.line(ui.canvas.Pt.new(15.0, 3.0), ui.canvas.Pt.new(15.0, 15.0), stroke)
-            canvas.line(ui.canvas.Pt.new(3.0, 15.0), ui.canvas.Pt.new(15.0, 15.0), stroke)
-            canvas.line(ui.canvas.Pt.new(9.0, 3.0), ui.canvas.Pt.new(9.0, 15.0), stroke)
-            canvas.line(ui.canvas.Pt.new(3.0, 9.0), ui.canvas.Pt.new(15.0, 9.0), stroke)
-        } else if glyph == "·" {
-            canvas.arc(ui.canvas.Pt.new(9.0, 9.0), 2.0, 0.0, 6.283185, stroke)
-        } else {
-            canvas.arc(ui.canvas.Pt.new(7.5, 7.5), 4.5, 0.0, 6.283185, stroke)
-            canvas.line(ui.canvas.Pt.new(10.9, 10.9), ui.canvas.Pt.new(15.0, 15.0), stroke)
-        }
-    }
-}
-
-pub fn field_style(mut v: ui.View<Action>, t: Chrome) -> ui.FieldSpec {
-    field_surface(mut v, t, t.rail, 34.0)
-}
-
-pub fn composer_field(mut v: ui.View<Action>, t: Chrome) -> ui.FieldSpec {
+pub fn composer_field(mut v: ui.View<Action>, t: Chrome, empty: bool) -> ui.FieldSpec {
     let style = v.style(ui.Style {
-        bg: .Some(t.composer), color: .Some(t.ink), caret_ink: .Some(t.accent),
-        pad: ui.Insets.xy(6.0, 0.0), font: ui.Font.sized(t.size, ui.FACE_REGULAR),
+        bg: .Some(t.composer), color: .Some(if empty { t.placeholder } else { t.ink }), caret_ink: .Some(t.ink),
+        pad: ui.Insets.xy(0.0, 11.0), font: ui.Font.sized(t.size, FACE_REGULAR),
     })
     ui.FieldSpec { style, h: .Fixed(44.0) }
 }
 
-fn field_surface(mut v: ui.View<Action>, t: Chrome, bg: ui.Color, height: f32) -> ui.FieldSpec {
-    let style = v.style(ui.Style {
-        bg: .Some(bg), color: .Some(t.ink), caret_ink: .Some(t.accent),
-        radius: 8.0, border: .Some(t.edge), border_w: 1.0,
-        pad: ui.Insets.xy(10.0, 6.0), font: ui.Font.sized(t.size, ui.FACE_REGULAR),
-    })
-    ui.FieldSpec { style, h: .Fixed(height) }
-}
 pub fn avatar(mut v: ui.View<Action>, key: str, name: str, size: f32, t: Chrome, id: i64) {
     let (mark, style) = avatar_badge(mut v, name, size, t, id)
     v.button_box(key, mark, .Fixed(size), .Fixed(size), style, .Profile(id))
     v.describe_label("Profile: ${name}")
 }
 
-pub fn avatar_badge(mut v: ui.View<Action>, name: str, size: f32, t: Chrome, id: i64) -> (str, ui.StyleId) {
-    let badge: (str, u32) = match id {
-        1 => ("◆", 0xbb475f)
-        100 => ("✦", 0x156c76)
-        101 => ("◈", 0x7451a2)
-        102 => ("✿", 0xac6550)
-        200 => ("◐", 0x355d93)
-        201 => ("✷", 0x4f7754)
-        _ => (initials(name), 0x49556c)
+/// Avatar with a 12 px status dot in its lower right corner. `ring` is the surface behind it.
+/// An empty status draws no dot.
+pub fn status_avatar(mut v: ui.View<Action>, key: str, name: str, size: f32, status: str, ring: ui.Color, t: Chrome, id: i64) {
+    v.stack(key, ui.Box { w: .Fixed(size), h: .Fixed(size) }) { mut v =>
+        avatar(mut v, "face", name, size, t, id)
+        if !status.is_empty() {
+            status_corner(mut v, size, status, ring)
+        }
     }
-    let (mark, tone) = move badge
-    let fill = ui.Color.from_rgb(tone, 1.0)
+}
+
+/// Centers the dot on the avatar's circle at 45 degrees, so it covers the edge and not the initials.
+fn status_corner(mut v: ui.View<Action>, size: f32, status: str, ring: ui.Color) {
+    let reach = (size * 0.854 + 8.0).round()
+    v.col("corner", ui.Box { w: .Fixed(reach), h: .Fixed(reach), align: .End, justify: .End }) { mut v =>
+        status_dot(mut v, "dot", status, ring)
+    }
+}
+
+/// Avatar without its own click, for rows that already open something.
+pub fn plain_avatar(mut v: ui.View<Action>, key: str, name: str, size: f32, status: str, ring: ui.Color, t: Chrome, id: i64) {
+    let (mark, badge) = avatar_badge(mut v, name, size, t, id)
+    v.stack(key, ui.Box { w: .Fixed(size), h: .Fixed(size) }) { mut v =>
+        v.row("face", ui.Box { w: .Fixed(size), h: .Fixed(size), style: badge, align: .Center, justify: .Center }) { mut v =>
+            line_text(mut v, "mark", mark, .Hug, rgb(0xffffff), size * 0.42, FACE_SEMIBOLD, size * 0.6)
+        }
+        if !status.is_empty() { status_corner(mut v, size, status, ring) }
+    }
+}
+
+fn status_dot(mut v: ui.View<Action>, key: str, status: str, ring: ui.Color) {
+    let color = rgb(match status {
+        "Online" => bloodycord.tokens.ONLINE
+        "Idle" => bloodycord.tokens.IDLE
+        "Do not disturb" => bloodycord.tokens.DO_NOT_DISTURB
+        "Streaming" => bloodycord.tokens.STREAMING
+        _ => bloodycord.tokens.OFFLINE
+    })
+    let outer = v.style(ui.Style { bg: .Some(ring), radius: 8.0 })
+    v.stack(key, ui.Box { w: .Fixed(16.0), h: .Fixed(16.0), style: outer }) { mut v =>
+        let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(2.0, 2.0, 12.0, 12.0), fill: color, radius: 6.0 })
+        // The shape repeats the meaning, so the state never depends on color alone.
+        match status {
+            "Idle" => { let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(1.0, 1.0, 9.0, 9.0), fill: ring, radius: 4.5 }) }
+            "Do not disturb" => { let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(5.0, 7.0, 6.0, 2.0), fill: ring, radius: 1.0 }) }
+            "Online" | "Streaming" => ()
+            _ => { let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(5.0, 5.0, 6.0, 6.0), fill: ring, radius: 3.0 }) }
+        }
+        v.describe_label(status)
+    }
+}
+
+/// Red pill with a white count.
+pub fn count_badge(mut v: ui.View<Action>, key: str, count: i64, t: Chrome) {
+    let style = v.style(ui.Style { bg: .Some(t.danger), radius: 8.0, pad: ui.Insets.xy(5.0, 0.0) })
+    v.row(key, ui.Box { w: .Hug, h: .Fixed(16.0), min_w: 16.0, style, align: .Center, justify: .Center }) { mut v =>
+        line_text(mut v, "count", if count > 99 { "99+" } else { "${count}" }, .Hug, rgb(0xffffff), 12.0, FACE_BOLD, 16.0)
+    }
+}
+
+pub fn avatar_badge(mut v: ui.View<Action>, name: str, size: f32, t: Chrome, id: i64) -> (str, ui.StyleId) {
+    let tones: [u32; 6] = [0x5865f2, 0x3a7d5c, 0xb0563b, 0x8a4fa3, 0x2f7a8c, 0x9c4668]
+    let slot = if id < 0 { 0 - id } else { id }
+    let fill = rgb(tones[(slot % 6).to_u64()])
     let style = v.style(ui.Style {
         bg: .Some(fill), hover_bg: .Some(ui.Color.mix_srgb(fill, t.ink, 0.18)),
-        radius: size / 2.0, text_align: .Some(.Center), text_trim: .Cap,
-        color: .Some(ui.Color.from_rgb(0xfaf8f5, 1.0)), font: ui.Font.sized(size * 0.48, ui.FACE_BOLD),
+        radius: size / 2.0, pad: ui.Insets.zero(), text_align: .Some(.Center), text_trim: .Cap,
+        color: .Some(rgb(0xffffff)), font: ui.Font.sized(size * 0.42, FACE_SEMIBOLD),
     })
-    (move mark, style)
+    (capitals(initials(name)), style)
+}
+
+/// Tooltip beside a hovered item.
+pub fn tip(mut v: ui.View<Action>, key: str, text: str, t: Chrome) {
+    let style = v.style(ui.Style {
+        overlay: true, blocks_input: false, bg: .Some(t.popover), radius: 5.0, pad: ui.Insets.xy(12.0, 8.0),
+        shadow_blur: 12.0, shadow_dy: 4.0, shadow_alpha: 0.4,
+    })
+    v.row(key, ui.Box { w: .Hug, h: .Hug, style }) { mut v =>
+        line_text(mut v, "text", text, .Hug, t.ink, 14.0, FACE_SEMIBOLD, 18.0)
+    }
+}
+
+/// Setting row with a switch at its trailing edge.
+pub fn switch_row(mut v: ui.View<Action>, key: str, name: str, is_on: bool, t: Chrome, move action: Action) {
+    let row = v.style(ui.Style { bg: .Some(ui.Color.clear()) })
+    v.row(key, ui.Box { h: .Fixed(40.0), style: row, align: .Center, gap: 16.0 }) { mut v =>
+        v.on_click(move action)
+        v.describe_label("${name}: ${if is_on { "on" } else { "off" }}")
+        line_text(mut v, "name", name, .Fill, t.ink, 16.0, FACE_MEDIUM, 20.0)
+        let track = v.style(ui.Style { bg: .Some(if is_on { t.success } else { t.channel_read }), radius: 12.0 })
+        v.stack("switch", ui.Box { w: .Fixed(40.0), h: .Fixed(24.0), style: track }) { mut v =>
+            let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(if is_on { 19.0 } else { 3.0 }, 3.0, 18.0, 18.0), fill: rgb(0xffffff), radius: 9.0 })
+        }
+    }
 }
 
 pub fn initials(name: str) -> str {
@@ -270,6 +311,6 @@ pub fn initials(name: str) -> str {
     }
 }
 pub fn rule(mut v: ui.View<Action>, key: str, t: Chrome) {
-    let style = surface(mut v, t.edge, 0.0, 0.0)
+    let style = surface(mut v, t.line, 0.0, 0.0)
     v.rect(key, ui.Box { h: .Fixed(1.0), style })
 }
