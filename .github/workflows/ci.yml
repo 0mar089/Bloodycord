@@ -3,6 +3,7 @@ name: Blood checks
 on:
   push:
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -12,7 +13,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, macos-latest, windows-2022]
+        os: [ubuntu-24.04, windows-2022]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     steps:
@@ -80,3 +81,28 @@ jobs:
           blood check
           blood test
           blood build -o "$RUNNER_TEMP/bloodycord"
+
+  # GitHub has repeatedly left the public macOS runner queued for 15 minutes
+  # without assigning a runner. Keep this check available on demand instead of
+  # making every push fail for infrastructure availability.
+  macos-manual:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Blood 0.0.27
+        run: |
+          curl --fail --silent --show-error --location \
+            https://raw.githubusercontent.com/anomalyco/blood/v0.0.27/tools/install/install.sh \
+            -o "$RUNNER_TEMP/install-blood.sh"
+          sh "$RUNNER_TEMP/install-blood.sh" --version 0.0.27
+          printf '%s\n' "$HOME/.blood/bin" >> "$GITHUB_PATH"
+      - name: Check, test and build
+        env:
+          BLOOD_CC: clang
+        run: |
+          blood --version
+          blood check
+          blood test
+          ./scripts/build.sh -o "$RUNNER_TEMP/bloodycord"

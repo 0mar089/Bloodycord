@@ -67,12 +67,14 @@ keeps the application, SQLite cache, tests and headless logic platform-neutral.
 | Platform | Repository status | Native window prerequisites |
 |---|---|---|
 | Linux x86-64 | Verified here and in CI | Clang, Blood 0.0.27, Vulkan, wgpu-native v29 and Blood's Linux development packages |
-| macOS | CI build/test target | Xcode Command Line Tools 16.3+ and Blood 0.0.27 |
+| macOS | Manual GitHub Actions target | Xcode Command Line Tools 16.3+ and Blood 0.0.27 |
 | Windows 10/11 x86-64 | CI build/test target (Blood marks its Windows toolchain experimental) | Blood 0.0.27, Clang 16+, lld-link, MSVC Build Tools and Windows SDK |
 
-The macOS and Windows paths are not locally verified from this Linux workstation.
-CI is the source of truth for those hosts. Linux's `wgpu-native` wrapper is only
-selected on Linux; it is not required on macOS or Windows.
+The macOS path is available through the `workflow_dispatch` button in GitHub
+Actions. It is manual because GitHub's hosted macOS runner has repeatedly
+remained queued without assigning a machine in this repository. Linux's
+`wgpu-native` wrapper is only selected on Linux; it is not required on macOS or
+Windows.
 
 ### Quick start
 
