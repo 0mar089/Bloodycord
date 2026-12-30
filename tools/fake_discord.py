@@ -152,6 +152,13 @@ async def send_message(request):
     return web.json_response(message)
 
 
+async def open_dm(request):
+    if request.headers.get("Authorization") != TOKEN:
+        return web.json_response({"message": "401"}, status=401)
+    assert (await request.json()) == {"recipients": [MARA["id"]]}
+    return web.json_response({"id": "4000000000000000001", "type": 1, "last_message_id": snowflake(30), "recipients": [MARA]})
+
+
 async def gateway(request):
     ws = web.WebSocketResponse(max_msg_size=0)
     await ws.prepare(request)
@@ -190,5 +197,6 @@ context.load_cert_chain(FOLDER / "leaf.pem", FOLDER / "leaf.key")
 app = web.Application()
 app.add_routes([web.get("/remote-auth/", remote_auth), web.post("/api/v9/users/@me/remote-auth/login", login),
                 web.get("/api/v9/channels/{channel}/messages", history),
-                web.post("/api/v9/channels/{channel}/messages", send_message), web.get("/gateway/", gateway), web.get("/stats", stats)])
+                web.post("/api/v9/channels/{channel}/messages", send_message),
+                web.post("/api/v9/users/@me/channels", open_dm), web.get("/gateway/", gateway), web.get("/stats", stats)])
 web.run_app(app, host="127.0.0.1", port=PORT, ssl_context=context, print=None)

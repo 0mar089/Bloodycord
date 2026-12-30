@@ -36,7 +36,7 @@ round() {
     kill "$server"; wait "$server" 2>/dev/null || true
     port=$((port + 1))
 }
-round "" sign-in resume older send sign-out
+round "" sign-in resume dm older send sign-out
 [ -z "$(secret-tool lookup application bloodycord kind session || true)" ]
 round --captcha untrusted
 round --bad-fingerprint untrusted

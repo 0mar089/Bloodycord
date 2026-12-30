@@ -8,6 +8,8 @@ pub enum Command {
     Send { channel: i64, content: str, reply: i64 },
     /// The page of messages before this one.
     Older { channel: i64, before: i64 },
+    /// The id of a person to talk to.
+    OpenDm(i64),
     /// The server on screen.
     Watch(i64),
     Stop,
@@ -29,6 +31,8 @@ pub enum Notice {
     History { channel: i64, messages: Vec<bloodycord.discord.Message> },
     HistoryFailed { channel: i64, reason: str },
     Older { channel: i64, messages: Vec<bloodycord.discord.Message> },
+    DmOpened(bloodycord.discord.Channel),
+    DmFailed(str),
     Sent(bloodycord.discord.Message),
     /// Carries the text back so that it is not lost.
     SendFailed { channel: i64, content: str, reason: str },
@@ -53,7 +57,7 @@ pub fn work(commands: std.sync.Channel<Command>, notices: std.sync.Channel<Notic
                 }
                 .SignIn => token = sign_in(commands, notices, at)
                 .SignOut => { bloodycord.keyring.clear(); tell(notices, .SignedOut) }
-                .Cancel | .History(_) | .Send { .. } | .Watch(_) | .Older { .. } => ()
+                .Cancel | .History(_) | .Send { .. } | .Watch(_) | .Older { .. } | .OpenDm(_) => ()
             }
             continue
         }
@@ -122,6 +126,7 @@ fn stay_online(token: str, commands: std.sync.Channel<Command>, notices: std.syn
                 .Ok(.SignIn) => return .SignIn
                 .Ok(.History(channel)) => tell(notices, .HistoryFailed { channel, reason: "Offline. Showing saved messages." })
                 .Ok(.Older { channel, .. }) => tell(notices, .HistoryFailed { channel, reason: "Offline. Couldn't load older messages." })
+                .Ok(.OpenDm(_)) => tell(notices, .DmFailed("Offline. Couldn't open the conversation."))
                 .Ok(.Send { channel, content, .. }) => tell(notices, .SendFailed { channel, content: content.clone(), reason: "Offline. The message was not sent." })
                 .Err(.Closed) => return .Stop
                 _ => ()
@@ -169,6 +174,19 @@ fn converse(token: str, mut conn: http.WsConn, commands: std.sync.Channel<Comman
                     bloodycord.api.HistoryError.NoAccess => tell(notices, .HistoryFailed { channel, reason: "You don't have access to this channel's messages." })
                     bloodycord.api.HistoryError.Unavailable => tell(notices, .HistoryFailed { channel, reason: "Couldn't load older messages." })
                 }
+            }
+            .Ok(.OpenDm(user)) => {
+                try {
+                    let channel = bloodycord.api.open_dm(at, token, user)?
+                    tell(notices, .DmOpened(channel))
+                } catch { why => {
+                    tell(notices, .DmFailed(match why {
+                        .RateLimited => "Discord is rate limiting you. Wait a few seconds."
+                        .NoAccess => "Discord didn't allow this conversation."
+                        _ => "Couldn't open the conversation."
+                    }))
+                    if why is .SignedOut { return .Rejected }
+                } }
             }
             .Ok(.Watch(server)) => {
                 if !bloodycord.tls_ws.send(mut conn, bloodycord.gateway.watch(server)) { return .Dropped }

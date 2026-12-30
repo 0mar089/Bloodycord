@@ -197,6 +197,10 @@ pub fn update(mut s: AppState, move msg: Action, mut cmds: ui.Cmds<Action>) need
         }
         .Send => { if linked(s) { send_to_discord(mut s)? } else { send_draft(mut s)? } }
         .LoadOlder => load_older(mut s)?
+        .OpenDm(user) => {
+            if linked(s) && s.online { s.outbox.push(.OpenDm(user)) }
+            else { s.info = "Offline. Couldn't open the conversation." }
+        }
         .Page(delta) => read_window(mut s, s.page + delta, false)?
         .Present => {
             s.unread = 0

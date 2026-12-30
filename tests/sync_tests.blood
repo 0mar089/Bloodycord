@@ -74,6 +74,15 @@ test "a Discord account syncs beside the local demo and sign-out removes it" {
         ] })?
         assert s.total == 5 && s.older_end == general && s.older_busy == 0 && s.rows[0].content == "zero"
 
+        // Opening a direct message goes through Discord and then selects it.
+        let queued = s.outbox.len()
+        update(mut s, .OpenDm(mara.id), mut effects)?
+        assert s.outbox.len() == queued + 1
+        let direct: i64 = 6_000_000_000_000_000_001
+        apply_notice(mut s, .DmOpened(bloodycord.discord.Channel { id: direct, server: bloodycord.discord.DIRECT_SERVER, name: "mara", kind: "dm", position: -direct, parent: 0 }))?
+        assert s.channel == direct && s.server == 0 && s.channels.len() == 6
+        select_channel(mut s, general)?
+
         // Reconnecting repeats READY without duplicating anything.
         apply_text(mut s, bloodycord.discord_tests.READY)?
         assert s.total == 5 && s.channels.len() == 5

@@ -248,6 +248,12 @@ pub fn apply_notice(mut s: AppState, notice: bloodycord.session.Notice) needs { 
             apply_event(mut s, .MessageAdded(message.clone()))?
             s.prefs = sql"SELECT key,value FROM ui_preferences ORDER BY key".query_as<Preference>()?
         }
+        .DmOpened(channel) => {
+            let id = channel.id
+            apply_event(mut s, .ChannelSaved(channel.clone()))?
+            select_channel(mut s, id)?
+        }
+        .DmFailed(reason) => s.info = reason.clone()
         .SendFailed { channel, content, reason } => {
             s.info = reason.clone()
             let key = "draft:${channel}"

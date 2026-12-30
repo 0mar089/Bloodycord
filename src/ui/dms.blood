@@ -61,6 +61,10 @@ fn synced_friends(s: AppState, t: Chrome, mut v: ui.View<Action>) {
                     v.describe_label(friend.name)
                     avatar(mut v, "face", friend.name, 32.0, t, friend.id)
                     label(mut v, "name", friend.name, t.ink, 16.0, ui.FACE_SEMIBOLD)
+                    if friend.relation == 1 {
+                        v.space()
+                        control(mut v, "message", "Message", .Hug, t, false, .OpenDm(friend.id))
+                    }
                     if pending { caption(mut v, "direction", if friend.relation == 3 { "Incoming request" } else { "Outgoing request" }, t) }
                 }
             }

@@ -1,5 +1,5 @@
 /// Runs the real session worker against `tools/fake_discord.py`. It is not part of the shipped app.
-/// Usage: PORT CA_FILE (sign-in|resume|older|send|sign-out|untrusted|window)
+/// Usage: PORT CA_FILE (sign-in|resume|dm|older|send|sign-out|untrusted|window)
 namespace bloodycord.session_check
 
 layer TestRoots(pem: str): std.sys.TlsRoots {
@@ -25,6 +25,8 @@ fn describe(notice: bloodycord.session.Notice) -> str {
         .History { messages, .. } => "history of ${messages.len()}"
         .HistoryFailed { reason, .. } => "history failed: ${reason}"
         .Older { messages, .. } => "older: ${messages.len()}"
+        .DmOpened(channel) => "dm opened: ${channel.name}"
+        .DmFailed(reason) => "dm failed: ${reason}"
         .Sent(message) => "sent: ${message.content}"
         .SendFailed { reason, .. } => "send failed: ${reason}"
     }
@@ -65,6 +67,14 @@ fn run(mode: str, at: bloodycord.tls_ws.Endpoints) -> u8
                     good = s.total == 9 && s.older_end == s.channel
                     break
                 }
+                if mode == "dm" && notice is .Event(.Ready(_)) {
+                    let effects = ui.Cmds.new<bloodycord.Action>()
+                    bloodycord.update(mut s, .OpenDm(1_000_000_000_000_000_002), mut effects)?
+                }
+                if mode == "dm" && notice is .DmOpened(channel) {
+                    good = s.channel == channel.id && channel.kind == "dm"
+                    break
+                }
                 if notice is .Sent(_) { confirmed = true }
                 if notice is .SendFailed { .. } { break }
                 if mode == "send" && notice is .Event(.MessageAdded(m)) && m.content == "Sent from the check." {
@@ -75,7 +85,7 @@ fn run(mode: str, at: bloodycord.tls_ws.Endpoints) -> u8
                 if notice is .Event(.Ready(_)) && mode == "sign-out" { let _ = commands.send(.SignOut) }
                 if notice is .SignedOut && mode == "sign-out" { good = !bloodycord.linked(s); break }
                 if notice is .Failed(_) { good = mode == "untrusted"; break }
-                if notice is .Event(.MessageAdded(_)) && mode != "sign-out" && mode != "send" && mode != "older" { good = s.total == 8 && !s.welcome; break }
+                if notice is .Event(.MessageAdded(_)) && mode != "sign-out" && mode != "send" && mode != "older" && mode != "dm" { good = s.total == 8 && !s.welcome; break }
                 for command in std.mem.take(mut s.outbox) { let _ = commands.send(command.clone()) }
             }
             let secrets = sql"SELECT count(*) FROM ui_preferences WHERE value LIKE '%fake.session.token%'".scalar<i64>()?

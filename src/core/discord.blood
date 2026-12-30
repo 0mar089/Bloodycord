@@ -127,6 +127,9 @@ fn direct_channel(c: std.json.Cursor, people: Vec<Person>) -> Option<Channel> fa
     .Some(Channel { id, server: DIRECT_SERVER, name, kind, position: -std.num.max(id, last), parent: 0 })
 }
 
+/// The channel Discord returns when a direct message is opened.
+pub fn opened_dm(body: [u8]) -> Option<Channel> fails { std.json.Bad } { direct_channel(std.json.Cursor.new(body), [])? }
+
 struct Access { all: bool, base: u64, server: i64, me: i64, roles: Vec<i64> }
 
 /// `None` means that the payload did not describe our own membership.
