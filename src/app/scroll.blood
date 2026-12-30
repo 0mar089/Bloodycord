@@ -49,7 +49,10 @@ fn settle_scroll(mut scene: ui.Scene<Action>, mut s: AppState, mut memo: ScrollM
         s.scroll_pages = 0
         s.follow = false
     } else if !s.follow && memo.revision != s.revisions && memo.anchor != 0 {
-        if row_top(scene, memo.anchor) is .Some(top) { wanted = offset + top - memo.anchor_y }
+        // The engine has already cut the offset to the new rows. When they are shorter, start from the old offset.
+        let cut = memo.offset > range.most && offset >= range.most - 0.5
+        let from = if cut { memo.offset } else { offset }
+        if row_top(scene, memo.anchor) is .Some(top) { wanted = from + top - memo.anchor_y }
     } else if !fresh && memo.height == range.most && offset < memo.offset - 1.0 {
         // Only the reader moves the timeline up while its height stays the same.
         s.follow = false

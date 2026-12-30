@@ -24,6 +24,7 @@
 - Message times and dates use the local time zone.
 - Vector icons, pixel scrolling, unread counts and direct message previews.
 - Fixed letters being lost when several keys arrived in one frame, and the newest message being cut off.
+- Fixed the wheel not getting back to the newest message after scrolling up through a long history.
 
 **Packaging and platforms**
 
@@ -34,7 +35,7 @@
 
 **Verification**
 
-- `blood check`, 34 of 34 tests and `scripts/check-session.sh` against a local server, with stand-ins for the browser and `secret-tool`.
+- `blood check`, 35 of 35 tests and `scripts/check-session.sh` against a local server, with stand-ins for the browser and `secret-tool`.
 - First test with real Discord on 2026-12-30: the phone approved the QR code, and Discord then asked for a CAPTCHA. The CAPTCHA page was added afterwards.
 - Later that day the owner signed in to real Discord, chatted and saw other people's profile pictures.
 - **Not confirmed on real Discord:** sending files, stickers and GIFs, GIF search, animated pictures, and live messages in large servers.

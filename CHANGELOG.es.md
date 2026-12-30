@@ -24,6 +24,7 @@
 - Las horas y fechas de los mensajes usan la zona horaria local.
 - Iconos vectoriales, desplazamiento por píxel, contador de no leídos y vista previa de mensajes directos.
 - Corregido: se perdían letras cuando llegaban varias teclas en el mismo fotograma, y el último mensaje aparecía cortado.
+- Corregido: tras subir por un historial largo, la rueda no volvía al último mensaje.
 
 **Paquete y plataformas**
 
@@ -34,7 +35,7 @@
 
 **Verificación**
 
-- `blood check`, 34 de 34 pruebas y `scripts/check-session.sh` contra un servidor local, con sustitutos del navegador y de `secret-tool`.
+- `blood check`, 35 de 35 pruebas y `scripts/check-session.sh` contra un servidor local, con sustitutos del navegador y de `secret-tool`.
 - Primera prueba con Discord real el 30/12/2026: el móvil aprobó el QR y después Discord pidió un CAPTCHA. La página para completarlo se añadió más tarde.
 - Ese mismo día, más tarde, el propietario inició sesión en Discord real, chateó y vio las fotos de perfil de los demás.
 - **Sin confirmar en Discord real:** el envío de archivos, stickers y GIF, la búsqueda de GIF, las imágenes animadas y los mensajes en directo en servidores grandes.
