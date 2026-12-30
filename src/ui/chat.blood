@@ -103,7 +103,7 @@ pub fn message_row(s: AppState, msg: bloodycord.models.CachedMessage, grouped: b
         v.col("text", ui.Box { gap: 3.0 }) { mut v =>
             if !grouped {
                 v.row("byline", ui.Box { align: .Center, gap: 9.0 }) { mut v =>
-                    label(mut v, "author", person_name(s, msg.author_id), t.accent, 14.0, ui.FACE_SEMIBOLD)
+                    label(mut v, "author", person_name(s, msg.author_id), t.ink, 16.0, ui.FACE_BOLD)
                     caption(mut v, "timestamp", clock_text(s, msg.timestamp), t)
                     if enabled(s, "pin:${id}") { caption(mut v, "pin", "Pinned", t) }
                 }
