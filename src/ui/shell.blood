@@ -185,7 +185,7 @@ fn sidebar_item(mut v: ui.View<Action>, key: str, icon: str, name: str, t: Chrom
         v.describe_label(name)
         let icon_style = ink(mut v, t.dim, 19.0, ui.FACE_REGULAR)
         v.text_box("kind", icon, .Fixed(20.0), .Hug, icon_style)
-        label(mut v, "name", name, if active { t.ink } else { t.dim }, 15.0,
+        label(mut v, "name", name, if active { t.channel_open } else { t.channel_read }, 15.0,
             if active { ui.FACE_BOLD } else { ui.FACE_REGULAR })
     }
 }

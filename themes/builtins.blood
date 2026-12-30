@@ -5,7 +5,7 @@ pub const PALETTES: [Palette; 22] = [
     Palette {
         name: "Bonfire", base: 0x313338, panel: 0x2b2d31, accent: 0x5865f2,
         rail: .Some(0x1e1f22), ink: .Some(0xf2f3f5), dim: .Some(0xb5bac1),
-        composer: .Some(0x383a40),
+        composer: .Some(0x383a40), channel_read: .Some(0x81828a), channel_open: .Some(0xfbfbfb),
     },
     Palette { name: "Catppuccin Mocha", base: 0x1e1e2e, panel: 0x181825, accent: 0xcba6f7 },
     Palette { name: "Catppuccin Macchiato", base: 0x24273a, panel: 0x1e2030, accent: 0xc6a0f6 },

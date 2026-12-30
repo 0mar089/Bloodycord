@@ -142,7 +142,9 @@ fn date_divider(mut v: ui.View<Action>, t: Chrome, id: i64, day: i64) {
 
 pub fn message_row(s: AppState, msg: bloodycord.models.CachedMessage, grouped: bool, t: Chrome, mut v: ui.View<Action>) {
     let id = msg.id
-    let bg = if s.highlight == id || msg.content.contains("@Omar") { ui.Color.mix_srgb(t.base, t.accent, 0.15) } else { t.base }
+    let bg = if s.highlight == id { ui.Color.mix_srgb(t.base, t.accent, 0.15) }
+        else if msg.content.contains("@Omar") { t.mention }
+        else { t.base }
     let line = v.style(ui.Style { bg: .Some(bg), hover_bg: .Some(t.raised), radius: 8.0, pad: ui.Insets.xy(8.0, if grouped { 0.0 } else { 3.0 }) })
     v.row("message-${id}", ui.Box { gap: 16.0, style: line }) { mut v =>
         v.on_right_click(.Menu(id))
