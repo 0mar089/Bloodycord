@@ -1,0 +1,70 @@
+namespace bloodycord
+
+pub fn members(s: AppState, t: Chrome, mut v: ui.View<Action>) {
+    let bg = v.style(ui.Style { bg: .Some(t.panel), pad: ui.Insets { left: 8.0, top: 8.0, right: 8.0 } })
+    v.scroll("members", ui.Box { w: .Fixed(bloodycord.tokens.MEMBERS_W), h: .Fill, style: bg }) { mut v =>
+        v.col("member-groups", ui.Box {}) { mut v =>
+            if s.member_filter_open {
+                let spec = field_style(mut v, t, s.member_filter.is_empty())
+                v.field("filter-members", "Find a member", s.member_filter, spec, |move text| .MemberFilter(move text))
+            }
+            if linked(s) {
+                let shown: Vec<i64> = []
+                for row in s.rows { if !shown.contains(row.author_id) { shown.push(row.author_id) } }
+                member_group(s, "Recent in this channel", shown, true, t, mut v)
+                return
+            }
+            member_group(s, "Online", [1i64, 100i64, 102i64], true, t, mut v)
+            member_group(s, "Idle", [101i64], false, t, mut v)
+            member_group(s, "Do not disturb", [200i64], false, t, mut v)
+            member_group(s, "Offline", [201i64], false, t, mut v)
+            if enabled(s, "activity") {
+                let card = surface(mut v, t.raised, 12.0, 8.0)
+                v.col("activity-card", ui.Box { style: card, gap: 4.0 }) { mut v =>
+                    eyebrow(mut v, "activity", "Active now", t)
+                    line_text(mut v, "active", "Mara · Night shift", .Fill, t.ink, 14.0, FACE_SEMIBOLD, 18.0)
+                    caption(mut v, "local", "Local activity", t)
+                }
+            }
+        }
+    }
+}
+
+fn member_group(s: AppState, name: str, people: [i64], first: bool, t: Chrome, mut v: ui.View<Action>) {
+    let style = v.style(ui.Style { pad: ui.Insets { left: 8.0, top: 16.0, bottom: 4.0 } })
+    v.row("role-${name}", ui.Box { h: .Fixed(40.0), style, align: .Center }) { mut v =>
+        eyebrow(mut v, "name", "${name} — ${people.len()}", t)
+        if first { icon_button(mut v, "filter-toggle", .Search, 12.0, "Filter members", t, s.member_filter_open, .MemberFilterToggle) }
+    }
+    for id in people { member_row(s, id, t, mut v) }
+}
+
+/// Empty for Discord accounts, because presence is not synchronized.
+pub fn member_status(s: AppState, id: i64) -> str {
+    if linked(s) { return "" }
+    match id {
+        1 => preference(s, "presence", "Online")
+        100 | 102 => "Online"
+        101 => "Idle"
+        200 => "Do not disturb"
+        _ => "Offline"
+    }
+}
+
+fn member_row(s: AppState, id: i64, t: Chrome, mut v: ui.View<Action>) {
+    let name = person_name(s, id)
+    if !s.member_filter.is_empty() && !name.contains(s.member_filter) { return }
+    let status = member_status(s, id)
+    let key = "member-${id}"
+    let hot = v.hover_within(v.scope_id().child(key))
+    let style = list_row_style(mut v, t, false)
+    let faded = v.style(ui.Style { opacity: if status == "Offline" { 0.4 } else { 1.0 } })
+    v.row(key, ui.Box { h: .Fixed(bloodycord.tokens.MEMBER_H), style, align: .Center }) { mut v =>
+        v.on_click(.Profile(id))
+        v.describe_label(name)
+        v.row("who", ui.Box { style: faded, align: .Center, gap: 12.0 }) { mut v =>
+            status_avatar(mut v, "face", name, bloodycord.tokens.AVATAR_LIST, status, if hot { t.row_hover } else { t.panel }, t, id)
+            line_text(mut v, "name", name, .Fill, if hot { t.ink } else { t.dim }, 16.0, FACE_MEDIUM, 20.0)
+        }
+    }
+}
