@@ -125,7 +125,26 @@ fn mock_tick(mut s: AppState) needs { sql.Db } fails { sql.Error } {
 }
 
 pub fn update(mut s: AppState, move msg: Action, mut cmds: ui.Cmds<Action>) needs { sql.Db, std.sys.Fs, std.sys.Env, std.sys.Process } fails { sql.Error } {
+    if needs_discord_write(s, msg) {
+        s.info = "Bloodycord is read-only with Discord for now. Nothing was changed."
+        s.panel = .Chat
+        return
+    }
     match move msg {
+        .SignIn => {
+            if std.os.linux() {
+                s.link = Link { phase: .Preparing }
+                s.outbox.push(.SignIn)
+            } else { s.link = Link { phase: .Failed, note: "QR sign-in works only on Linux for now." } }
+        }
+        .CancelSignIn => {
+            s.link = Link {}
+            s.outbox.push(.Cancel)
+        }
+        .SignOut => {
+            s.panel = .Chat
+            s.outbox.push(.SignOut)
+        }
         .Open(panel) => {
             s.panel = panel
             s.query = ""

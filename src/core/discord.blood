@@ -1,0 +1,264 @@
+/// Pure decoding of the Discord payloads used by Bloodycord. No I/O happens here.
+namespace bloodycord.discord
+
+const VIEW_CHANNEL: u64 = 1 << 10
+const ADMINISTRATOR: u64 = 1 << 3
+
+/// Real Discord ids are snowflakes. Local demo rows always use smaller ids.
+pub const FIRST_SNOWFLAKE: i64 = 4_294_967_296
+pub const DIRECT_SERVER: i64 = -1
+
+pub fn is_synced(id: i64) -> bool { id >= FIRST_SNOWFLAKE }
+
+@derive(Copy, Eq, Show)
+pub enum Relation { None, Friend, Blocked, Incoming, Outgoing }
+
+pub fn Relation.from_code(code: u64) -> Relation {
+    match code { 1 => .Friend, 2 => .Blocked, 3 => .Incoming, 4 => .Outgoing, _ => .None }
+}
+
+pub fn Relation.code(r: Relation) -> i64 {
+    match r { .None => 0, .Friend => 1, .Blocked => 2, .Incoming => 3, .Outgoing => 4 }
+}
+
+@derive(Eq, Show)
+pub struct Person { pub id: i64, pub name: str }
+@derive(Eq, Show)
+pub struct Friend { pub person: Person, pub relation: Relation }
+@derive(Eq, Show)
+pub struct Channel { pub id: i64, pub server: i64, pub name: str, pub kind: str, pub position: i64, pub parent: i64 }
+@derive(Eq, Show)
+pub struct Server { pub id: i64, pub name: str, pub channels: Vec<Channel> }
+@derive(Eq, Show)
+pub struct Message { pub id: i64, pub channel: i64, pub author: Person, pub content: str }
+@derive(Eq, Show)
+pub struct Ready { pub me: Person, pub servers: Vec<Server>, pub directs: Vec<Channel>, pub friends: Vec<Friend>, pub people: Vec<Person> }
+
+pub enum Event {
+    Ready(Ready),
+    ServerAdded(Server),
+    ServerRemoved(i64),
+    ChannelSaved(Channel),
+    ChannelRemoved(i64),
+    MessageAdded(Message),
+    MessageEdited { id: i64, content: str },
+    MessageRemoved(i64),
+    FriendSaved(Friend),
+    FriendRemoved(i64),
+    PersonSaved(Person),
+}
+
+/// Unix seconds encoded in a snowflake.
+pub fn created_at(id: i64) -> i64 { (id >> 22) / 1000 + 1_420_070_400 }
+
+fn id_of(c: std.json.Cursor, key: str) -> i64 fails { std.json.Bad } {
+    let .Some(text) = c.opt_str(key)? else { return 0 }
+    std.num.parse_i64(text) catch { _ => 0i64 }
+}
+
+/// Visits the array under `key`. A missing or null field has no elements.
+fn each<E>(c: std.json.Cursor, key: str, visit: std.json.Cursor -> () from { visit } fails E) fails { std.json.Bad, E } {
+    let .Some(found) = c.opt_field(key)? else { return }
+    let list = found
+    loop {
+        let .Some(item) = list.next_elem()? else { break }
+        visit(item)?
+    }
+}
+
+fn bits_of(c: std.json.Cursor, key: str) -> u64 fails { std.json.Bad } {
+    let .Some(text) = c.opt_str(key)? else { return 0 }
+    std.num.parse_u64(text) catch { _ => 0u64 }
+}
+
+pub fn person(c: std.json.Cursor) -> Person fails { std.json.Bad } {
+    let name = c.opt_str("global_name")? ?? ""
+    if name.is_empty() { name = c.opt_str("username")? ?? "Unknown user" }
+    Person { id: id_of(c, "id")?, name }
+}
+
+fn channel_kind(code: u64) -> str {
+    match code {
+        0 | 5 => "text"
+        1 => "dm"
+        2 | 13 => "voice"
+        3 => "group"
+        4 => "category"
+        15 | 16 => "forum"
+        _ => ""
+    }
+}
+
+/// Decodes a server channel. Unsupported kinds return `None`.
+fn server_channel(c: std.json.Cursor, server: i64) -> Option<Channel> fails { std.json.Bad } {
+    let kind = channel_kind(c.u64_or("type", 99)?)
+    if kind.is_empty() || kind == "dm" || kind == "group" { return .None }
+    .Some(Channel {
+        id: id_of(c, "id")?, server, name: c.str_or("name", "channel")?, kind,
+        position: c.i64_or("position", 0)?, parent: id_of(c, "parent_id")?,
+    })
+}
+
+fn direct_channel(c: std.json.Cursor, people: Vec<Person>) -> Option<Channel> fails { std.json.Bad } {
+    let kind = channel_kind(c.u64_or("type", 99)?)
+    if kind != "dm" && kind != "group" { return .None }
+    let names: Vec<str> = []
+    each<std.json.Bad>(c, "recipients") { user =>
+        let who = person(user)?
+        names.push(who.name.clone())
+    }?
+    each<std.json.Bad>(c, "recipient_ids") { item =>
+        let id = std.num.parse_i64(item.as_str()?) catch { _ => 0i64 }
+        for known in people { if known.id == id { names.push(known.name.clone()) } }
+    }?
+    let name = c.opt_str("name")? ?? ""
+    if name.is_empty() { name = std.text.join(names, ", ") }
+    if name.is_empty() { name = "Direct message" }
+    let id = id_of(c, "id")?
+    // The newest conversation sorts first.
+    let last = id_of(c, "last_message_id")?
+    .Some(Channel { id, server: DIRECT_SERVER, name, kind, position: -std.num.max(id, last), parent: 0 })
+}
+
+struct Access { all: bool, base: u64, server: i64, me: i64, roles: Vec<i64> }
+
+/// `None` means that the payload did not describe our own membership.
+fn access_of(guild: std.json.Cursor, props: std.json.Cursor, server: i64, me: i64) -> Option<Access> fails { std.json.Bad } {
+    let roles: Vec<i64> = []
+    let found = false
+    each<std.json.Bad>(guild, "members") { member =>
+        let id = id_of(member, "user_id")?
+        if id == 0 { if member.opt_field("user")? is .Some(user) { id = id_of(user, "id")? } }
+        if id == me { found = true }
+        if id == me { each<std.json.Bad>(member, "roles") { role => roles.push(std.num.parse_i64(role.as_str()?) catch { _ => 0i64 }) }? }
+    }?
+    let owner = id_of(props, "owner_id")? == me
+    if !found && !owner { return .None }
+    let base: u64 = 0
+    each<std.json.Bad>(guild, "roles") { role =>
+        let id = id_of(role, "id")?
+        if id == server || roles.contains(id) { base = base | bits_of(role, "permissions")? }
+    }?
+    .Some(Access { all: owner || (base & ADMINISTRATOR) != 0, base, server, me, roles })
+}
+
+fn can_view(a: Access, channel: std.json.Cursor) -> bool fails { std.json.Bad } {
+    if a.all { return true }
+    let everyone_allow: u64 = 0
+    let everyone_deny: u64 = 0
+    let role_allow: u64 = 0
+    let role_deny: u64 = 0
+    let own_allow: u64 = 0
+    let own_deny: u64 = 0
+    each<std.json.Bad>(channel, "permission_overwrites") { rule =>
+        let id = id_of(rule, "id")?
+        let allow = bits_of(rule, "allow")?
+        let deny = bits_of(rule, "deny")?
+        if id == a.server { everyone_allow = allow; everyone_deny = deny }
+        else if id == a.me { own_allow = allow; own_deny = deny }
+        else if a.roles.contains(id) { role_allow = role_allow | allow; role_deny = role_deny | deny }
+    }?
+    let view = (a.base & VIEW_CHANNEL) != 0
+    if (everyone_deny & VIEW_CHANNEL) != 0 { view = false }
+    if (everyone_allow & VIEW_CHANNEL) != 0 { view = true }
+    if (role_deny & VIEW_CHANNEL) != 0 { view = false }
+    if (role_allow & VIEW_CHANNEL) != 0 { view = true }
+    if (own_deny & VIEW_CHANNEL) != 0 { view = false }
+    if (own_allow & VIEW_CHANNEL) != 0 { view = true }
+    view
+}
+
+pub fn server(guild: std.json.Cursor, me: i64) -> Option<Server> fails { std.json.Bad } {
+    if guild.bool_or("unavailable", false)? { return .None }
+    let id = id_of(guild, "id")?
+    let props = guild.opt_field("properties")? ?? guild
+    let access = access_of(guild, props, id, me)?
+    let channels: Vec<Channel> = []
+    each<std.json.Bad>(guild, "channels") { item =>
+        if server_channel(item, id)? is .Some(channel) {
+            // A category appears only through its visible children.
+            let visible = if channel.kind == "category" { true }
+                else { match access { .Some(a) => can_view(a, item)?, .None => true } }
+            if visible { channels.push(channel) }
+        }
+    }?
+    .Some(Server { id, name: props.str_or("name", "Server")?, channels })
+}
+
+fn friend(c: std.json.Cursor, people: Vec<Person>) -> Friend fails { std.json.Bad } {
+    let relation = Relation.from_code(c.u64_or("type", 0)?)
+    if c.opt_field("user")? is .Some(user) { return Friend { person: person(user)?, relation } }
+    let id = id_of(c, "user_id")?
+    if id == 0 { id = id_of(c, "id")? }
+    let name = "Unknown user"
+    for known in people { if known.id == id { name = known.name.clone() } }
+    Friend { person: Person { id, name }, relation }
+}
+
+pub fn ready(c: std.json.Cursor) -> Ready fails { std.json.Bad } {
+    let me = person(c.field("user")?)?
+    let people: Vec<Person> = []
+    each<std.json.Bad>(c, "users") { user => people.push(person(user)?) }?
+    let servers: Vec<Server> = []
+    each<std.json.Bad>(c, "guilds") { guild => if server(guild, me.id)? is .Some(found) { servers.push(found) } }?
+    let directs: Vec<Channel> = []
+    each<std.json.Bad>(c, "private_channels") { item => if direct_channel(item, people)? is .Some(found) { directs.push(found) } }?
+    let friends: Vec<Friend> = []
+    each<std.json.Bad>(c, "relationships") { item => friends.push(friend(item, people)?) }?
+    Ready { me, servers, directs, friends, people }
+}
+
+/// Readable text for a message: mentions use names, and files and embeds become short lines.
+fn content(c: std.json.Cursor) -> str fails { std.json.Bad } {
+    let text = c.opt_str("content")? ?? ""
+    each<std.json.Bad>(c, "mentions") { user =>
+        let who = person(user)?
+        text = text.replace("<@${who.id}>", "@${who.name}").replace("<@!${who.id}>", "@${who.name}")
+    }?
+    each<std.json.Bad>(c, "attachments") { file =>
+        if !text.is_empty() { text.push("\n") }
+        text.push("[file: ${file.str_or("filename", "file")?}]")
+    }?
+    if text.is_empty() {
+        let kind = c.u64_or("type", 0)?
+        text = if kind == 7 { "joined the server" } else if kind != 0 && kind != 19 { "[system message]" } else { "[embed or sticker]" }
+    }
+    text
+}
+
+pub fn message(c: std.json.Cursor) -> Message fails { std.json.Bad } {
+    Message { id: id_of(c, "id")?, channel: id_of(c, "channel_id")?, author: person(c.field("author")?)?, content: content(c)? }
+}
+
+/// Decodes the REST history response, newest first.
+pub fn history(body: [u8]) -> Vec<Message> fails { std.json.Bad } {
+    let list = std.json.Cursor.new(body)
+    let out: Vec<Message> = []
+    loop {
+        let .Some(item) = list.next_elem()? else { break }
+        out.push(message(item)?)
+    }
+    out
+}
+
+/// Decodes one Gateway dispatch. Events that Bloodycord does not show return `None`.
+pub fn dispatch(name: str, data: std.json.Cursor, me: i64) -> Option<Event> fails { std.json.Bad } {
+    match name {
+        "READY" => .Some(.Ready(ready(data)?))
+        "GUILD_CREATE" => match server(data, me)? { .Some(found) => .Some(.ServerAdded(found)), .None => .None }
+        "GUILD_DELETE" => if data.bool_or("unavailable", false)? { .None } else { .Some(.ServerRemoved(id_of(data, "id")?)) }
+        "CHANNEL_CREATE" | "CHANNEL_UPDATE" => {
+            let home = id_of(data, "guild_id")?
+            let found = if home == 0 { direct_channel(data, [])? } else { server_channel(data, home)? }
+            match found { .Some(channel) => .Some(.ChannelSaved(channel)), .None => .None }
+        }
+        "CHANNEL_DELETE" => .Some(.ChannelRemoved(id_of(data, "id")?))
+        "MESSAGE_CREATE" => .Some(.MessageAdded(message(data)?))
+        "MESSAGE_UPDATE" => if data.opt_str("content")? is .Some(_) { .Some(.MessageEdited { id: id_of(data, "id")?, content: content(data)? }) } else { .None }
+        "MESSAGE_DELETE" => .Some(.MessageRemoved(id_of(data, "id")?))
+        "RELATIONSHIP_ADD" | "RELATIONSHIP_UPDATE" => .Some(.FriendSaved(friend(data, [])?))
+        "RELATIONSHIP_REMOVE" => .Some(.FriendRemoved(id_of(data, "id")?))
+        "GUILD_MEMBER_ADD" | "GUILD_MEMBER_UPDATE" => .Some(.PersonSaved(person(data.field("user")?)?))
+        _ => .None
+    }
+}

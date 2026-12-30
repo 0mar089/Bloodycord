@@ -1,7 +1,25 @@
 # Seguridad
 
-Bloodycord ejecuta la vista local sin credenciales de Discord. SQLite contiene la caché y las preferencias de la interfaz.
+## Token de sesión
 
-Un proyecto aislado con Blood 0.0.27 y OpenSSL 3.0.13 resolvió, comprobó y compiló `tls.openssl`. La prueba enlazó el proveedor y terminó sin abrir conexiones. La aplicación conserva su modo local. [Backend de Blood para OpenSSL](https://github.com/anomalyco/blood/blob/v0.0.27/pkg/tls/openssl/README.md)
+- Solo lo maneja el proceso de red (`src/platform/session.blood`). La interfaz recibe eventos que no lo contienen.
+- Se guarda en el llavero del sistema con `secret-tool` (libsecret). Viaja por una tubería, nunca como argumento.
+- Si el llavero no está disponible, la sesión dura hasta cerrar la app. No hay copia en SQLite ni en archivos.
+- **Cerrar sesión** borra el token del llavero y los datos de Discord de SQLite. No revoca la sesión en Discord: hazlo en Ajustes > Dispositivos.
+- El token pasa por memoria normal. Se borra la copia principal, pero no se garantiza que no quede ninguna otra.
 
-Para una futura integración con la API documentada, las credenciales se guardarían en el almacén seguro del sistema. La integración deberá verificar certificados y nombres de servidor antes de usar credenciales reales. El acceso a los datos dependerá de los permisos que Discord conceda a la aplicación. [OAuth2 de Discord](https://docs.discord.com/developers/topics/oauth2)
+## Red
+
+- TLS 1.3 con OpenSSL 3 del sistema (`tls.openssl`), con verificación de certificado y nombre. No se usan `tls.Unaudited` ni conexiones sin cifrar.
+- La adaptación de Blood sobre OpenSSL y su paquete `http` son recientes y no tienen auditoría externa.
+- `std.crypto` solo interviene en la clave de aceptación de WebSocket, que no es una credencial, y en utilidades internas del paquete TLS.
+- La huella que devuelve Discord se compara con la clave propia antes de mostrar el QR.
+- Las redirecciones HTTP están desactivadas.
+
+## Datos en disco
+
+Los mensajes, canales y nombres sincronizados se guardan **sin cifrar** en `cache.db`, dentro de `~/.local/share/bloodycord`.
+
+## Cuenta
+
+Discord no permite clientes no oficiales con cuentas de usuario y puede suspenderlas. Bloodycord se identifica como `Bloodycord` en el Gateway. Usa una cuenta secundaria para probar.

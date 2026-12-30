@@ -1,0 +1,153 @@
+/// Discord remote authentication, protocol v2: a phone that is already signed in approves this device.
+namespace bloodycord.qr_login
+
+pub enum Step {
+    Hello { heartbeat_ms: u64 },
+    Challenge(str),
+    Code(str),
+    Scanned(str),
+    Approved(str),
+    Cancelled,
+    Other,
+}
+
+pub enum Failure {
+    /// The connection or key setup failed.
+    Offline,
+    /// Discord returned something that does not match this session's key.
+    Untrusted,
+    Expired,
+    Cancelled,
+    /// Discord wants a CAPTCHA. Bloodycord never solves or bypasses it.
+    Captcha,
+    Refused(u16),
+}
+
+pub fn Failure.text(f: Failure) -> str {
+    match f {
+        .Offline => "Can't reach Discord. Check the connection and try again."
+        .Untrusted => "Discord's reply didn't match this session. Nothing was saved."
+        .Expired => "The code expired. Get a new one."
+        .Cancelled => "Sign-in was cancelled."
+        .Captcha => "Discord asked for a CAPTCHA, which Bloodycord doesn't support. Try again later."
+        .Refused(status) => "Discord refused the sign-in (HTTP ${status})."
+    }
+}
+
+pub fn parse(text: str) -> Step fails { std.json.Bad } {
+    let c = std.json.Cursor.new(text)
+    match c.str_or("op", "")? {
+        "hello" => .Hello { heartbeat_ms: c.u64_or("heartbeat_interval", 41_250)? }
+        "nonce_proof" => .Challenge(c.field("encrypted_nonce")?.as_str()?)
+        "pending_remote_init" => .Code(c.field("fingerprint")?.as_str()?)
+        "pending_ticket" => .Scanned(c.field("encrypted_user_payload")?.as_str()?)
+        "pending_login" => .Approved(c.field("ticket")?.as_str()?)
+        "cancel" => .Cancelled
+        _ => .Other
+    }
+}
+
+/// `id:discriminator:avatar:username`
+pub fn scanned_name(payload: str) -> str {
+    let parts = payload.split(":")
+    if parts.len() < 4 { "Discord user" } else { std.text.join(parts.slice(3, parts.len()), ":") }
+}
+
+/// Discord's working clients prove the nonce as base64url(SHA-256(nonce)).
+pub fn proof(nonce: [u8]) -> str needs { bloodycord.rsa.Native } fails { bloodycord.rsa.CryptoError } {
+    bloodycord.rsa.base64url(bloodycord.rsa.digest(nonce)?)
+}
+
+fn exchange(key: bloodycord.rsa.KeyPair, ticket: str, at: bloodycord.tls_ws.Endpoints) -> str
+    needs { bloodycord.rsa.Native, http.Client } fails { Failure } {
+    let body = std.bytes.Bytes.new()
+    body.push_str("{\"ticket\":")
+    std.json.push_str(mut body, ticket)
+    body.push_str("}")
+    let text = body.to_str() catch { _ => fail .Untrusted }
+    let request = bloodycord.api.request(.Post, "${at.api}/users/@me/remote-auth/login")
+        .with_json_body(text)
+    let reply = http.Client.execute(request) catch { _ => fail .Offline }
+    let c = std.json.Cursor.new(reply.bytes())
+    if !reply.is_ok() {
+        let captcha = try { c.opt_field("captcha_key")?.is_some() || c.opt_field("captcha_sitekey")?.is_some() } catch { _ => false }
+        if captcha { fail .Captcha }
+        fail .Refused(reply.status)
+    }
+    let sealed = try { c.field("encrypted_token")?.as_str()? } catch { _ => fail .Untrusted }
+    let token = key.decrypt_base64(sealed) catch { _ => fail .Untrusted }
+    let clear = token.to_str() catch { _ => fail .Untrusted }
+    if clear.is_empty() || clear.contains(" ") || clear.contains("\n") { fail .Untrusted }
+    clear
+}
+
+/// Runs one sign-in session. `show` receives each new QR link and then the account that scanned it.
+pub fn run(
+    at: bloodycord.tls_ws.Endpoints,
+    stopped: () -> bool,
+    show: Shown -> (),
+) -> str
+    needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup, http.Client, tls.Tls, bloodycord.rsa.Native }
+    fails { Failure } {
+    let key = bloodycord.rsa.KeyPair.generate() catch { _ => fail .Offline }
+    defer key.close()
+    let conn = bloodycord.tls_ws.open(at.remote_auth, at.loopback) catch { http.WsConnError.Protocol(_) | http.WsConnError.Transport(_) => fail .Offline }
+    let outcome: Result<str, Failure> = try { converse(key, mut conn, at, stopped, show)? }
+    conn.close(http.WsClose.normal(), 500)
+    match move outcome { .Ok(ticket) => exchange(key, ticket, at)?, .Err(why) => fail why }
+}
+
+pub enum Shown { Link(str), Account(str) }
+
+fn converse(
+    key: bloodycord.rsa.KeyPair,
+    mut conn: http.WsConn,
+    at: bloodycord.tls_ws.Endpoints,
+    stopped: () -> bool,
+    show: Shown -> (),
+) -> str
+    needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, tls.Tls, bloodycord.rsa.Native }
+    fails { Failure } {
+    let every: u64 = 41_250_000_000
+    let beat = std.sys.Clock.now() + every
+    loop {
+        if stopped() { fail .Cancelled }
+        if std.sys.Clock.now() >= beat {
+            if !bloodycord.tls_ws.send(mut conn, "{\"op\":\"heartbeat\"}") { fail .Expired }
+            beat = std.sys.Clock.now() + every
+        }
+        let text = match bloodycord.tls_ws.read(mut conn, 200) {
+            .Text(text) => text
+            .Quiet => continue
+            .Closed(_) => fail .Expired
+        }
+        let step = parse(text) catch { _ => fail .Untrusted }
+        match move step {
+            .Hello { heartbeat_ms } => {
+                every = std.num.clamp(heartbeat_ms, 1000u64, 120_000u64) * 1_000_000
+                beat = std.sys.Clock.now() + every
+                let spki = key.spki() catch { _ => fail .Offline }
+                let public = std.enc.base64_str(spki, .Standard)
+                if !bloodycord.tls_ws.send(mut conn, "{\"op\":\"init\",\"encoded_public_key\":\"${public}\"}") { fail .Offline }
+            }
+            .Challenge(sealed) => {
+                let nonce = key.decrypt_base64(sealed) catch { _ => fail .Untrusted }
+                let answer = proof(nonce) catch { _ => fail .Untrusted }
+                if !bloodycord.tls_ws.send(mut conn, "{\"op\":\"nonce_proof\",\"proof\":\"${answer}\"}") { fail .Offline }
+            }
+            .Code(fingerprint) => {
+                let own = key.fingerprint() catch { _ => fail .Untrusted }
+                if own != fingerprint { fail .Untrusted }
+                show(.Link("https://discord.com/ra/${fingerprint}"))
+            }
+            .Scanned(sealed) => {
+                let payload = key.decrypt_base64(sealed) catch { _ => fail .Untrusted }
+                let text = payload.to_str() catch { _ => fail .Untrusted }
+                show(.Account(scanned_name(text)))
+            }
+            .Approved(ticket) => return ticket
+            .Cancelled => fail .Cancelled
+            .Other => ()
+        }
+    }
+}

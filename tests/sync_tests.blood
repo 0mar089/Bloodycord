@@ -1,0 +1,68 @@
+namespace bloodycord
+
+fn apply_text(mut s: AppState, text: str) needs { sql.Db } fails { sql.Error, std.json.Bad } {
+    let packet = bloodycord.gateway.parse(text, s.me)?
+    if move packet.frame is .Dispatch(event) { apply_notice(mut s, .Event(event))? }
+}
+
+test "a Discord account syncs beside the local demo and sign-out removes it" {
+    provide { std.sys.Host, sql.sqlite.Memory } {
+        prepare_local()?
+        let s = initial_state()?
+        s.welcome = true
+        let demo = sql"SELECT count(*) FROM messages".scalar<i64>()?
+        apply_text(mut s, bloodycord.discord_tests.READY)?
+        assert linked(s) && !s.welcome
+        assert s.servers.len() == 1 && server_name(s) == "Night"
+        assert channel_name(s, s.channel) == "general"
+        assert person_name(s, 1) == "Omar" && s.friends.len() == 2
+        assert s.outbox.len() == 1
+
+        let general: i64 = 3_000_000_000_000_000_002
+        let mara = bloodycord.discord.Person { id: 1_000_000_000_000_000_002, name: "mara" }
+        let first: i64 = 5_000_000_000_000_000_001
+        apply_notice(mut s, .History { channel: general, messages: [
+            bloodycord.discord.Message { id: first + 1, channel: general, author: mara.clone(), content: "two" },
+            bloodycord.discord.Message { id: first, channel: general, author: mara.clone(), content: "one" },
+        ] })?
+        assert s.total == 2 && s.rows[0].content == "one"
+        apply_notice(mut s, .Event(.MessageAdded(bloodycord.discord.Message { id: first + 2, channel: general, author: mara.clone(), content: "three" })))?
+        apply_notice(mut s, .Event(.MessageEdited { id: first, content: "uno" }))?
+        assert s.total == 3 && s.rows[0].content == "uno"
+        // A thread that is not synchronized must not create orphan rows.
+        apply_notice(mut s, .Event(.MessageAdded(bloodycord.discord.Message { id: first + 3, channel: 99, author: mara.clone(), content: "lost" })))?
+        assert sql"SELECT count(*) FROM messages".scalar<i64>()? == demo + 3
+
+        let effects = ui.Cmds.new<Action>()
+        s.draft = "hello"
+        update(mut s, .Send, mut effects)?
+        assert s.total == 3 && s.info.contains("read-only")
+
+        // Reconnecting repeats READY without duplicating anything.
+        apply_text(mut s, bloodycord.discord_tests.READY)?
+        assert s.total == 3 && s.channels.len() == 5
+
+        apply_notice(mut s, .SignedOut)?
+        assert !linked(s) && s.welcome
+        assert sql"SELECT count(*) FROM messages".scalar<i64>()? == demo
+        assert sql"SELECT count(*) FROM people".scalar<i64>()? == 0
+        assert s.servers.len() == 2
+    }
+}
+
+test "sign-in screen draws every phase" {
+    provide { std.sys.Host, sql.sqlite.Memory } {
+        prepare_local()?
+        let s = initial_state()?
+        s.welcome = true
+        let scene = ui.Scene.new<Action>(1280.0, 800.0)
+        let host = ui.FakeShell {}
+        for phase in [LinkPhase.Idle, .Preparing, .Code, .Scanned, .Connecting, .Failed] {
+            s.link.phase = phase
+            s.link.code = .Some(bloodycord.qr.encode("https://discord.com/ra/UZ0-kOVzXDZTFVV5_QlpURSO2BQHrtkKWHNpIGoDI0k")?)
+            scene.invalidate()
+            let _ = scene.step_outline_with(s, mut host, ui.OutlineText {}, desktop_view)
+            assert scene.node_count() > 8
+        }
+    }
+}

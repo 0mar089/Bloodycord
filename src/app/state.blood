@@ -12,6 +12,14 @@ pub struct AppState {
     pub server: i64 = 0,
     pub channel: i64 = 0,
     pub welcome: bool = false,
+    /// Signed-in Discord user id, or 0 for the local demo.
+    pub me: i64 = 0,
+    pub online: bool = false,
+    pub link: Link = Link {},
+    pub names: Map<i64, str> = Map.new(),
+    pub friends: Vec<CachedPerson> = [],
+    /// Requests for the session worker, sent by the desktop loop.
+    pub outbox: Vec<bloodycord.session.Command> = [],
     pub panel: Panel = .Chat,
     pub settings: u64 = 0,
     pub members: bool = true,
@@ -97,6 +105,10 @@ pub fn server_name(s: AppState) -> str {
 }
 
 pub fn person_name(s: AppState, id: i64) -> str {
+    if linked(s) {
+        let real = if id == 1 { s.me } else { id }
+        if bloodycord.discord.is_synced(real) { return s.names.lookup(real) ?? "Unknown user" }
+    }
     let name = match id {
         1 => preference(s, "username", "Omar")
         100 => "Mara"

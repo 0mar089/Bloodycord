@@ -1,0 +1,22 @@
+/// REST requests. Redirects are off, so the token can only reach the configured API host.
+namespace bloodycord.api
+
+pub enum HistoryError { NoAccess, SignedOut, Unavailable }
+
+pub fn request(method: http.Method, url: str) -> http.ClientRequest {
+    let r = http.ClientRequest.new(method, url)
+    r.headers.set("User-Agent", bloodycord.tls_ws.USER_AGENT) catch { _ => () }
+    r.headers.set("Origin", bloodycord.tls_ws.ORIGIN) catch { _ => () }
+    r
+}
+
+pub fn history(at: bloodycord.tls_ws.Endpoints, token: str, channel: i64) -> Vec<bloodycord.discord.Message>
+    needs { http.Client } fails { HistoryError } {
+    let r = request(.Get, "${at.api}/channels/${channel}/messages?limit=50")
+    r.headers.set("Authorization", token) catch { _ => fail .Unavailable }
+    let reply = http.Client.execute(r) catch { _ => fail .Unavailable }
+    if reply.status == 401 { fail .SignedOut }
+    if reply.status == 403 || reply.status == 404 { fail .NoAccess }
+    if !reply.is_ok() { fail .Unavailable }
+    bloodycord.discord.history(reply.bytes()) catch { _ => fail .Unavailable }
+}

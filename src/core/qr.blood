@@ -1,0 +1,211 @@
+/// QR code encoder for sign-in links: byte mode, version 4, error correction level L.
+/// It holds up to 78 bytes, enough for `https://discord.com/ra/<fingerprint>` (66 bytes).
+namespace bloodycord.qr
+
+pub const SIZE: u64 = 33
+pub const MAX_BYTES: u64 = 78
+const DATA_CODEWORDS: u64 = 80
+const ECC_CODEWORDS: u64 = 20
+
+@derive(Copy, Eq, Show)
+pub enum QrError { TooLong }
+
+pub struct Code { pub dark: Vec<bool>, priv reserved: Vec<bool> }
+
+pub fn Code.at(c: Code, x: u64, y: u64) -> bool { c.dark[y * SIZE + x] }
+
+fn place(mut c: Code, x: u64, y: u64, dark: bool) {
+    c.dark[y * SIZE + x] = dark
+    c.reserved[y * SIZE + x] = true
+}
+
+fn gf_mul(a: u32, b: u32) -> u32 {
+    let out: u32 = 0
+    let x = a
+    let y = b
+    while y > 0 {
+        if (y & 1) == 1 { out = out ^ x }
+        x = x << 1
+        if x >= 256 { x = x ^ 0x11d }
+        y = y >> 1
+    }
+    out
+}
+
+pub fn reed_solomon(data: [u8], degree: u64) -> Vec<u8> {
+    let divisor: Vec<u32> = Vec.filled(degree, 0)
+    divisor[degree - 1] = 1
+    let root: u32 = 1
+    for _i in 0..degree {
+        for j in 0..degree {
+            divisor[j] = gf_mul(divisor[j], root)
+            if j + 1 < degree { divisor[j] = divisor[j] ^ divisor[j + 1] }
+        }
+        root = gf_mul(root, 2)
+    }
+    let rest: Vec<u32> = Vec.filled(degree, 0)
+    for byte in data {
+        let factor = byte.to_u32() ^ rest[0]
+        for j in 0..degree {
+            let next = if j + 1 < degree { rest[j + 1] } else { 0u32 }
+            rest[j] = next ^ gf_mul(divisor[j], factor)
+        }
+    }
+    let out: Vec<u8> = []
+    for value in rest { out.push(value.to_u8()) }
+    out
+}
+
+fn codewords(text: str) -> Vec<u8> {
+    let bits: Vec<bool> = []
+    push_bits(mut bits, 4, 4)
+    push_bits(mut bits, text.len().to_u32(), 8)
+    for i in 0..text.len() { push_bits(mut bits, text.byte(i).to_u32(), 8) }
+    push_bits(mut bits, 0, 4)
+    let out: Vec<u8> = []
+    let at: u64 = 0
+    while at < bits.len() {
+        let value: u32 = 0
+        for i in 0..8u64 { value = value * 2 + (if bits[at + i] { 1u32 } else { 0u32 }) }
+        out.push(value.to_u8())
+        at += 8
+    }
+    let pad = true
+    while out.len() < DATA_CODEWORDS {
+        out.push(if pad { 0xecu8 } else { 0x11u8 })
+        pad = !pad
+    }
+    let ecc = reed_solomon(out, ECC_CODEWORDS)
+    for value in ecc { out.push(value) }
+    out
+}
+
+fn push_bits(mut bits: Vec<bool>, value: u32, count: u32) {
+    for i in 0..count { bits.push(((value >> (count - 1 - i)) & 1) == 1) }
+}
+
+fn finder(mut c: Code, left: i64, top: i64) {
+    for dy in -1i64..8i64 {
+        for dx in -1i64..8i64 {
+            let x = left + dx
+            let y = top + dy
+            if x < 0 || y < 0 || x >= SIZE.to_i64() || y >= SIZE.to_i64() { continue }
+            let inside = dx >= 0 && dx <= 6 && dy >= 0 && dy <= 6
+            let edge = dx == 0 || dx == 6 || dy == 0 || dy == 6
+            let core = dx >= 2 && dx <= 4 && dy >= 2 && dy <= 4
+            place(mut c, x.to_u64(), y.to_u64(), inside && (edge || core))
+        }
+    }
+}
+
+fn format_bits(mut c: Code, mask: u32) {
+    let data = (1u32 << 3) | mask
+    let rest = data
+    for _i in 0..10 { rest = (rest << 1) ^ ((rest >> 9) * 0x537) }
+    let bits = ((data << 10) | rest) ^ 0x5412
+    for i in 0..15u64 {
+        let on = ((bits >> i.to_u32()) & 1) == 1
+        if i < 6 { place(mut c, 8, i, on) }
+        else if i < 8 { place(mut c, 8, i + 1, on) }
+        else if i == 8 { place(mut c, 7, 8, on) }
+        else { place(mut c, 14 - i, 8, on) }
+        if i < 8 { place(mut c, SIZE - 1 - i, 8, on) }
+        else { place(mut c, 8, SIZE - 15 + i, on) }
+    }
+    place(mut c, 8, SIZE - 8, true)
+}
+
+fn masked(mask: u32, x: u64, y: u64) -> bool {
+    match mask {
+        0 => (x + y) % 2 == 0
+        1 => y % 2 == 0
+        2 => x % 3 == 0
+        3 => (x + y) % 3 == 0
+        4 => (x / 3 + y / 2) % 2 == 0
+        5 => x * y % 2 + x * y % 3 == 0
+        6 => (x * y % 2 + x * y % 3) % 2 == 0
+        _ => ((x + y) % 2 + x * y % 3) % 2 == 0
+    }
+}
+
+fn draw(words: [u8], mask: u32) -> Code {
+    let c = Code { dark: Vec.filled(SIZE * SIZE, false), reserved: Vec.filled(SIZE * SIZE, false) }
+    for i in 0..SIZE {
+        place(mut c, 6, i, i % 2 == 0)
+        place(mut c, i, 6, i % 2 == 0)
+    }
+    let far = SIZE.to_i64() - 7
+    finder(mut c, 0, 0)
+    finder(mut c, far, 0)
+    finder(mut c, 0, far)
+    for dy in 0..5u64 {
+        for dx in 0..5u64 {
+            place(mut c, 24 + dx, 24 + dy, dx == 0 || dx == 4 || dy == 0 || dy == 4 || (dx == 2 && dy == 2))
+        }
+    }
+    format_bits(mut c, mask)
+    let bit: u64 = 0
+    let total = words.len() * 8
+    let right = SIZE - 1
+    let upward = true
+    loop {
+        for step in 0..SIZE {
+            let y = if upward { SIZE - 1 - step } else { step }
+            for side in 0..2u64 {
+                let x = right - side
+                if c.reserved[y * SIZE + x] { continue }
+                let on = bit < total && ((words[bit / 8].to_u32() >> (7 - (bit % 8).to_u32())) & 1) == 1
+                bit += 1
+                c.dark[y * SIZE + x] = on != masked(mask, x, y)
+            }
+        }
+        upward = !upward
+        if right <= 2 { break }
+        right = if right == 8 { 5u64 } else { right - 2 }
+    }
+    c
+}
+
+/// Scores runs, blocks and dark balance. A lower score is easier to scan.
+fn penalty(c: Code) -> u64 {
+    let score: u64 = 0
+    let dark: u64 = 0
+    for a in 0..SIZE {
+        let row: u64 = 1
+        let col: u64 = 1
+        for b in 0..SIZE {
+            if c.at(b, a) { dark += 1 }
+            if b == 0 { continue }
+            if c.at(b, a) == c.at(b - 1, a) { row += 1 } else { row = 1 }
+            if c.at(a, b) == c.at(a, b - 1) { col += 1 } else { col = 1 }
+            score += if row == 5 { 3 } else if row > 5 { 1 } else { 0 }
+            score += if col == 5 { 3 } else if col > 5 { 1 } else { 0 }
+            if a > 0 && c.at(b, a) == c.at(b - 1, a) && c.at(b, a) == c.at(b, a - 1) && c.at(b, a) == c.at(b - 1, a - 1) { score += 3 }
+        }
+    }
+    let percent = dark * 100 / (SIZE * SIZE)
+    score + (if percent > 50 { percent - 50 } else { 50 - percent }) / 5 * 10
+}
+
+pub fn encode(text: str) -> Code fails { QrError } {
+    if text.len() > MAX_BYTES { fail .TooLong }
+    let words = codewords(text)
+    let best = draw(words, 0)
+    let score = penalty(best)
+    for mask in 1u32..8u32 {
+        let next = draw(words, mask)
+        let next_score = penalty(next)
+        if next_score < score { best = move next; score = next_score }
+    }
+    move best
+}
+
+/// Text form with a four-module quiet zone, for terminal use and external decoders.
+pub fn Code.to_text(c: Code) -> str {
+    let out = ""
+    for y in 0..SIZE {
+        for x in 0..SIZE { out.push(if c.at(x, y) { "#" } else { "." }) }
+        out.push("\n")
+    }
+    out
+}

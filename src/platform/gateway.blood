@@ -1,0 +1,48 @@
+/// Gateway v9 session: identify, heartbeat and dispatch decoding.
+/// A dropped connection identifies again. Session resume is not implemented.
+namespace bloodycord.gateway
+
+pub enum Frame {
+    Hello { heartbeat_ms: u64 },
+    BeatNow,
+    BeatAck,
+    Reconnect,
+    Dispatch(bloodycord.discord.Event),
+    Other,
+}
+
+pub struct Packet { pub frame: Frame, pub sequence: Option<u64> }
+
+pub fn parse(text: str, me: i64) -> Packet fails { std.json.Bad } {
+    let c = std.json.Cursor.new(text)
+    let sequence = c.opt_u64("s")?
+    let frame: Frame = match c.u64_or("op", 99)? {
+        0 => match bloodycord.discord.dispatch(c.str_or("t", "")?, c.field("d")?, me)? {
+            .Some(event) => .Dispatch(event)
+            .None => .Other
+        }
+        1 => .BeatNow
+        7 | 9 => .Reconnect
+        10 => .Hello { heartbeat_ms: c.field("d")?.u64_or("heartbeat_interval", 41_250)? }
+        11 => .BeatAck
+        _ => .Other
+    }
+    Packet { frame, sequence }
+}
+
+pub fn identify(token: str) -> str {
+    let out = std.bytes.Bytes.new()
+    out.push_str("{\"op\":2,\"d\":{\"token\":")
+    std.json.push_str(mut out, token)
+    out.push_str(",\"properties\":{\"os\":\"Linux\",\"browser\":\"Bloodycord\",\"device\":\"Bloodycord\"},\"compress\":false,\"presence\":{\"status\":\"unknown\",\"since\":0,\"activities\":[],\"afk\":false}}}")
+    out.to_str() catch { _ => "" }
+}
+
+pub fn heartbeat(sequence: Option<u64>) -> str {
+    match sequence { .Some(n) => "{\"op\":1,\"d\":${n}}", .None => "{\"op\":1,\"d\":null}" }
+}
+
+/// Close codes that a retry cannot fix.
+pub fn is_final(code: u16) -> bool {
+    code == 4004 || (code >= 4010 && code <= 4014)
+}

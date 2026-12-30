@@ -1,0 +1,59 @@
+namespace bloodycord.discord_tests
+
+pub const READY: str = r#"{"op":0,"s":1,"t":"READY","d":{"user":{"id":"1000000000000000001","username":"omar","global_name":"Omar"},
+"guilds":[{"id":"2000000000000000001","name":"Night","owner_id":"9","roles":[{"id":"2000000000000000001","permissions":"1024"},{"id":"77","permissions":"0"}],
+"members":[{"user":{"id":"1000000000000000001","username":"omar"},"roles":["77"]}],
+"channels":[{"id":"3000000000000000001","type":4,"name":"Rooms","position":0},
+{"id":"3000000000000000002","type":0,"name":"general","position":1,"parent_id":"3000000000000000001","permission_overwrites":[]},
+{"id":"3000000000000000003","type":0,"name":"staff","position":2,"permission_overwrites":[{"id":"2000000000000000001","type":0,"allow":"0","deny":"1024"}]},
+{"id":"3000000000000000004","type":0,"name":"club","position":3,"permission_overwrites":[{"id":"2000000000000000001","type":0,"allow":"0","deny":"1024"},{"id":"77","type":0,"allow":"1024","deny":"0"}]},
+{"id":"3000000000000000005","type":2,"name":"Talk","position":0}]},
+{"id":"2000000000000000002","unavailable":true}],
+"private_channels":[{"id":"4000000000000000001","type":1,"last_message_id":"5000000000000000009","recipients":[{"id":"1000000000000000002","username":"mara","global_name":null}]}],
+"relationships":[{"id":"1000000000000000002","type":1,"user":{"id":"1000000000000000002","username":"mara"}},{"id":"1000000000000000003","type":3,"user":{"id":"1000000000000000003","username":"niko"}}]}}"#
+
+fn event(text: str) -> bloodycord.discord.Event fails { std.json.Bad } {
+    let packet = bloodycord.gateway.parse(text, 1_000_000_000_000_000_001)?
+    let .Dispatch(found) = move packet.frame else { return .ServerRemoved(-9) }
+    found
+}
+
+test "READY keeps only channels that the account can view" {
+    let .Ready(ready) = event(READY)? else { assert false; return }
+    assert ready.me.name == "Omar"
+    assert ready.servers.len() == 1
+    let names: Vec<str> = []
+    for channel in ready.servers[0].channels { names.push(channel.name.clone()) }
+    assert names == ["Rooms", "general", "club", "Talk"]
+    assert ready.directs[0].name == "mara"
+    assert ready.friends.len() == 2
+}
+
+test "deduplicated READY payloads resolve users by id" {
+    let text = r#"{"op":0,"t":"READY","d":{"user":{"id":"1000000000000000001","username":"omar"},"users":[{"id":"1000000000000000002","username":"mara","global_name":"Mara"}],
+    "guilds":[{"id":"2000000000000000001","properties":{"name":"Night","owner_id":"1000000000000000001"},"channels":[]}],
+    "private_channels":[{"id":"4000000000000000001","type":1,"recipient_ids":["1000000000000000002"]}],"relationships":[{"id":"1000000000000000002","user_id":"1000000000000000002","type":1}]}}"#
+    let .Ready(ready) = event(text)? else { assert false; return }
+    assert ready.servers[0].name == "Night" && ready.directs[0].name == "Mara" && ready.friends[0].person.name == "Mara"
+}
+
+test "messages show mentions and attachments as text" {
+    let text = r#"{"op":0,"s":2,"t":"MESSAGE_CREATE","d":{"id":"5000000000000000001","channel_id":"3000000000000000002","author":{"id":"1000000000000000002","username":"mara"},
+    "content":"hi <@1000000000000000001>","mentions":[{"id":"1000000000000000001","username":"omar","global_name":"Omar"}],"attachments":[{"filename":"cat.png"}]}}"#
+    let .MessageAdded(message) = event(text)? else { assert false; return }
+    assert message.content == "hi @Omar\n[file: cat.png]"
+}
+
+test "gateway identify escapes the token and final close codes stop retries" {
+    assert bloodycord.gateway.identify("a\"b").contains("\"token\":\"a\\\"b\"")
+    assert bloodycord.gateway.is_final(4004) && !bloodycord.gateway.is_final(4000) && !bloodycord.gateway.is_final(4009)
+}
+
+test "QR sign-in steps decode and the nonce proof is a hash" {
+    assert bloodycord.qr_login.parse(r#"{"op":"pending_login","ticket":"t"}"#)? is .Approved("t")
+    assert bloodycord.qr_login.scanned_name("1:0:0:mara:x") == "mara:x"
+    if !std.os.linux() { return }
+    provide { bloodycord.rsa.Native } {
+        assert bloodycord.qr_login.proof(b"abc")? == "ungWv48Bz-pBQUDeXa4iI7ADYaOWF3qctBD_YfIAFa0"
+    }
+}

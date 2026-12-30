@@ -8,7 +8,8 @@
 | `src/ui/` | Window shell, navigation, dialogs and shared components | Broader interaction coverage |
 | `src/core/` | Data models, actions and translation lookup | More local domain models |
 | `src/storage/` | SQLite schemas v1–v4, preferences, bounded cache reads and search | Query performance at larger scales |
-| `src/mock/`, `src/stubs/` | Simulated events and deferred integrations | Live integrations |
+| `src/mock/`, `src/stubs/` | Simulated events and deferred integrations | Voice and writing to Discord |
+| `tools/` | Loopback server and session check, not part of the app binary | Wider protocol coverage |
 | `src/platform/` | Host-neutral metrics boundary plus the offscreen smoke test | Reproducible benchmarks without leaking Linux `/proc` into the app |
 | `themes/`, `locales/`, `tests/` | Palette data, translation catalogs and verification | Broader coverage |
 
@@ -25,3 +26,9 @@ native providers later.
 The timeline reads only the active channel. SQLite uses an index on channel and message ID. Each window shows 9 messages in normal density or 14 in compact mode. The buffer keeps at most 50 additional rows. Wheel movement and keyboard paging shift the visible window. Crossing a buffer boundary replaces the cached rows and releases the previous vector. Search uses a separate bounded result page of 16 rows plus one lookahead. Wide-history tests exercise the bounds at 1,000 messages. The 16 ms rendering target remains unmeasured.
 
 Preferences and drafts are written to SQLite on change. Set `BLOODYCORD_DATA_DIR` to an isolated directory to run the application against independent fixtures.
+
+## Discord session
+
+`desktop.blood` starts one background task, `bloodycord.session.work`. Two channels connect them: commands go to the task, and notices come back. The task owns the token, the sockets and the keyring. The window loop applies each notice to SQLite and to the state through `src/storage/sync.blood`, so only one thread uses the database. Closing the window cancels the task.
+
+Discord rows share the tables with the local demo. Discord ids are always at least 2^32 and demo ids are below that, so each view selects its own range. Migration 5 adds channel order, parent categories and the `people` table.

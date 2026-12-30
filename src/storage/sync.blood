@@ -1,0 +1,305 @@
+/// Applies Discord events to SQLite and to the visible state. Tokens never reach this module.
+namespace bloodycord
+
+@derive(Copy, Eq)
+pub enum LinkPhase { Idle, Preparing, Code, Scanned, Connecting, Failed }
+
+pub struct Link {
+    pub phase: LinkPhase = .Idle,
+    pub code: Option<bloodycord.qr.Code> = .None,
+    pub name: str = "",
+    pub note: str = "",
+}
+
+@derive(sql.Row)
+pub struct CachedPerson { pub id: i64, pub name: str, pub relation: i64 }
+
+/// First id that can belong to Discord. Local demo rows stay below it.
+const EDGE: i64 = bloodycord.discord.FIRST_SNOWFLAKE
+
+pub fn linked(s: AppState) -> bool { s.me != 0 }
+
+pub fn load_people(mut s: AppState) needs { sql.Db } fails { sql.Error } {
+    s.names = Map.new()
+    s.friends = []
+    for person in sql"SELECT id,name,relation FROM people ORDER BY name".query_as<CachedPerson>()? {
+        s.names.insert(person.id, person.name.clone())
+        if person.relation != 0 { s.friends.push(person.clone()) }
+    }
+}
+
+fn remember(mut s: AppState, who: bloodycord.discord.Person) needs { sql.Db } fails { sql.Error } {
+    if who.id == 0 || s.names.lookup(who.id) == .Some(who.name.clone()) { return }
+    let id = who.id
+    let name = who.name.clone()
+    let _ = sql"INSERT INTO people(id,name) VALUES($id,$name) ON CONFLICT(id) DO UPDATE SET name=excluded.name".exec()?
+    s.names.insert(id, name)
+}
+
+fn store_person(tx: sql.Tx, who: bloodycord.discord.Person) needs { sql.Db } fails { sql.Error } {
+    let id = who.id
+    let name = who.name.clone()
+    let _ = tx.exec(sql"INSERT INTO people(id,name) VALUES($id,$name) ON CONFLICT(id) DO UPDATE SET name=excluded.name")?
+}
+
+fn store_friend(tx: sql.Tx, entry: bloodycord.discord.Friend) needs { sql.Db } fails { sql.Error } {
+    let id = entry.person.id
+    let name = entry.person.name.clone()
+    let relation = entry.relation.code()
+    let _ = tx.exec(sql"INSERT INTO people(id,name,relation) VALUES($id,$name,$relation) ON CONFLICT(id) DO UPDATE SET name=excluded.name, relation=excluded.relation")?
+}
+
+fn store_channel(tx: sql.Tx, c: bloodycord.discord.Channel) needs { sql.Db } fails { sql.Error } {
+    let id = c.id
+    let server = c.server
+    let name = c.name.clone()
+    let kind = c.kind.clone()
+    let position = c.position
+    let parent = c.parent
+    let _ = tx.exec(sql"INSERT INTO channels(id,server_id,name,type,position,parent) VALUES($id,$server,$name,$kind,$position,$parent) ON CONFLICT(id) DO UPDATE SET server_id=excluded.server_id, name=excluded.name, type=excluded.type, position=excluded.position, parent=excluded.parent")?
+}
+
+fn drop_channel(tx: sql.Tx, id: i64) needs { sql.Db } fails { sql.Error } {
+    let _ = tx.exec(sql"DELETE FROM messages WHERE channel_id=$id")?
+    let _ = tx.exec(sql"DELETE FROM channels WHERE id=$id")?
+}
+
+/// Replaces one server and removes channels that are gone or no longer visible.
+fn store_server(tx: sql.Tx, server: bloodycord.discord.Server) needs { sql.Db } fails { sql.Error } {
+    let id = server.id
+    let name = server.name.clone()
+    let _ = tx.exec(sql"INSERT INTO servers(id,name,icon_url) VALUES($id,$name,'') ON CONFLICT(id) DO UPDATE SET name=excluded.name")?
+    let keep: Set<i64> = Set.new()
+    for channel in server.channels {
+        keep.insert(channel.id)
+        store_channel(tx, channel)?
+    }
+    for old in tx.query_as<OnlyId>(sql"SELECT id FROM channels WHERE server_id=$id")? {
+        if !keep.contains(old.id) { drop_channel(tx, old.id)? }
+    }
+}
+
+fn drop_server(tx: sql.Tx, id: i64) needs { sql.Db } fails { sql.Error } {
+    let _ = tx.exec(sql"DELETE FROM messages WHERE channel_id IN (SELECT id FROM channels WHERE server_id=$id)")?
+    let _ = tx.exec(sql"DELETE FROM channels WHERE server_id=$id")?
+    let _ = tx.exec(sql"DELETE FROM servers WHERE id=$id")?
+}
+
+/// Stores a message when its channel is known. Threads are not synchronized yet.
+fn store_message(tx: sql.Tx, m: bloodycord.discord.Message) needs { sql.Db } fails { sql.Error } {
+    let id = m.id
+    let channel = m.channel
+    let author = m.author.id
+    let content = m.content.clone()
+    let at = bloodycord.discord.created_at(id)
+    let _ = tx.exec(sql"INSERT INTO messages(id,channel_id,author_id,content,timestamp) SELECT $id,$channel,$author,$content,$at WHERE EXISTS (SELECT 1 FROM channels WHERE id=$channel) ON CONFLICT(id) DO UPDATE SET content=excluded.content")?
+}
+
+@derive(sql.Row)
+priv struct OnlyId { id: i64 }
+
+fn store_ready(ready: bloodycord.discord.Ready) needs { sql.Db } fails { sql.Error } {
+    sql.tx_write<()>() { mut tx =>
+        let _ = tx.exec(sql"UPDATE people SET relation=0")?
+        store_person(tx, ready.me)?
+        for who in ready.people { store_person(tx, who)? }
+        for entry in ready.friends { store_friend(tx, entry)? }
+        let servers: Set<i64> = Set.new()
+        for server in ready.servers {
+            servers.insert(server.id)
+            store_server(tx, server)?
+        }
+        for old in tx.query_as<OnlyId>(sql"SELECT id FROM servers WHERE id >= $EDGE")? {
+            if !servers.contains(old.id) { drop_server(tx, old.id)? }
+        }
+        let directs: Set<i64> = Set.new()
+        for channel in ready.directs {
+            directs.insert(channel.id)
+            store_channel(tx, channel)?
+        }
+        for old in tx.query_as<OnlyId>(sql"SELECT id FROM channels WHERE server_id=-1 AND id >= $EDGE")? {
+            if !directs.contains(old.id) { drop_channel(tx, old.id)? }
+        }
+    }?
+}
+
+/// Removes every row that came from Discord. Local demo content stays.
+pub fn forget_account(mut s: AppState) needs { sql.Db } fails { sql.Error } {
+    sql.tx_write<()>() { mut tx =>
+        let _ = tx.exec(sql"DELETE FROM messages WHERE id >= $EDGE OR channel_id >= $EDGE")?
+        let _ = tx.exec(sql"DELETE FROM channels WHERE id >= $EDGE OR server_id >= $EDGE")?
+        let _ = tx.exec(sql"DELETE FROM servers WHERE id >= $EDGE")?
+        let _ = tx.exec(sql"DELETE FROM people")?
+        let _ = tx.exec(sql"DELETE FROM ui_preferences WHERE key IN ('account','synced_channel') OR (key LIKE 'draft:%' AND CAST(substr(key,7) AS INTEGER) >= $EDGE) OR (key LIKE 'unread_server:%' AND CAST(substr(key,15) AS INTEGER) >= $EDGE)")?
+    }?
+    s.prefs = sql"SELECT key,value FROM ui_preferences ORDER BY key".query_as<Preference>()?
+    s.me = 0
+    s.online = false
+    open_workspace(mut s)?
+}
+
+/// Opens the last cached account without waiting for the network.
+pub fn open_saved_account(mut s: AppState) needs { sql.Db } fails { sql.Error } {
+    let account = std.num.parse_i64(preference(s, "account", "0")) catch { _ => 0i64 }
+    if account != 0 {
+        s.me = account
+        open_workspace(mut s)?
+    }
+}
+
+/// Reloads navigation for the current account, or for the local demo, and restores its channel.
+fn open_workspace(mut s: AppState) needs { sql.Db } fails { sql.Error } {
+    load_people(mut s)?
+    refresh_navigation(mut s)?
+    s.rows = []
+    s.total = 0
+    s.server = 0
+    s.channel = 0
+    s.history = []
+    s.history_pos = 0
+    s.panel = .Friends
+    let key = if linked(s) { "synced_channel" } else { "channel" }
+    let wanted = std.num.parse_i64(preference(s, key, "0")) catch { _ => 0i64 }
+    if channel_kind(s, wanted) == "" {
+        wanted = 0
+        for channel in s.channels {
+            if wanted == 0 && channel.channel_type == "text" { wanted = channel.id }
+        }
+    }
+    if wanted != 0 {
+        select_channel(mut s, wanted)?
+        s.history.push(wanted)
+    }
+}
+
+pub fn apply_notice(mut s: AppState, notice: bloodycord.session.Notice) needs { sql.Db } fails { sql.Error } {
+    match notice {
+        .Preparing => s.link = Link { phase: .Preparing }
+        .Link(text) => {
+            let code = bloodycord.qr.encode(text) catch { _ => {
+                s.link = Link { phase: .Failed, note: "Discord sent a link that doesn't fit in the QR code." }
+                return
+            } }
+            s.link = Link { phase: .Code, code: .Some(code) }
+        }
+        .Scanned(name) => s.link = Link { phase: .Scanned, name: name.clone() }
+        .SignedIn { saved } => {
+            s.link = Link { phase: .Connecting }
+            if !saved { s.info = "The system keyring is unavailable. You'll need to sign in again after closing Bloodycord." }
+        }
+        .Resuming => {
+            s.link = Link { phase: .Connecting }
+            open_saved_account(mut s)?
+            if linked(s) { s.welcome = false }
+        }
+        .Failed(note) => s.link = Link { phase: .Failed, note: note.clone() }
+        .SignedOut => {
+            let failed = s.link.phase == .Failed
+            if !failed { s.link = Link {} }
+            if linked(s) || preference(s, "account", "0") != "0" {
+                forget_account(mut s)?
+                s.welcome = true
+            }
+        }
+        .Online => s.online = true
+        .Offline => {
+            s.online = false
+            if s.link.phase == .Connecting { s.link.note = "Can't reach Discord. Trying again." }
+        }
+        .Event(event) => apply_event(mut s, event)?
+        .History { channel, messages } => {
+            // The reply is the newest page. Older cached rows could leave a gap, so it replaces them.
+            let newest: i64 = 0
+            for message in messages { newest = std.num.max(newest, message.id) }
+            sql.tx_write<()>() { mut tx =>
+                let _ = tx.exec(sql"DELETE FROM messages WHERE channel_id=$channel AND id <= $newest")?
+                for message in messages { store_message(tx, message)? }
+            }?
+            for message in messages { remember(mut s, message.author)? }
+            if channel == s.channel { read_window(mut s, std.i64.MAX, true)? }
+        }
+        .HistoryFailed { channel, reason } => { if channel == s.channel { s.info = reason.clone() } }
+    }
+}
+
+fn apply_event(mut s: AppState, event: bloodycord.discord.Event) needs { sql.Db } fails { sql.Error } {
+    match event {
+        .Ready(ready) => {
+            let before = std.num.parse_i64(preference(s, "account", "0")) catch { _ => 0i64 }
+            if before != 0 && before != ready.me.id { forget_account(mut s)? }
+            store_ready(ready)?
+            save_pref(mut s, "account", "${ready.me.id}")?
+            s.link = Link {}
+            if s.me == ready.me.id && s.channel != 0 {
+                load_people(mut s)?
+                reload(mut s)?
+                if channel_kind(s, s.channel) != "" { request_history(mut s, s.channel) }
+            } else {
+                s.me = ready.me.id
+                open_workspace(mut s)?
+            }
+            s.welcome = false
+        }
+        .ServerAdded(server) => { sql.tx_write<()>() { mut tx => store_server(tx, server)? }?; reload(mut s)? }
+        .ServerRemoved(id) => { sql.tx_write<()>() { mut tx => drop_server(tx, id)? }?; reload(mut s)? }
+        .ChannelSaved(channel) => { sql.tx_write<()>() { mut tx => store_channel(tx, channel)? }?; reload(mut s)? }
+        .ChannelRemoved(id) => { sql.tx_write<()>() { mut tx => drop_channel(tx, id)? }?; reload(mut s)? }
+        .MessageAdded(message) => {
+            remember(mut s, message.author)?
+            let channel = message.channel
+            if channel_kind(s, channel) == "" { return }
+            let at_end = s.page + visible_count(s) >= s.total
+            sql.tx_write<()>() { mut tx => store_message(tx, message)? }?
+            let server = server_of(s, channel)
+            if channel == s.channel { read_window(mut s, if at_end { std.i64.MAX } else { s.page }, true)? }
+            else if server > 0 && message.author.id != s.me { save_pref(mut s, "unread_server:${server}", "1")? }
+        }
+        .MessageEdited { id, content } => {
+            let _ = sql"UPDATE messages SET content=$content WHERE id=$id".exec()?
+            read_window(mut s, s.page, true)?
+        }
+        .MessageRemoved(id) => {
+            let _ = sql"DELETE FROM messages WHERE id=$id".exec()?
+            read_window(mut s, s.page, true)?
+        }
+        .FriendSaved(entry) => { sql.tx_write<()>() { mut tx => store_friend(tx, entry)? }?; load_people(mut s)? }
+        .FriendRemoved(id) => { let _ = sql"UPDATE people SET relation=0 WHERE id=$id".exec()?; load_people(mut s)? }
+        .PersonSaved(who) => remember(mut s, who)?
+    }
+}
+
+fn reload(mut s: AppState) needs { sql.Db } fails { sql.Error } {
+    refresh_navigation(mut s)?
+    if s.channel != 0 && channel_kind(s, s.channel) == "" {
+        s.channel = 0
+        s.server = 0
+        s.rows = []
+        s.total = 0
+        s.panel = .Friends
+    }
+}
+
+fn server_of(s: AppState, id: i64) -> i64 {
+    for channel in s.channels { if channel.id == id { return channel.server_id } }
+    0
+}
+
+/// Queues a history request for a channel that has messages.
+pub fn request_history(mut s: AppState, id: i64) {
+    let kind = channel_kind(s, id)
+    if linked(s) && bloodycord.discord.is_synced(id) && (kind == "text" || kind == "dm" || kind == "group") {
+        s.outbox.push(.History(id))
+    }
+}
+
+/// Actions that would only change this device while looking like a Discord change.
+pub fn needs_discord_write(s: AppState, action: Action) -> bool {
+    if !linked(s) { return false }
+    match action {
+        .Send | .Reply(_) | .Edit(_) | .Pin(_) | .Forward(_) | .React(_, _) | .Vote(_, _)
+        | .Create(_) | .Confirm | .Voice(_) | .StartMock => true
+        .Delete(id) => id != 0
+        .Unread(_) => false
+        _ => false
+    }
+}

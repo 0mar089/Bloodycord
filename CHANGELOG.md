@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.0.5-qr-login
+
+- Added QR sign-in on Linux through the system OpenSSL, with the token in the desktop keyring.
+- Added read-only sync of servers, channels, direct messages, friends and recent messages.
+- The newest message stays fully visible when messages have different heights.
+- Added a loopback server and `scripts/check-session.sh`. Not tested against Discord yet.
+
 ## v0.0.4-repo-organizado
 
 - Grouped the application, UI, core, SQLite, mock events and platform code under `src/`.

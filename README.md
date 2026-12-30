@@ -96,7 +96,7 @@ blood test --show-output
 # .\bloodycord.exe
 ```
 
-The window opens on the Discord linking screen. Choose **Continue offline** to open the local workspace. QR account linking is pending.
+The window opens on the Discord linking screen. Choose **Continue offline** to open the local workspace. On Linux, **Show QR code** signs in with the Discord mobile app. This is read-only and has only been tested against a local server. Discord may suspend accounts that use unofficial clients. See [QR sign-in](docs/QR_LOGIN.md).
 
 #### Linux GPU build
 
@@ -203,7 +203,7 @@ blood test --show-output
 En Windows PowerShell usa `.\scripts\build.ps1` y después
 `.\bloodycord.exe`.
 
-La ventana abre en la pantalla de enlace con Discord. Pulsa **Entrar sin conexión** para abrir el espacio local. El enlace por QR está pendiente.
+La ventana abre en la pantalla de enlace con Discord. Pulsa **Entrar sin conexión** para abrir el espacio local. En Linux, **Mostrar código QR** inicia sesión con la app móvil de Discord. Es de solo lectura y solo se ha probado con un servidor local. Discord puede suspender las cuentas que usan clientes no oficiales. Consulta [el inicio de sesión por QR](docs/QR_LOGIN.md).
 
 #### Build con GPU en Linux
 
@@ -216,7 +216,7 @@ BLOOD_CC="$PWD/scripts/wgpu-clang" blood build -o bloodycord
 
 ### Seguridad y límites
 
-Bloodycord no acepta tokens de usuario de Discord ni implementa autenticación real. La criptografía y TLS de Blood son pre-alpha y no están auditados; no se usan para credenciales. Cualquier conexión futura deberá usar FFI a una implementación TLS auditada, como OpenSSL o rustls.
+Bloodycord no pide que pegues tokens. El inicio de sesión por QR usa el OpenSSL del sistema y guarda el token en el llavero. La criptografía propia de Blood no está auditada y no se usa para credenciales. Consulta [Seguridad](docs/SEGURIDAD.md).
 
 Voz, vídeo, compartir pantalla, supresión de ruido, cancelación de eco, plugins y Rich Presence quedan fuera de esta fase. Consulta [docs/LIMITACIONES.md](docs/LIMITACIONES.md).
 

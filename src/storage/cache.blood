@@ -41,11 +41,24 @@ pub fn prepare_local() needs { sql.Db } fails { sql.Error } {
                 INSERT OR IGNORE INTO messages(id,channel_id,author_id,content,timestamp) SELECT -1005,id,102,'Night shift is open. Try `/poll` in the composer.',1700000104 FROM channels WHERE id=-3;",
         },
     ])?
+    let _ = sql.migrate([
+        sql.Migration {
+            version: 5,
+            name: "discord_sync",
+            up: "ALTER TABLE channels ADD COLUMN position INTEGER NOT NULL DEFAULT 0; ALTER TABLE channels ADD COLUMN parent INTEGER NOT NULL DEFAULT 0; CREATE TABLE people(id INTEGER PRIMARY KEY, name TEXT NOT NULL, relation INTEGER NOT NULL DEFAULT 0);",
+        },
+    ])?
 }
 
 pub fn refresh_navigation(mut s: AppState) needs { sql.Db } fails { sql.Error } {
-    s.servers = sql"SELECT id,name,icon_url FROM servers WHERE id > 0 ORDER BY id".query_as<bloodycord.models.CachedServer>()?
-    s.channels = sql"SELECT id,server_id,name,type AS channel_type FROM channels ORDER BY CASE WHEN server_id < 0 THEN -id ELSE id END,id".query_as<bloodycord.models.CachedChannel>()?
+    let edge = bloodycord.discord.FIRST_SNOWFLAKE
+    if linked(s) {
+        s.servers = sql"SELECT id,name,icon_url FROM servers WHERE id >= $edge ORDER BY id".query_as<bloodycord.models.CachedServer>()?
+        s.channels = sql"SELECT id,server_id,name,type AS channel_type,position,parent FROM channels WHERE id >= $edge ORDER BY CASE type WHEN 'voice' THEN 1 ELSE 0 END,position,id".query_as<bloodycord.models.CachedChannel>()?
+        return
+    }
+    s.servers = sql"SELECT id,name,icon_url FROM servers WHERE id > 0 AND id < $edge ORDER BY id".query_as<bloodycord.models.CachedServer>()?
+    s.channels = sql"SELECT id,server_id,name,type AS channel_type,position,parent FROM channels WHERE id < $edge ORDER BY CASE WHEN server_id < 0 THEN -id ELSE id END,id".query_as<bloodycord.models.CachedChannel>()?
 }
 
 pub fn initial_state() -> AppState needs { sql.Db } fails { sql.Error } {
@@ -75,8 +88,9 @@ pub fn select_channel(mut s: AppState, id: i64) needs { sql.Db } fails { sql.Err
             s.picker = .Closed
             s.rows.clear()
             s.cache_start = 0
-            save_pref(mut s, "channel", "${id}")?
+            save_pref(mut s, if bloodycord.discord.is_synced(id) { "synced_channel" } else { "channel" }, "${id}")?
             read_window(mut s, std.i64.MAX, true)?
+            request_history(mut s, id)
             return
         }
     }
@@ -127,8 +141,10 @@ pub fn search(mut s: AppState) needs { sql.Db } fails { sql.Error } {
     let attachment = filters.attachment
     let oldest = s.search_oldest
     let offset = s.search_page * 16
+    let edge = bloodycord.discord.FIRST_SNOWFLAKE
+    let synced = linked(s)
     s.results = sql"SELECT id,channel_id,author_id,content,timestamp FROM messages
-       WHERE ($channel=0 OR channel_id=$channel) AND ($author=0 OR author_id=$author)
+       WHERE (id >= $edge) = $synced AND ($channel=0 OR channel_id=$channel) AND ($author=0 OR author_id=$author)
         AND timestamp >= $after AND timestamp <= $before
         AND instr(lower(content),lower($query)) > 0
         AND ($attachment=0 OR content LIKE '%[attachment:%')
