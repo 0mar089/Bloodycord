@@ -1,6 +1,6 @@
 # Arquitectura
 
-`bloodycord.blood` opens SQLite before starting `src/app/desktop.blood`. Blood 0.0.26 requires a pure UI event callback for the external UI package, so the callback queues actions and the desktop loop applies them with the database open. The next frame reads the updated application state.
+`bloodycord.blood` opens SQLite before starting `src/app/desktop.blood`. Blood 0.0.27 requires a pure UI event callback for the external UI package, so the callback queues actions and the desktop loop applies them with the database open. The next frame reads the updated application state.
 
 | Módulo | Responsabilidad actual | Próximo límite |
 |---|---|---|
@@ -9,12 +9,18 @@
 | `src/core/` | Data models, actions and translation lookup | More local domain models |
 | `src/storage/` | SQLite schemas v1–v4, preferences, bounded cache reads and search | Query performance at larger scales |
 | `src/mock/`, `src/stubs/` | Simulated events and deferred integrations | Live integrations |
-| `src/platform/` | Linux metrics and the offscreen smoke test | Reproducible benchmarks |
+| `src/platform/` | Host-neutral metrics boundary plus the offscreen smoke test | Reproducible benchmarks without leaking Linux `/proc` into the app |
 | `themes/`, `locales/`, `tests/` | Palette data, translation catalogs and verification | Broader coverage |
 
 Blood loads these directories as one package. The manifest still selects `bloodycord.main` by namespace. No path imports or source-root changes were needed.
 
 The `--headless-render` diagnostic opens a native offscreen surface with a seeded in-memory SQLite database. It renders the production shell and writes a PNG through the same GPU renderer used by the desktop window.
+
+`src/platform/linux.blood` reads `/proc/self/status` and
+`/proc/self/schedstat` only when `std.os.linux()` is true. macOS and Windows
+keep the same state shape and explicitly report that the RSS/CPU provider is
+unavailable. This keeps the UI and storage portable while leaving room for
+native providers later.
 
 The timeline reads only the active channel. SQLite uses an index on channel and message ID. Each window shows 9 messages in normal density or 14 in compact mode. The buffer keeps at most 50 additional rows. Wheel movement and keyboard paging shift the visible window. Crossing a buffer boundary replaces the cached rows and releases the previous vector. Search uses a separate bounded result page of 16 rows plus one lookahead. Wide-history tests exercise the bounds at 1,000 messages. The 16 ms rendering target remains unmeasured.
 

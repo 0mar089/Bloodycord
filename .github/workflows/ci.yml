@@ -8,7 +8,55 @@ permissions:
   contents: read
 
 jobs:
-  headless:
+  portable:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-14, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Linux native dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang-19 lld libwayland-dev libxkbcommon-dev libxcb1-dev libxcb-randr0-dev libfreetype-dev libharfbuzz-dev libfontconfig1-dev
+      - name: Install Blood on Unix
+        if: runner.os != 'Windows'
+        run: |
+          curl --fail --silent --show-error --location \
+            https://raw.githubusercontent.com/anomalyco/blood/v0.0.27/tools/install/install.sh \
+            -o "$RUNNER_TEMP/install-blood.sh"
+          sh "$RUNNER_TEMP/install-blood.sh" --version 0.0.27
+          printf '%s\n' "$HOME/.blood/bin" >> "$GITHUB_PATH"
+      - name: Install Blood on Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $installer = Join-Path $env:RUNNER_TEMP 'install-blood.ps1'
+          Invoke-WebRequest -Uri 'https://raw.githubusercontent.com/anomalyco/blood/v0.0.27/tools/install/install.ps1' -OutFile $installer
+          & powershell -ExecutionPolicy Bypass -File $installer -Version 0.0.27
+          Add-Content $env:GITHUB_PATH "$env:LOCALAPPDATA\Programs\Blood\bin"
+      - name: Check and test on Unix
+        if: runner.os != 'Windows'
+        env:
+          BLOOD_CC: ${{ runner.os == 'Linux' && '/usr/bin/clang-19' || 'clang' }}
+        run: |
+          blood --version
+          blood check
+          blood test
+          ./scripts/build.sh -o "$RUNNER_TEMP/bloodycord"
+      - name: Check and test on Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: .\scripts\check.ps1
+      - name: Build on Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: .\scripts\build.ps1 -o "$env:RUNNER_TEMP\bloodycord.exe"
+
+  linux-gpu:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -26,7 +74,7 @@ jobs:
           printf '%s\n' "$HOME/.blood/bin" >> "$GITHUB_PATH"
       - name: Check, test and build
         env:
-          BLOOD_CC: /usr/bin/clang-19
+          BLOOD_CC: ${{ github.workspace }}/scripts/wgpu-clang
         run: |
           blood --version
           blood check

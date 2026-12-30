@@ -59,9 +59,26 @@ These are the performance targets:
 
 See [benchmark results and conditions](docs/BENCHMARKS.md).
 
+### Platform support
+
+Blood's `ui` package has native backends for Linux, macOS and Windows. Bloodycord
+keeps the application, SQLite cache, tests and headless logic platform-neutral.
+
+| Platform | Repository status | Native window prerequisites |
+|---|---|---|
+| Linux x86-64 | Verified here and in CI | Clang, Blood 0.0.27, Vulkan, wgpu-native v29 and Blood's Linux development packages |
+| macOS arm64 | CI build/test target | Xcode Command Line Tools 16.3+ and Blood 0.0.27 |
+| Windows 10/11 x86-64 | CI build/test target (Blood marks its Windows toolchain experimental) | Blood 0.0.27, Clang 16+, lld-link, MSVC Build Tools and Windows SDK |
+
+The macOS and Windows paths are not locally verified from this Linux workstation.
+CI is the source of truth for those hosts. Linux's `wgpu-native` wrapper is only
+selected on Linux; it is not required on macOS or Windows.
+
 ### Quick start
 
-Requirements: Linux x86-64, Clang, Blood 0.0.27 and, for an actual window, `wgpu-native v29` plus the native dependencies listed in Blood's [`pkg/ui` guide](https://github.com/anomalyco/blood/blob/dev/pkg/ui/README.md).
+Install Blood 0.0.27 for your operating system. For an actual Linux window,
+also install `wgpu-native v29` and the native dependencies listed in Blood's
+[`pkg/ui` guide](https://github.com/anomalyco/blood/blob/dev/pkg/ui/README.md).
 
 ```sh
 git clone https://github.com/0mar089/Bloodycord.git
@@ -70,8 +87,11 @@ cd Bloodycord
 export PATH="$HOME/.blood/bin:$PATH"
 blood check
 blood test --show-output
-./scripts/build.sh
-./bloodycord
+./scripts/build.sh                 # Linux/macOS
+./bloodycord                      # Linux/macOS
+# Windows PowerShell:
+# .\scripts\build.ps1
+# .\bloodycord.exe
 ```
 
 The window opens on the Discord linking screen. Choose **Continue offline** to open the local workspace. QR account linking is pending.
@@ -85,6 +105,10 @@ BLOOD_CC="$PWD/scripts/wgpu-clang" blood build -o bloodycord
 ./bloodycord
 ```
 
+On macOS, use `./scripts/build.sh`. On Windows, use
+`.\scripts\build.ps1`; the script selects Clang when available and keeps
+`BLOOD_CC` overridable for custom toolchains.
+
 ### Development commands
 
 ```sh
@@ -92,7 +116,7 @@ blood check
 blood test --show-output
 ./scripts/build.sh
 ./bloodycord --headless-render out.png --frames 2
-./scripts/bench.sh
+./scripts/bench.sh                 # Linux RSS/CPU sample; reports unavailable elsewhere
 ```
 
 ### Security boundary
@@ -128,10 +152,11 @@ See [Architecture](docs/ARQUITECTURA.md) for module boundaries and [Contributing
 
 ### Roadmap
 
-1. Measure first paint and frame latency with the Linux renderer active.
-2. Expand offline coverage in Markdown, media previews, forum cards and interaction tests.
-3. Design a network boundary without using Blood TLS for credentials.
-4. Evaluate audited FFI options before any gateway, auth or voice implementation.
+1. Verify native window builds on macOS and Windows runners and collect host-specific renderer notes.
+2. Measure first paint and frame latency with each supported renderer active.
+3. Expand offline coverage in Markdown, media previews, forum cards and interaction tests.
+4. Design a network boundary without using Blood TLS for credentials.
+5. Evaluate audited FFI options before any gateway, auth or voice implementation.
 
 ## Español
 
@@ -157,6 +182,11 @@ El build GPU se verificó con `wgpu-native v29.0.1.1`. La interfaz offline inclu
 
 ### Arranque rápido
 
+Blood 0.0.27 tiene backends nativos de `ui` para Linux, macOS y Windows. La
+caché SQLite, los tests y el modo headless no dependen del sistema. En Linux,
+una ventana real necesita además `wgpu-native v29` y las dependencias nativas
+de Blood.
+
 ```sh
 git clone https://github.com/0mar089/Bloodycord.git
 cd Bloodycord
@@ -167,6 +197,9 @@ blood test --show-output
 ./scripts/build.sh
 ./bloodycord
 ```
+
+En Windows PowerShell usa `.\scripts\build.ps1` y después
+`.\bloodycord.exe`.
 
 La ventana abre en la pantalla de enlace con Discord. Pulsa **Entrar sin conexión** para abrir el espacio local. El enlace por QR está pendiente.
 
