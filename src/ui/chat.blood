@@ -4,18 +4,7 @@ pub const REACTIONS: [str; 4] = ["♥", "★", "👍", "🔥"]
 
 pub fn chat(s: AppState, t: Chrome, mut v: ui.View<Action>) {
     v.col("chat", ui.Box { h: .Fill }) { mut v =>
-        let header = v.style(ui.Style { bg: .Some(t.base), pad: ui.Insets.xy(16.0, 0.0) })
-        v.row("header", ui.Box { h: .Fixed(48.0), style: header, align: .Center, gap: 6.0 }) { mut v =>
-            let name = channel_name(s, s.channel)
-            label(mut v, "channel", "#  ${name}", t.ink, 19.0, ui.FACE_SEMIBOLD)
-            let topic = preference(s, "topic:${s.channel}", "")
-            if !topic.is_empty() { caption(mut v, "topic", clip_text(topic, 46), t) }
-            v.space()
-            control(mut v, "search", tr(s, .Search), .Hug, t, false, .Open(.Search))
-            control(mut v, "pins", "Pins", .Hug, t, false, .Open(.Pins))
-            control(mut v, "toggle-members", tr(s, .Members), .Hug, t, s.members, .Members)
-        }
-        rule(mut v, "header-rule", t)
+        workspace_header(s, t, mut v)
         if s.unread != 0 {
             control(mut v, "unread", "New unreads  ↓", .Fill, t, true, .Jump(s.unread))
         }
@@ -35,6 +24,39 @@ pub fn chat(s: AppState, t: Chrome, mut v: ui.View<Action>) {
     }
 }
 
+pub fn workspace_header(s: AppState, t: Chrome, mut v: ui.View<Action>) {
+    let header = v.style(ui.Style { bg: .Some(t.base), pad: ui.Insets.xy(14.0, 0.0) })
+    v.row("header", ui.Box { h: .Fixed(50.0), style: header, align: .Center, gap: 5.0 }) { mut v =>
+        let in_room = s.channel != 0 && s.panel != .Friends
+        let name = if in_room { channel_name(s, s.channel) } else { tr(s, .Friends) }
+        let mark = if !in_room { "♙" } else if s.channel < 0 { "◉" } else { "#" }
+        label(mut v, "kind", mark, t.dim, 21.0, ui.FACE_SEMIBOLD)
+        label(mut v, "room", name, t.ink, 16.0, ui.FACE_BOLD)
+        let topic = preference(s, "topic:${s.channel}", "")
+        if in_room && !topic.is_empty() && v.vp().w >= 1120.0 {
+            caption(mut v, "topic", clip_text(topic, 25), t)
+        }
+        v.space()
+        if in_room {
+            toolbar_button(mut v, "pins", "⚑", "Pinned messages", t, s.panel == .Pins, .Open(.Pins))
+            toolbar_button(mut v, "members", "♟", tr(s, .Members), t, s.members, .Members)
+        }
+        toolbar_button(mut v, "inbox", "▣", tr(s, .Inbox), t, s.panel == .Inbox, .Open(.Inbox))
+        toolbar_button(mut v, "menu", "···", "Window and navigation shortcuts", t, s.panel == .Help, .Open(.Help))
+        if in_room {
+            let search = v.style(ui.Style {
+                bg: .Some(t.rail), hover_bg: .Some(t.raised), color: .Some(t.dim),
+                pad: ui.Insets.xy(9.0, 0.0), radius: 5.0, font: ui.Font.sized(13.0, ui.FACE_REGULAR),
+            })
+            let text = if v.vp().w >= 1120.0 { "⌕  ${tr(s, .Search)} ${clip_text(name, 12)}" } else { "⌕" }
+            let width = if v.vp().w >= 1120.0 { 155.0 } else { 30.0 }
+            v.button_box("search", text, .Fixed(width), .Fixed(28.0), search, .Open(.Search))
+            v.describe_label(tr(s, .Search))
+        }
+    }
+    rule(mut v, "header-rule", t)
+}
+
 pub fn clip_text(value: str, limit: u64) -> str {
     if value.len() <= limit { value.clone() }
     else { "${value[0..value.floor_char_boundary(limit)]}…" }
@@ -49,48 +71,56 @@ fn scroll_messages(move ev: ui.InputEvent) -> ui.Reply<Action> {
 }
 
 fn message_window(s: AppState, t: Chrome, mut v: ui.View<Action>) {
-    let padding = surface(mut v, t.base, 14.0, 0.0)
-    let feed = v.style(ui.Style { pad: ui.Insets.xy(14.0, 2.0) })
+    let padding = surface(mut v, t.base, 4.0, 0.0)
+    let feed = v.style(ui.Style { pad: ui.Insets.xy(8.0, 8.0) })
     v.col("timeline", ui.Box { h: .Fill, style: padding, gap: 8.0 }) { mut v =>
-        v.row("history-tools", ui.Box { align: .Center, gap: 7.0 }) { mut v =>
-            if s.page > 0 { control(mut v, "older", "↑ Older", .Hug, t, false, .Page(-visible_count(s))) }
-            if channel_kind(s, s.channel) == "forum" {
-                caption(mut v, "forum", "WORKBENCH FORUM", t)
-                control(mut v, "post", "New topic", .Hug, t, false, .Create("thread"))
-            }
-            v.space()
-            if s.page + visible_count(s) < s.total {
-                control(mut v, "present", "Jump to present", .Hug, t, true, .Present)
-            } else {
-                caption(mut v, "count", "${s.total} local messages", t)
+        if s.page > 0 || s.page + visible_count(s) < s.total || channel_kind(s, s.channel) == "forum" {
+            v.row("history-tools", ui.Box { align: .Center, gap: 7.0 }) { mut v =>
+                if s.page > 0 { control(mut v, "older", "↑ Older", .Hug, t, false, .Page(-visible_count(s))) }
+                if channel_kind(s, s.channel) == "forum" {
+                    control(mut v, "post", "New topic", .Hug, t, false, .Create("thread"))
+                }
+                v.space()
+                if s.page + visible_count(s) < s.total {
+                    control(mut v, "present", "Jump to present", .Hug, t, true, .Present)
+                }
             }
         }
         v.scroll("history-window", ui.Box { h: .Fill, style: feed }) { mut v =>
-            v.on_input_masked(ui.InputMask.of(.Wheel), scroll_messages)
-            v.col("feed", ui.Box { gap: if enabled(s, "compact") { 2.0 } else { 16.0 } }) { mut v =>
+            v.col("feed", ui.Box { gap: 0.0 }) { mut v =>
                 if s.total == 0 {
                     heading(mut v, "empty", "#  ${channel_name(s, s.channel)}", t)
                     caption(mut v, "start", "Start the conversation with a local message.", t)
                 }
                 let first = std.num.max(0i64, s.page - s.cache_start).to_u64()
                 let end = std.num.min(s.rows.len(), first + visible_count(s).to_u64())
+                if s.page == 0 && s.total > 0 {
+                    v.row("history-edge", ui.Box { h: .Fixed(52.0), align: .Center, justify: .Center }) { mut v =>
+                        caption(mut v, "start", "This is the beginning of ${channel_name(s, s.channel)}.", t)
+                    }
+                    rule(mut v, "start-rule", t)
+                }
                 for i in first..end {
                     let row = s.rows[i]
                     if enabled(s, "ignore:${row.author_id}") { continue }
                     let grouped = i > first && s.rows[i - 1].author_id == row.author_id &&
                         row.timestamp >= s.rows[i - 1].timestamp &&
                         row.timestamp - s.rows[i - 1].timestamp <= 300
+                    if !grouped {
+                        v.spacer("between-${row.id}", .Fill, .Fixed(if enabled(s, "compact") { 3.0 } else { 10.0 }))
+                    }
                     message_row(s, row, grouped, t, mut v)
                 }
             }
         }
     }
+    v.on_input_masked(ui.InputMask.of(.Wheel), scroll_messages)
 }
 
 pub fn message_row(s: AppState, msg: bloodycord.models.CachedMessage, grouped: bool, t: Chrome, mut v: ui.View<Action>) {
     let id = msg.id
     let bg = if s.highlight == id || msg.content.contains("@Omar") { ui.Color.mix_srgb(t.base, t.accent, 0.15) } else { t.base }
-    let line = v.style(ui.Style { bg: .Some(bg), hover_bg: .Some(t.raised), radius: 8.0, pad: ui.Insets.xy(8.0, 8.0) })
+    let line = v.style(ui.Style { bg: .Some(bg), hover_bg: .Some(t.raised), radius: 8.0, pad: ui.Insets.xy(8.0, if grouped { 0.0 } else { 3.0 }) })
     v.row("message-${id}", ui.Box { gap: 16.0, style: line }) { mut v =>
         v.on_right_click(.Menu(id))
         if !enabled(s, "hide_avatars") {
@@ -100,7 +130,7 @@ pub fn message_row(s: AppState, msg: bloodycord.models.CachedMessage, grouped: b
                 avatar(mut v, "avatar", name, 40.0, t, msg.author_id == 1, .Profile(msg.author_id))
             }
         }
-        v.col("text", ui.Box { gap: 3.0 }) { mut v =>
+        v.col("text", ui.Box { gap: 2.0 }) { mut v =>
             if !grouped {
                 v.row("byline", ui.Box { align: .Center, gap: 9.0 }) { mut v =>
                     label(mut v, "author", person_name(s, msg.author_id), t.ink, 16.0, ui.FACE_BOLD)
@@ -141,7 +171,7 @@ pub fn message_row(s: AppState, msg: bloodycord.models.CachedMessage, grouped: b
             font: ui.Font.sized(16.0, ui.FACE_BOLD), text_align: .Some(.Center),
             opacity: if hot { 1.0 } else { 0.0 }, hover_opacity: .Some(1.0), pressed_opacity: .Some(1.0),
         })
-        v.button_box("actions", "···", .Fixed(34.0), .Fixed(28.0), actions, .Menu(id))
+        v.button_box("actions", "···", .Fixed(30.0), .Fixed(if grouped { 22.0 } else { 28.0 }), actions, .Menu(id))
         v.describe_label("Message actions")
     }
     v.on_input_masked(ui.InputMask.of(.Move).with(.Leave), |move ev| {

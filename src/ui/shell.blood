@@ -5,14 +5,15 @@ pub fn shell(s: AppState, mut v: ui.View<Action>) {
     let root = surface(mut v, t.base, 0.0, 0.0)
     v.col("root", ui.Box { h: .Fill, style: root }) { mut v =>
         install_keys(s, mut v)
-        titlebar(s, t, mut v)
-        rule(mut v, "top-rule", t)
         v.row("body", ui.Box { h: .Fill }) { mut v =>
             server_rail(s, t, mut v)
             channel_sidebar(s, t, mut v)
             v.stack("workspace", ui.Box { h: .Fill }) { mut v =>
                 if s.panel == .Friends || s.channel == 0 {
-                    friends(s, t, mut v)
+                    v.col("people", ui.Box { h: .Fill }) { mut v =>
+                        workspace_header(s, t, mut v)
+                        friends(s, t, mut v)
+                    }
                 } else {
                     chat(s, t, mut v)
                 }
@@ -34,23 +35,6 @@ pub fn shell(s: AppState, mut v: ui.View<Action>) {
     }
 }
 
-fn titlebar(s: AppState, t: Chrome, mut v: ui.View<Action>) {
-    let bar = surface(mut v, t.rail, 8.0, 0.0)
-    v.row("titlebar", ui.Box { h: .Fixed(52.0), align: .Center, style: bar, gap: 8.0 }) { mut v =>
-        control(mut v, "back", "‹", .Fixed(34.0), t, false, .History(true))
-        control(mut v, "next", "›", .Fixed(34.0), t, false, .History(false))
-        label(mut v, "name", "Bloodycord", t.ink, 17.0, ui.FACE_SEMIBOLD)
-        label(mut v, "local", "●  Local", t.success, 12.0, ui.FACE_REGULAR)
-        v.space()
-        control(mut v, "fold-channels", if s.sidebar_folded { "Show channels" } else { "Fold channels" },
-            .Hug, t, s.sidebar_folded, .ToggleSidebar)
-        control(mut v, "jump", "Quick switch   Ctrl K", .Hug, t, false, .Open(.Switcher))
-        control(mut v, "inbox", tr(s, .Inbox), .Hug, t, false, .Open(.Inbox))
-        control(mut v, "help", tr(s, .Help), .Hug, t, false, .Open(.Help))
-        control(mut v, "quit", "Quit", .Hug, t, false, .Quit)
-    }
-}
-
 fn server_rail(s: AppState, t: Chrome, mut v: ui.View<Action>) {
     let bg = surface(mut v, t.rail, 8.0, 0.0)
     v.col("rail", ui.Box { w: .Fixed(72.0), h: .Fill, gap: 9.0, style: bg }) { mut v =>
@@ -61,8 +45,13 @@ fn server_rail(s: AppState, t: Chrome, mut v: ui.View<Action>) {
                 rail_servers(s, t, mut v)
             }
         }
-        control(mut v, "add", "+", .Fill, t, false, .Create("server"))
-        control(mut v, "discover", "◇", .Fill, t, false, .Open(.Discovery))
+        v.row("rail-tools", ui.Box { justify: .Center }) { mut v =>
+            toolbar_button(mut v, "add", "+", "Create server", t, false, .Create("server"))
+            toolbar_button(mut v, "discover", "◇", "Server discovery", t, false, .Open(.Discovery))
+        }
+        v.row("rail-footer", ui.Box { justify: .Center }) { mut v =>
+            toolbar_button(mut v, "quit", "⏻", "Quit Bloodycord", t, false, .Quit)
+        }
     }
 }
 
@@ -88,30 +77,35 @@ fn channel_sidebar(s: AppState, t: Chrome, mut v: ui.View<Action>) {
 }
 
 fn sidebar(s: AppState, t: Chrome, mut v: ui.View<Action>) {
-    let bg = surface(mut v, t.panel, 12.0, 0.0)
-    v.col("sidebar", ui.Box { h: .Fill, gap: 11.0, style: bg }) { mut v =>
+    let bg = surface(mut v, t.panel, 0.0, 0.0)
+    v.col("sidebar", ui.Box { h: .Fill, gap: 6.0, style: bg }) { mut v =>
         let name = if s.server == 0 { tr(s, .Dms) } else { server_name(s) }
-        label(mut v, "server", name, t.ink, 17.0, ui.FACE_SEMIBOLD)
-        if s.server == 0 {
-            control(mut v, "friends", tr(s, .Friends), .Fill, t, s.panel == .Friends, .Home)
-            control(mut v, "new-group", "New group", .Fill, t, false, .Create("group"))
-        } else {
-            v.row("server-tools", ui.Box { gap: 6.0 }) { mut v =>
-                control(mut v, "browse", "Browse", .Fill, t, false, .Open(.Browse))
-                control(mut v, "server-settings", "⚙", .Fixed(34.0), t, false, .Open(.ServerSettings))
+        let header = v.style(ui.Style { pad: ui.Insets.xy(12.0, 0.0) })
+        v.row("sidebar-top", ui.Box { h: .Fixed(50.0), style: header, align: .Center, gap: 2.0 }) { mut v =>
+            let text = ink(mut v, t.ink, 16.0, ui.FACE_BOLD)
+            v.text_box("server", name, .Fill, .Hug, text)
+            if s.server == 0 {
+                toolbar_button(mut v, "new-group", "+", "New group", t, false, .Create("group"))
+            } else {
+                toolbar_button(mut v, "server-settings", "⌄", "Server settings", t, false, .Open(.ServerSettings))
             }
-            control(mut v, "events", "Events", .Fill, t, false, .Open(.Events))
+            toolbar_button(mut v, "fold", "‹", "Fold channels", t, s.sidebar_folded, .ToggleSidebar)
         }
         rule(mut v, "sidebar-rule", t)
-        v.scroll("channel-list", ui.Box { h: .Fill }) { mut v =>
-            v.col("groups", ui.Box { gap: 5.0 }) { mut v =>
+        let list = v.style(ui.Style { pad: ui.Insets.xy(8.0, 0.0) })
+        v.scroll("channel-list", ui.Box { h: .Fill, style: list }) { mut v =>
+            v.col("groups", ui.Box { gap: 2.0 }) { mut v =>
                 if s.server == 0 {
+                    sidebar_item(mut v, "friends", "♙", tr(s, .Friends), t, s.panel == .Friends, .Home)
+                    sidebar_item(mut v, "switch", "⌕", "Find a conversation", t, false, .Open(.Switcher))
                     for channel in s.channels {
                         if channel.server_id < 0 {
                             channel_button(s, channel, t, mut v)
                         }
                     }
                 } else {
+                    sidebar_item(mut v, "browse", "☷", "Browse channels", t, false, .Open(.Browse))
+                    sidebar_item(mut v, "events", "▦", "Events", t, false, .Open(.Events))
                     category(s, "Text", ["text", "forum", "thread"], t, mut v)
                     category(s, "Voice", ["voice"], t, mut v)
                 }
@@ -122,25 +116,33 @@ fn sidebar(s: AppState, t: Chrome, mut v: ui.View<Action>) {
             caption(mut v, "voice-live", "Voice connected · simulated", t)
             control(mut v, "disconnect", "Disconnect", .Fill, t, false, .Voice(0))
         }
-        v.row("account", ui.Box { align: .Center, gap: 6.0 }) { mut v =>
+        let account = v.style(ui.Style { bg: .Some(t.rail), pad: ui.Insets.xy(8.0, 4.0) })
+        v.row("account", ui.Box { h: .Fixed(54.0), style: account, align: .Center, gap: 3.0 }) { mut v =>
             let me = person_name(s, 1)
             avatar(mut v, "my-profile", me, 32.0, t, true, .Profile(1))
             v.col("identity", ui.Box { gap: 1.0 }) { mut v =>
                 label(mut v, "me", me, t.ink, 14.0, ui.FACE_SEMIBOLD)
                 caption(mut v, "presence", preference(s, "presence", "Online"), t)
             }
-            control(mut v, "settings", "⚙", .Fixed(34.0), t, false, .Settings(0))
-        }
-        v.row("audio", ui.Box { gap: 6.0 }) { mut v =>
-            toggle_pref(s, "muted", "Mic muted", t, mut v)
-            toggle_pref(s, "deafened", "Deafen", t, mut v)
+            let muted = enabled(s, "muted")
+            let deafened = enabled(s, "deafened")
+            toolbar_button(mut v, "mute", "♩", if muted { "Unmute microphone" } else { "Mute microphone" }, t, muted,
+                .Pref("muted", if muted { "0" } else { "1" }))
+            toolbar_button(mut v, "deafen", "◕", if deafened { "Undeafen" } else { "Deafen" }, t, deafened,
+                .Pref("deafened", if deafened { "0" } else { "1" }))
+            toolbar_button(mut v, "settings", "⚙", tr(s, .Settings), t, false, .Settings(0))
         }
     }
 }
 
 fn category(s: AppState, name: str, kinds: [str], t: Chrome, mut v: ui.View<Action>) {
     let collapsed = s.collapsed == name
-    control(mut v, "category-${name}", if collapsed { "▸  ${name}" } else { "▾  ${name}" }, .Fill, t, false, .Category(name.clone()))
+    let group_style = v.style(ui.Style {
+        bg: .Some(ui.Color.clear()), hover_bg: .Some(t.raised), color: .Some(t.dim),
+        font: ui.Font.sized(12.0, ui.FACE_BOLD), pad: ui.Insets.xy(8.0, 0.0),
+    })
+    v.button_box("category-${name}", if collapsed { "▸  ${name}" } else { "▾  ${name}" },
+        .Fill, .Fixed(30.0), group_style, .Category(name.clone()))
     if collapsed { return }
     for channel in s.channels {
         if channel.server_id == s.server {
@@ -166,13 +168,7 @@ fn channel_button(s: AppState, channel: bloodycord.models.CachedChannel, t: Chro
         else if kind == "voice" { if s.voice == id { "  2" } else { "  0" } }
         else if s.channel == id && s.unread != 0 { "  ●" }
         else { "" }
-    let style = list_row_style(mut v, t, s.channel == id)
-    v.row("channel-${id}", ui.Box { h: .Fixed(32.0), style, align: .Center, gap: 8.0 }) { mut v =>
-        v.on_click(.Channel(id))
-        let icon_style = ink(mut v, t.dim, 20.0, ui.FACE_REGULAR)
-        v.text_box("kind", icon, .Fixed(20.0), .Hug, icon_style)
-        label(mut v, "channel-name", "${channel.name}${suffix}", t.ink, 16.0, ui.FACE_REGULAR)
-    }
+    sidebar_item(mut v, "channel-${id}", icon, "${channel.name}${suffix}", t, s.channel == id, .Channel(id))
     v.on_right_click(.ChannelSettings(id))
     v.on_input_masked(ui.InputMask.of(.Down), |move ev| {
         match ev.kind {
@@ -182,13 +178,31 @@ fn channel_button(s: AppState, channel: bloodycord.models.CachedChannel, t: Chro
     })
 }
 
+fn sidebar_item(mut v: ui.View<Action>, key: str, icon: str, name: str, t: Chrome, active: bool, move action: Action) {
+    let style = list_row_style(mut v, t, active)
+    v.row(key, ui.Box { h: .Fixed(32.0), style, align: .Center, gap: 7.0 }) { mut v =>
+        v.on_click(move action)
+        v.describe_label(name)
+        let icon_style = ink(mut v, t.dim, 19.0, ui.FACE_REGULAR)
+        v.text_box("kind", icon, .Fixed(20.0), .Hug, icon_style)
+        label(mut v, "name", name, if active { t.ink } else { t.dim }, 15.0,
+            if active { ui.FACE_BOLD } else { ui.FACE_REGULAR })
+    }
+}
+
 fn members(s: AppState, t: Chrome, mut v: ui.View<Action>) {
     let bg = surface(mut v, t.panel, 14.0, 0.0)
-    v.col("members", ui.Box { w: .Fixed(240.0), h: .Fill, style: bg, gap: 10.0 }) { mut v =>
-        label(mut v, "members-title", tr(s, .Members), t.ink, 17.0, ui.FACE_SEMIBOLD)
-        let spec = field_style(mut v, t)
-        v.field("filter-members", "Find a member", s.member_filter, spec, |move text| .MemberFilter(move text))
-        rule(mut v, "members-rule", t)
+    v.col("members", ui.Box { w: .Fixed(240.0), h: .Fill, style: bg, gap: 7.0 }) { mut v =>
+        let header = surface(mut v, t.panel, 0.0, 0.0)
+        v.row("roster-tools", ui.Box { h: .Fixed(32.0), style: header, align: .Center }) { mut v =>
+            let title = ink(mut v, t.dim, 12.0, ui.FACE_BOLD)
+            v.text_box("members-title", tr(s, .Members), .Fill, .Hug, title)
+            toolbar_button(mut v, "filter-toggle", "⌕", "Filter members", t, s.member_filter_open, .MemberFilterToggle)
+        }
+        if s.member_filter_open {
+            let spec = field_style(mut v, t)
+            v.field("filter-members", "Find a member", s.member_filter, spec, |move text| .MemberFilter(move text))
+        }
         v.scroll("member-list", ui.Box { h: .Fill }) { mut v =>
             v.col("member-groups", ui.Box { gap: 6.0 }) { mut v =>
                 caption(mut v, "mods", "MODERATORS", t)
@@ -225,7 +239,7 @@ fn member_row(s: AppState, id: i64, dot: str, t: Chrome, mut v: ui.View<Action>)
 
 fn list_row_style(mut v: ui.View<Action>, t: Chrome, active: bool) -> ui.StyleId {
     v.style(ui.Style {
-        bg: .Some(if active { ui.Color.mix_srgb(t.panel, t.accent, 0.27) } else { t.panel }),
+        bg: .Some(if active { t.raised } else { t.panel }),
         hover_bg: .Some(t.raised), pressed_bg: .Some(ui.Color.mix_srgb(t.panel, t.accent, 0.35)),
         pad: ui.Insets.xy(8.0, 0.0), radius: 6.0,
     })

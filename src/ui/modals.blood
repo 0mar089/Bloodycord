@@ -82,6 +82,16 @@ fn dialog_content(s: AppState, t: Chrome, mut v: ui.View<Action>) {
         }
         .Create => create_view(s, t, mut v)
         .Help => {
+            v.row("navigation-actions", ui.Box { gap: 6.0 }) { mut v =>
+                control(mut v, "back", "‹ Back", .Hug, t, false, .History(true))
+                control(mut v, "next", "Forward ›", .Hug, t, false, .History(false))
+                control(mut v, "switch", "Quick switch", .Hug, t, false, .Open(.Switcher))
+                control(mut v, "fold", if s.sidebar_folded { "Show channels" } else { "Fold channels" },
+                    .Hug, t, s.sidebar_folded, .ToggleSidebar)
+                control(mut v, "quit", "Quit", .Hug, t, false, .Quit)
+            }
+            caption(mut v, "local-mode", "Bloodycord · local workspace", t)
+            caption(mut v, "quit-key", "Ctrl+Q · Quit", t)
             for i in 0..SHORTCUTS.len() {
                 caption(mut v, "bind-${i}", "${preference(s, "key:${i}", DEFAULT_KEYS[i])}  ·  ${SHORTCUTS[i]}", t)
             }

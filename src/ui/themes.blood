@@ -13,10 +13,10 @@ pub struct Palette {
     pub success: u32 = 0x23a55a,
     pub light: bool = false,
 }
-pub const DEFAULT_THEME: str = "1"
+pub const DEFAULT_THEME: str = "21"
 
 pub fn palette(s: AppState) -> Palette {
-    let saved = std.num.parse_u64(preference(s, "theme", DEFAULT_THEME)) catch { _ => 1u64 }
+    let saved = std.num.parse_u64(preference(s, "theme", DEFAULT_THEME)) catch { _ => 21u64 }
     let choice = std.num.min(s.theme_preview ?? saved, PALETTES.len() - 1)
     let theme = PALETTES[choice]
     if s.theme_preview is .None && enabled(s, "custom_theme") {

@@ -1,6 +1,6 @@
 namespace bloodycord
 
-pub const PALETTES: [Palette; 21] = [
+pub const PALETTES: [Palette; 22] = [
     Palette { name: "Bloodstone", base: 0x19141e, panel: 0x221b28, accent: 0xff778e },
     Palette {
         name: "Bonfire", base: 0x313338, panel: 0x2b2d31, accent: 0x5865f2,
@@ -26,4 +26,9 @@ pub const PALETTES: [Palette; 21] = [
     Palette { name: "Ink", base: 0x121e32, panel: 0x1a2941, accent: 0x9dbbff },
     Palette { name: "Paper", base: 0xfff9f2, panel: 0xf4e8d9, accent: 0x8e3b2e, light: true },
     Palette { name: "Mint", base: 0xeef8ee, panel: 0xd9eee0, accent: 0x186847, light: true },
+    Palette {
+        name: "Ember", base: 0x202126, panel: 0x191a1e, accent: 0xffb94e,
+        rail: .Some(0x121317), ink: .Some(0xf0f0f3), dim: .Some(0xa6a7b3),
+        composer: .Some(0x2b2c33),
+    },
 ]

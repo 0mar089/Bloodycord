@@ -186,12 +186,17 @@ pub fn update(mut s: AppState, move msg: Action, mut cmds: ui.Cmds<Action>) need
         }
         .Jump(id) => jump(mut s, id)?
         .Members => s.members = !s.members
+        .MemberFilterToggle => {
+            s.member_filter_open = !s.member_filter_open
+            if !s.member_filter_open { s.member_filter = "" }
+        }
         .MemberFilter(text) => s.member_filter = move text
         .Pick(picker) => {
             s.picker = if s.picker == picker { .Closed } else { picker }
             s.picker_filter = ""
         }
         .PickerFilter(text) => s.picker_filter = move text
+        .ComposerTools => s.composer_tools = !s.composer_tools
         .Preview => s.preview = !s.preview
         .Query(text) => {
             s.query = move text

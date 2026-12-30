@@ -72,12 +72,27 @@ pub fn control(mut v: ui.View<Action>, key: str, value: str, w: ui.Sizing, t: Ch
     })
     v.button_box(key, value, w, .Fixed(34.0), style, move action)
 }
+pub fn toolbar_button(mut v: ui.View<Action>, key: str, glyph: str, hint: str, t: Chrome, active: bool, move action: Action) {
+    let style = v.style(ui.Style {
+        bg: .Some(ui.Color.clear()), hover_bg: .Some(t.raised), pressed_bg: .Some(t.edge),
+        color: .Some(if active { t.accent } else { t.dim }), hover_color: .Some(t.ink),
+        radius: 5.0, text_align: .Some(.Center), text_trim: .Cap,
+        font: ui.Font.sized(18.0, ui.FACE_SEMIBOLD),
+    })
+    v.button_box(key, glyph, .Fixed(30.0), .Fixed(30.0), style, move action)
+    v.describe_label(hint)
+}
+
 pub fn field_style(mut v: ui.View<Action>, t: Chrome) -> ui.FieldSpec {
-    field_surface(mut v, t, t.rail, 38.0)
+    field_surface(mut v, t, t.rail, 34.0)
 }
 
 pub fn composer_field(mut v: ui.View<Action>, t: Chrome) -> ui.FieldSpec {
-    field_surface(mut v, t, t.composer, 44.0)
+    let style = v.style(ui.Style {
+        bg: .Some(t.composer), color: .Some(t.ink), caret_ink: .Some(t.accent),
+        pad: ui.Insets.xy(6.0, 0.0), font: ui.Font.sized(t.size, ui.FACE_REGULAR),
+    })
+    ui.FieldSpec { style, h: .Fixed(44.0) }
 }
 
 fn field_surface(mut v: ui.View<Action>, t: Chrome, bg: ui.Color, height: f32) -> ui.FieldSpec {
