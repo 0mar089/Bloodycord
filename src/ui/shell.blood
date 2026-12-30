@@ -19,7 +19,7 @@ pub fn shell(s: AppState, mut v: ui.View<Action>) {
                 if s.panel == .Profile { profile_popover(s, t, mut v) }
                 else if s.panel != .Chat && s.panel != .Friends { overlay(s, t, mut v) }
             }
-            if s.members && s.panel == .Chat && v.vp().w >= 1000.0 {
+            if s.members && (s.panel == .Chat || s.panel == .Profile) && v.vp().w >= 1000.0 {
                 members(s, t, mut v)
             }
         }

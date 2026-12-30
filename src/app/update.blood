@@ -342,6 +342,10 @@ pub fn update(mut s: AppState, move msg: Action, mut cmds: ui.Cmds<Action>) need
         .SidebarHoverElapsed(generation, inside) => {
             if s.sidebar_folded && generation == s.sidebar_generation { s.sidebar_open = inside }
         }
+        .MessageHover(id, inside) => {
+            if inside { s.hovered_message = id }
+            else if s.hovered_message == id { s.hovered_message = 0 }
+        }
         .FlushEffects | .Quit => {}
         .Copy(_) => {}
         .ReadServer(id) => {

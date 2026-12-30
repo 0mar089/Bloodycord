@@ -38,6 +38,7 @@ pub struct AppState {
     pub total: i64 = 0,
     pub cache_start: i64 = 0,
     pub revisions: u64 = 0,
+    pub hovered_message: i64 = 0,
     pub highlight: i64 = 0,
     pub friend_tab: u64 = 0,
     pub voice: i64 = 0,
