@@ -29,6 +29,10 @@ round() {
         echo "== $mode $flags"
         timeout 40 "$work/check" "$port" "$work/$port/ca.pem" "$mode"
     done
+    if [ -z "$flags" ]; then
+        # The open server must have been subscribed to.
+        curl -sk "https://localhost:$port/stats" | grep -q '"watched": \["2000000000000000001"'
+    fi
     kill "$server"; wait "$server" 2>/dev/null || true
     port=$((port + 1))
 }

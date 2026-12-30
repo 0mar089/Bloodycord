@@ -6,6 +6,8 @@ pub enum Command {
     Start, SignIn, Cancel, SignOut, History(i64),
     /// A message the user typed. `reply` is 0 unless it answers another one.
     Send { channel: i64, content: str, reply: i64 },
+    /// The server on screen.
+    Watch(i64),
     Stop,
 }
 
@@ -48,7 +50,7 @@ pub fn work(commands: std.sync.Channel<Command>, notices: std.sync.Channel<Notic
                 }
                 .SignIn => token = sign_in(commands, notices, at)
                 .SignOut => { bloodycord.keyring.clear(); tell(notices, .SignedOut) }
-                .Cancel | .History(_) | .Send { .. } => ()
+                .Cancel | .History(_) | .Send { .. } | .Watch(_) => ()
             }
             continue
         }
@@ -153,6 +155,9 @@ fn converse(token: str, mut conn: http.WsConn, commands: std.sync.Channel<Comman
                     bloodycord.api.HistoryError.NoAccess => tell(notices, .HistoryFailed { channel, reason: "You don't have access to this channel's messages." })
                     bloodycord.api.HistoryError.Unavailable => tell(notices, .HistoryFailed { channel, reason: "Couldn't load messages. Showing saved ones." })
                 }
+            }
+            .Ok(.Watch(server)) => {
+                if !bloodycord.tls_ws.send(mut conn, bloodycord.gateway.watch(server)) { return .Dropped }
             }
             .Ok(.Send { channel, content, reply }) => {
                 try {

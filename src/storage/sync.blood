@@ -310,6 +310,8 @@ pub fn request_history(mut s: AppState, id: i64) {
     let kind = channel_kind(s, id)
     if linked(s) && bloodycord.discord.is_synced(id) && (kind == "text" || kind == "dm" || kind == "group") {
         s.outbox.push(.History(id))
+        let server = server_of(s, id)
+        if bloodycord.discord.is_synced(server) { s.outbox.push(.Watch(server)) }
     }
 }
 

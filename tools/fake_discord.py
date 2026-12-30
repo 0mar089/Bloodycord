@@ -160,6 +160,8 @@ async def gateway(request):
         if packet["op"] == 1:
             state["beats"] += 1
             await ws.send_json({"op": 11})
+        elif packet["op"] == 37:
+            state.setdefault("watched", []).extend(packet["d"]["subscriptions"])
         elif packet["op"] == 2:
             if packet["d"]["token"] != TOKEN or "--revoked" in FLAGS:
                 await ws.close(code=4004)
@@ -174,7 +176,7 @@ async def gateway(request):
 
 
 async def stats(_request):
-    return web.json_response({"beats": state["beats"], "sent": state.get("sent", 0)})
+    return web.json_response({"beats": state["beats"], "sent": state.get("sent", 0), "watched": state.get("watched", [])})
 
 
 FOLDER.mkdir(parents=True, exist_ok=True)
