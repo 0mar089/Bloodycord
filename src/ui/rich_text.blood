@@ -1,0 +1,150 @@
+/// Message text: wraps mixed styles word by word on a 22 px line.
+namespace bloodycord
+
+fn clock_text(s: AppState, timestamp: i64) -> str {
+    let stamp = if timestamp < 0 { 0i64 } else { timestamp }
+    let hour = (stamp / 3600) % 24
+    let minute = (stamp / 60) % 60
+    let sec = stamp % 60
+    let mm = if minute < 10 { "0${minute}" } else { "${minute}" }
+    let ss = if !enabled(s, "seconds") { "" } else if sec < 10 { ":0${sec}" } else { ":${sec}" }
+    if enabled(s, "twelve_hour") {
+        "${if hour % 12 == 0 { 12i64 } else { hour % 12 }}:${mm}${ss} ${if hour < 12 { "AM" } else { "PM" }} UTC"
+    } else {
+        "${if hour < 10 { "0${hour}" } else { "${hour}" }}:${mm}${ss} UTC"
+    }
+}
+
+struct Span { text: str, mark: Mark, width: f32 }
+
+fn mark_font(mark: Mark, size: f32) -> ui.Font {
+    match mark {
+        .Bold => ui.Font.sized(size, FACE_BOLD)
+        // The toolkit can't select an italic face by family, so emphasis uses the medium weight.
+        .Emphasis | .Mention => ui.Font.sized(size, FACE_MEDIUM)
+        .Code | .CodeBlock => ui.Font.sized(size * 0.875, ui.FACE_MONO)
+        _ => ui.Font.sized(size, FACE_REGULAR)
+    }
+}
+
+fn mark_pad(mark: Mark) -> f32 {
+    match mark { .Code => 4.0, .Mention | .Spoiler => 2.0, _ => 0.0 }
+}
+
+pub fn markdown_view(content: str, id: i64, revealed: bool, width: f32, t: Chrome, mut v: ui.View<Action>) {
+    let parts = markdown(content)
+    let line_h = std.num.max(bloodycord.tokens.LINE_MESSAGE, t.size * 1.375)
+    if parts.len() == 1 && parts[0].mark == .Text {
+        let font = ui.Font.sized(t.size, FACE_REGULAR)
+        font.line_height = line_h
+        font.trim_line_height = false
+        let style = v.style(ui.Style { color: .Some(t.ink), font })
+        v.text("markdown", parts[0].text, style)
+        return
+    }
+    v.col("markdown", ui.Box {}) { mut v =>
+        let line: Vec<Span> = []
+        let used: f32 = 0.0
+        let row: u64 = 0
+        for part in parts {
+            if part.mark == .CodeBlock {
+                if !line.is_empty() { text_line(mut v, row, line, id, revealed, line_h, t); row += 1; line = []; used = 0.0 }
+                code_block(mut v, row, part.text.trim(), t)
+                row += 1
+                continue
+            }
+            let font = mark_font(part.mark, t.size)
+            let pad = mark_pad(part.mark) * 2.0
+            let segments = part.text.split("\n")
+            for k in 0..segments.len() {
+                if k > 0 { text_line(mut v, row, line, id, revealed, line_h, t); row += 1; line = []; used = 0.0 }
+                let run = ""
+                let run_w: f32 = 0.0
+                for word in words_of(segments[k]) {
+                    let joined = "${run}${word}"
+                    let joined_w = v.measure_text(joined, font)
+                    if used + pad + joined_w > width && (used > 0.0 || !run.is_empty()) {
+                        if !run.is_empty() { line.push(Span { text: run.clone(), mark: part.mark, width: run_w }) }
+                        text_line(mut v, row, line, id, revealed, line_h, t)
+                        row += 1
+                        line = []
+                        used = 0.0
+                        run = word.clone()
+                        run_w = v.measure_text(run, font)
+                    } else {
+                        run = joined
+                        run_w = joined_w
+                    }
+                }
+                if !run.is_empty() {
+                    line.push(Span { text: run, mark: part.mark, width: run_w })
+                    used += run_w + pad
+                }
+            }
+        }
+        if !line.is_empty() { text_line(mut v, row, line, id, revealed, line_h, t) }
+    }
+}
+
+/// Splits after each space, so every word keeps its trailing space.
+fn words_of(text: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let from: u64 = 0
+    for i in 0..text.len() {
+        if text.byte(i) == ' ' {
+            out.push(text[from..i + 1].clone())
+            from = i + 1
+        }
+    }
+    if from < text.len() { out.push(text[from..text.len()].clone()) }
+    out
+}
+
+fn text_line(mut v: ui.View<Action>, row: u64, spans: Vec<Span>, id: i64, revealed: bool, line_h: f32, t: Chrome) {
+    v.row("line-${row}", ui.Box { h: .Fixed(line_h), align: .Center }) { mut v =>
+        for i in 0..spans.len() {
+            let span = spans[i]
+            let hidden = span.mark == .Spoiler && !revealed
+            let bg = match span.mark {
+                .Code => t.panel
+                .Mention => t.mention_bg
+                .Spoiler => if hidden { t.popover } else { t.selected }
+                _ => ui.Color.clear()
+            }
+            let color = match span.mark { .Mention => t.mention_text, .Link => t.link, .Spoiler => if hidden { t.popover } else { t.ink }, _ => t.ink }
+            let pad = mark_pad(span.mark)
+            let font = mark_font(span.mark, t.size)
+            font.line_height = line_h
+            font.trim_line_height = false
+            let box = v.style(ui.Style { bg: .Some(bg), radius: 4.0, pad: ui.Insets.xy(pad, 0.0) })
+            let text = v.style(ui.Style { color: .Some(color), font })
+            v.row("span-${i}", ui.Box { w: .Fixed(span.width + pad * 2.0), h: .Fixed(line_h), style: box }) { mut v =>
+                if span.mark == .Underline {
+                    let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(0.0, line_h * 0.82, span.width, 1.0), fill: color })
+                }
+                if span.mark == .Strike {
+                    let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(0.0, line_h * 0.52, span.width, 1.0), fill: color })
+                }
+                if span.mark == .Spoiler {
+                    v.on_click(.Reveal(id))
+                    v.describe_label(if hidden { "Spoiler, click to reveal" } else { "Hide spoiler" })
+                }
+                if span.mark == .Link {
+                    v.on_click(.Copy(span.text.trim()))
+                    v.describe_label("Copy link")
+                }
+                v.text_box("text", span.text, .Fill, .Fixed(line_h), text)
+            }
+        }
+    }
+}
+
+fn code_block(mut v: ui.View<Action>, row: u64, code: str, t: Chrome) {
+    let frame = v.style(ui.Style { bg: .Some(t.panel), border: .Some(t.rail), border_w: 1.0, radius: 4.0, pad: ui.Insets.all(8.0) })
+    let font = ui.Font.sized(14.0, ui.FACE_MONO)
+    font.line_height = 18.0
+    font.trim_line_height = false
+    let style = v.style(ui.Style { color: .Some(t.ink), font })
+    v.spacer("code-gap-${row}", .Fill, .Fixed(4.0))
+    v.col("code-${row}", ui.Box { style: frame }) { mut v => v.text("code", code, style) }
+}

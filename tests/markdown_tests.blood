@@ -6,6 +6,8 @@ test "markdown classifies runs without splitting Unicode" {
     assert parts[2].mark == .Spoiler && parts[2].text == "áé"
     assert parts[4].mark == .Mention && parts[4].text == "@Omar"
     assert parts[6].mark == .Code
+    let link = markdown("ver https://example.com/a_b_c ya")
+    assert link.len() == 3 && link[1].mark == .Link && link[1].text == "https://example.com/a_b_c"
     let broken = markdown("夜 **")
     assert broken.len() == 1 && broken[0].text == "夜 **"
 }

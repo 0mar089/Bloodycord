@@ -1,7 +1,7 @@
 namespace bloodycord
 
 @derive(Copy, Eq)
-pub enum Mark { Text, Bold, Emphasis, Strike, Underline, Code, CodeBlock, Spoiler, Mention, Quote }
+pub enum Mark { Text, Bold, Emphasis, Strike, Underline, Code, CodeBlock, Spoiler, Mention, Quote, Link }
 pub struct Fragment { pub text: str, pub mark: Mark }
 
 pub fn markdown(source: str) -> Vec<Fragment> {
@@ -41,6 +41,15 @@ pub fn markdown(source: str) -> Vec<Fragment> {
                 start = i
                 continue
             }
+        }
+        if (i == 0 || source.byte(i - 1) <= 32) && (tail.starts_with("https://") || tail.starts_with("http://")) {
+            let end = i
+            while end < source.len() && source.byte(end) > 32 { end += 1 }
+            if start < i { out.push(Fragment { text: source[start..i].clone(), mark: .Text }) }
+            out.push(Fragment { text: source[i..end].clone(), mark: .Link })
+            i = end
+            start = i
+            continue
         }
         i += 1
     }

@@ -13,7 +13,7 @@ pub fn composer(s: AppState, t: Chrome, mut v: ui.View<Action>) {
                 control(mut v, "cancel", "Cancel", .Hug, t, false, .Reply(0))
             }
         }
-        if s.preview && !s.draft.is_empty() { markdown_view(s.draft, 0, s.reveal == 0, t, mut v) }
+        if s.preview && !s.draft.is_empty() { markdown_view(s.draft, 0, s.reveal == 0, 600.0, t, mut v) }
         if s.picker != .Closed { picker_view(s, t, mut v) }
         if s.draft.ends_with("@") || s.draft.ends_with("#") || s.draft == "/" {
             v.row("suggest", ui.Box { gap: 6.0 }) { mut v =>
