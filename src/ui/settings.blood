@@ -149,15 +149,37 @@ fn themes_view(s: AppState, t: Chrome, mut v: ui.View<Action>) {
         control(mut v, "rollback", "Roll back", .Hug, t, false, .Pref("theme", preference(s, "previous_theme", DEFAULT_THEME)))
         control(mut v, "reset", "Reset theme", .Hug, t, false, .RestoreTheme)
     }
-    for i in 0..PALETTES.len() {
-        let p = PALETTES[i]
-        v.row("theme-${i}", ui.Box { gap: 7.0, align: .Center }) { mut v =>
-            let swatch = surface(mut v, ui.Color.from_rgb(p.accent, 1.0), 0.0, 5.0)
-            v.rect("swatch", ui.Box { w: .Fixed(22.0), h: .Fixed(22.0), style: swatch })
-            label(mut v, "name", p.name, t.ink, 14.0, ui.FACE_SEMIBOLD)
-            v.space()
-            control(mut v, "try", "Try 30s", .Hug, t, s.theme_preview == .Some(i), .TryTheme(i))
-            control(mut v, "apply", "Apply", .Hug, t, preference(s, "theme", DEFAULT_THEME) == "${i}", .Theme(i))
+    let tracks: Vec<ui.GridTrack> = [.Fixed(150.0)]
+    if v.vp().w >= 870.0 { tracks.push(.Fixed(150.0)) }
+    if v.vp().w >= 1080.0 { tracks.push(.Fixed(150.0)) }
+    let saved = preference(s, "theme", DEFAULT_THEME)
+    v.grid("theme-gallery", ui.Box { gap: 10.0 }, tracks) { mut v =>
+        for i in 0..PALETTES.len() {
+            let p = PALETTES[i]
+            let active = saved == "${i}"
+            let preview = s.theme_preview == .Some(i)
+            let tile = v.style(ui.Style {
+                bg: .Some(t.rail), border: .Some(if active || preview { t.accent } else { t.edge }),
+                border_w: 1.0, radius: 8.0, pad: ui.Insets.all(7.0),
+            })
+            v.col("theme-${i}", ui.Box { w: .Fixed(150.0), style: tile, gap: 6.0 }) { mut v =>
+                let base = surface(mut v, ui.Color.from_rgb(p.base, 1.0), 0.0, 4.0)
+                let panel = surface(mut v, ui.Color.from_rgb(p.panel, 1.0), 0.0, 0.0)
+                let accent = surface(mut v, ui.Color.from_rgb(p.accent, 1.0), 0.0, 4.0)
+                v.row("miniature", ui.Box { h: .Fixed(58.0), style: base, align: .Center, gap: 8.0 }) { mut v =>
+                    v.rect("sidebar", ui.Box { w: .Fixed(34.0), h: .Fill, style: panel })
+                    v.col("chat", ui.Box { gap: 7.0 }) { mut v =>
+                        v.rect("line-one", ui.Box { w: .Fixed(62.0), h: .Fixed(5.0), style: panel })
+                        v.rect("line-two", ui.Box { w: .Fixed(46.0), h: .Fixed(5.0), style: panel })
+                        v.rect("input", ui.Box { w: .Fixed(70.0), h: .Fixed(8.0), style: accent })
+                    }
+                }
+                label(mut v, "name", p.name, t.ink, 13.0, ui.FACE_SEMIBOLD)
+                v.row("actions", ui.Box { gap: 4.0 }) { mut v =>
+                    control(mut v, "try", "Try", .Hug, t, preview, .TryTheme(i))
+                    control(mut v, "apply", if active { "Active" } else { "Apply" }, .Hug, t, active, .Theme(i))
+                }
+            }
         }
     }
 }

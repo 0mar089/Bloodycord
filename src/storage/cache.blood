@@ -30,6 +30,25 @@ pub fn prepare_local() needs { sql.Db } fails { sql.Error } {
                 INSERT OR IGNORE INTO messages(id,channel_id,author_id,content,timestamp) SELECT -1004,id,101,'Here is a spoiler: ||there is no network connection||',1700000103 FROM channels WHERE id=-2;
                 INSERT OR IGNORE INTO messages(id,channel_id,author_id,content,timestamp) SELECT -1005,id,102,'Night shift is open. Try `/poll` in the composer.',1700000104 FROM channels WHERE id=-3;",
         },
+        sql.Migration {
+            version: 5,
+            name: "expand_untouched_demo_chat",
+            up: "WITH demo(author_id, content, timestamp) AS (VALUES
+                    (101, 'The first set of sketches is up in #workbench.', 1700000220),
+                    (101, 'I tried the warm accent against a darker canvas this time.', 1700000240),
+                    (100, 'The amber works nicely with the new rail.', 1700000290),
+                    (100, 'Can we keep the conversation view this quiet?', 1700000310),
+                    (102, 'Yes. Pins, people and search can stay in the header.', 1700000360),
+                    (102, 'Formatting can open from the composer when we need it.', 1700000380),
+                    (101, 'I have a **second sketch** ready for tomorrow.', 1700000440),
+                    (100, 'Great. I will add a note to the workbench.', 1700000490),
+                    (100, 'Leave the sample thread here so we can test it again.', 1700000510)
+                )
+                INSERT INTO messages(channel_id,author_id,content,timestamp)
+                SELECT 1,author_id,content,timestamp FROM demo
+                WHERE (SELECT count(*) FROM messages WHERE channel_id=1) = 5
+                  AND EXISTS (SELECT 1 FROM messages WHERE id=1 AND channel_id=1 AND content='Welcome to Blood Labs');",
+        },
     ])?
 }
 

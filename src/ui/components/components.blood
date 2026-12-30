@@ -103,14 +103,25 @@ fn field_surface(mut v: ui.View<Action>, t: Chrome, bg: ui.Color, height: f32) -
     })
     ui.FieldSpec { style, h: .Fixed(height) }
 }
-pub fn avatar(mut v: ui.View<Action>, key: str, name: str, size: f32, t: Chrome, own: bool, move action: Action) {
-    let fill = ui.Color.mix_srgb(t.rail, t.accent, if own { 0.7 } else { 0.38 })
+pub fn avatar(mut v: ui.View<Action>, key: str, name: str, size: f32, t: Chrome, id: i64) {
+    let badge: (str, u32) = match id {
+        1 => ("◆", 0xbb475f)
+        100 => ("✦", 0x156c76)
+        101 => ("◈", 0x7451a2)
+        102 => ("✿", 0xac6550)
+        200 => ("◐", 0x355d93)
+        201 => ("✷", 0x4f7754)
+        _ => (initials(name), 0x49556c)
+    }
+    let (mark, tone) = move badge
+    let fill = ui.Color.from_rgb(tone, 1.0)
     let style = v.style(ui.Style {
-        bg: .Some(fill), hover_bg: .Some(ui.Color.mix_srgb(fill, t.accent, 0.35)),
+        bg: .Some(fill), hover_bg: .Some(ui.Color.mix_srgb(fill, t.ink, 0.18)),
         radius: size / 2.0, text_align: .Some(.Center), text_trim: .Cap,
-        color: .Some(t.ink), font: ui.Font.sized(16.0, ui.FACE_BOLD),
+        color: .Some(ui.Color.from_rgb(0xfaf8f5, 1.0)), font: ui.Font.sized(size * 0.48, ui.FACE_BOLD),
     })
-    v.button_box(key, initials(name), .Fixed(size), .Fixed(size), style, move action)
+    v.button_box(key, mark, .Fixed(size), .Fixed(size), style, .Profile(id))
+    v.describe_label("Profile: ${name}")
 }
 
 pub fn initials(name: str) -> str {

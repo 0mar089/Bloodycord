@@ -119,7 +119,7 @@ fn sidebar(s: AppState, t: Chrome, mut v: ui.View<Action>) {
         let account = v.style(ui.Style { bg: .Some(t.rail), pad: ui.Insets.xy(8.0, 4.0) })
         v.row("account", ui.Box { h: .Fixed(54.0), style: account, align: .Center, gap: 3.0 }) { mut v =>
             let me = person_name(s, 1)
-            avatar(mut v, "my-profile", me, 32.0, t, true, .Profile(1))
+            avatar(mut v, "my-profile", me, 32.0, t, 1)
             v.col("identity", ui.Box { gap: 1.0 }) { mut v =>
                 label(mut v, "me", me, t.ink, 14.0, ui.FACE_SEMIBOLD)
                 caption(mut v, "presence", preference(s, "presence", "Online"), t)
@@ -229,7 +229,7 @@ fn member_row(s: AppState, id: i64, dot: str, t: Chrome, mut v: ui.View<Action>)
     if s.member_filter.is_empty() || name.contains(s.member_filter) {
         let style = list_row_style(mut v, t, false)
         v.row("member-${id}", ui.Box { h: .Fixed(32.0), style, align: .Center, gap: 8.0 }) { mut v =>
-            avatar(mut v, "face", name, 32.0, t, id == 1, .Profile(id))
+            avatar(mut v, "face", name, 32.0, t, id)
             let name_style = ink(mut v, t.ink, 16.0, ui.FACE_REGULAR)
             v.text_box("name", name, .Fill, .Hug, name_style)
             label(mut v, "presence", dot, if dot == "●" { t.success } else { t.dim }, 12.0, ui.FACE_REGULAR)
