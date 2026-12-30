@@ -1,22 +1,27 @@
 namespace bloodycord
 
 pub fn sample_metrics(mut s: AppState) needs { std.sys.Fs, std.sys.Env } {
-    let status = std.sys.Fs.read_text("/proc/self/status") catch { _ => "" }
-    for line in status.lines() {
-        if line.starts_with("VmRSS:") { s.rss = line[6..line.len()].trim() }
-    }
-    let stat = std.sys.Fs.read_text("/proc/self/schedstat") catch { _ => "" }
-    let count = stat.find(" ") catch { _ => 0u64 }
-    let now = std.perf.now_ns()
-    if count > 0 {
-        let cpu = std.num.parse_u64(stat[0..count]) catch { _ => 0u64 }
-        if s.cpu_time > 0 && now > s.cpu_time && cpu >= s.cpu_prev {
-            let percent = (cpu - s.cpu_prev).to_f64() * 100.0 / (now - s.cpu_time).to_f64()
-            let tenths = (percent * 10.0).to_u64()
-            s.cpu = "${tenths / 10}.${tenths % 10}% (one logical core)"
+    if std.os.linux() {
+        let status = std.sys.Fs.read_text("/proc/self/status") catch { _ => "" }
+        for line in status.lines() {
+            if line.starts_with("VmRSS:") { s.rss = line[6..line.len()].trim() }
         }
-        s.cpu_prev = cpu
-        s.cpu_time = now
+        let stat = std.sys.Fs.read_text("/proc/self/schedstat") catch { _ => "" }
+        let count = stat.find(" ") catch { _ => 0u64 }
+        let now = std.perf.now_ns()
+        if count > 0 {
+            let cpu = std.num.parse_u64(stat[0..count]) catch { _ => 0u64 }
+            if s.cpu_time > 0 && now > s.cpu_time && cpu >= s.cpu_prev {
+                let percent = (cpu - s.cpu_prev).to_f64() * 100.0 / (now - s.cpu_time).to_f64()
+                let tenths = (percent * 10.0).to_u64()
+                s.cpu = "${tenths / 10}.${tenths % 10}% (one logical core)"
+            }
+            s.cpu_prev = cpu
+            s.cpu_time = now
+        }
+    } else {
+        s.rss = "unavailable on ${std.os.target()}"
+        s.cpu = "unavailable on ${std.os.target()}"
     }
     let db = bloodycord.storage.database_path()
     let bytes = std.sys.Fs.lstat(db) catch { _ => return }

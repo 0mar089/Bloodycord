@@ -2,7 +2,7 @@
 set -eu
 
 root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
-PATH="$HOME/.blood/bin:$PATH"
+if [ -d "${HOME:-}/.blood/bin" ]; then PATH="$HOME/.blood/bin:$PATH"; fi
 bench_dir=$(mktemp -d)
 binary=${1:-"$bench_dir/bloodycord"}
 pid=
@@ -16,6 +16,10 @@ blood --version
 BLOODYCORD_DATA_DIR="$bench_dir/data" "$binary" >"$bench_dir/window.log" 2>&1 &
 pid=$!
 sleep 2
+if [ "$(uname -s)" != Linux ]; then
+    printf 'RSS not measured: /proc is Linux-only; use the native profiler on this host.\n'
+    exit 0
+fi
 if ! kill -0 "$pid" 2>/dev/null || [ ! -r "/proc/$pid/status" ]; then
     printf 'RSS not measured. See %s/window.log\n' "$bench_dir"
     exit 1

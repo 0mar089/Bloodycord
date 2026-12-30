@@ -1,2 +1,13 @@
-#!/bin/sh
-exec clang-19 -DUI_LINUX_HAS_WGPU=1 "$@"
+#!/usr/bin/env sh
+set -eu
+
+compiler="${BLOOD_CLANG:-}"
+if [ -z "$compiler" ]; then
+    if command -v clang-19 >/dev/null 2>&1; then
+        compiler=clang-19
+    else
+        compiler=clang
+    fi
+fi
+
+exec "$compiler" -DUI_LINUX_HAS_WGPU=1 "$@"
