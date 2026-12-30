@@ -17,11 +17,11 @@ Package {
             "bloodycord_rsa_new", "bloodycord_rsa_free", "bloodycord_rsa_spki",
             "bloodycord_rsa_decrypt", "bloodycord_rsa_encrypt", "bloodycord_sha256",
         ]
-        linux: Link {
+        common: Link {
             c_sources: ["src/platform/native/session_crypto.c"]
             c_flags: ["-std=c11", "-Wall", "-Wextra", "-O2"]
-            libs: ["crypto"]
         }
+        linux: Link { libs: ["crypto"] }
     }
     grants: [
         Grant { source: .Blood, via: ["http", "schedule"], caps: [.Clock] }

@@ -85,10 +85,14 @@ fn welcome_text(mut v: ui.View<Action>, key: str, value: str, t: Chrome) {
 }
 
 fn primary_button(mut v: ui.View<Action>, key: str, value: str, t: Chrome, move action: Action) {
+    wide_button(mut v, key, value, t.accent, ui.Color.from_rgb(0xffffff, 1.0), t, move action)
+}
+
+fn wide_button(mut v: ui.View<Action>, key: str, value: str, fill: ui.Color, text: ui.Color, t: Chrome, move action: Action) {
     let style = v.style(ui.Style {
-        bg: .Some(t.accent), hover_bg: .Some(ui.Color.mix_srgb(t.accent, t.ink, 0.16)),
-        color: .Some(ui.Color.from_rgb(0xffffff, 1.0)), radius: 8.0,
-        text_align: .Some(.Center), font: ui.Font.sized(15.0, ui.FACE_BOLD),
+        bg: .Some(fill), hover_bg: .Some(ui.Color.mix_srgb(fill, t.ink, 0.16)),
+        color: .Some(text), radius: 8.0, text_align: .Some(.Center), text_trim: .Cap,
+        font: ui.Font.sized(15.0, ui.FACE_BOLD),
     })
     v.button_box(key, value, .Fill, .Fixed(42.0), style, move action)
 }
@@ -119,6 +123,6 @@ fn local_welcome(t: Chrome, es: bool, mut v: ui.View<Action>) {
         heading(mut v, "preview-title", if es { "Vista local" } else { "Local preview" }, t)
         label(mut v, "preview-details", if es { "Abre el chat de ejemplo sin conexión." }
             else { "Open the sample chat offline." }, t.dim, 14.0, ui.FACE_REGULAR)
-        control(mut v, "preview", if es { "Entrar sin conexión" } else { "Continue offline" }, .Fill, t, false, .EnterLocalPreview)
+        wide_button(mut v, "preview", if es { "Entrar sin conexión" } else { "Continue offline" }, t.raised, t.ink, t, .EnterLocalPreview)
     }
 }

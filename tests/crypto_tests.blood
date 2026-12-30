@@ -1,6 +1,7 @@
 namespace bloodycord.crypto_tests
 
 test "RSA session key round-trips OAEP data and rejects tampering" {
+    if !std.os.linux() { return }
     provide { bloodycord.rsa.Native } {
         let key = bloodycord.rsa.KeyPair.generate()?
         defer key.close()

@@ -91,37 +91,45 @@ fn message_window(s: AppState, t: Chrome, mut v: ui.View<Action>) {
                 }
             }
         }
-        v.scroll("history-window", ui.Box { h: .Fill, style: feed }) { mut v =>
-            v.col("feed", ui.Box { gap: 0.0 }) { mut v =>
-                if s.total == 0 {
-                    heading(mut v, "empty", "#  ${channel_name(s, s.channel)}", t)
-                    caption(mut v, "start", if linked(s) { "No messages to show here yet." } else { "Start the conversation with a local message." }, t)
-                }
-                let first = std.num.max(0i64, s.page - s.cache_start).to_u64()
-                let end = std.num.min(s.rows.len(), first + visible_count(s).to_u64())
-                if s.page == 0 && s.total > 0 {
-                    v.row("history-edge", ui.Box { h: .Fixed(52.0), align: .Center, justify: .Center }) { mut v =>
-                        caption(mut v, "start", if linked(s) { "Showing the latest messages." } else { "This is the beginning of ${channel_name(s, s.channel)}." }, t)
-                    }
-                }
-                for i in first..end {
-                    let row = s.rows[i]
-                    if enabled(s, "ignore:${row.author_id}") { continue }
-                    let day = utc_day(row.timestamp)
-                    let new_day = i == first || utc_day(s.rows[i - 1].timestamp) != day
-                    if new_day { date_divider(mut v, t, row.id, day) }
-                    let grouped = !new_day && s.rows[i - 1].author_id == row.author_id &&
-                        row.timestamp >= s.rows[i - 1].timestamp &&
-                        row.timestamp - s.rows[i - 1].timestamp <= 300
-                    if !grouped {
-                        v.spacer("between-${row.id}", .Fill, .Fixed(if enabled(s, "compact") { 3.0 } else { 10.0 }))
-                    }
-                    message_row(s, row, grouped, t, mut v)
-                }
-            }
+        // At the newest page, rows rest on the composer so tall messages never hide the last one.
+        if s.page + visible_count(s) >= s.total && s.total > 0 {
+            let latest = v.style(ui.Style { pad: ui.Insets.xy(8.0, 8.0), clip_children: true })
+            v.col("latest-window", ui.Box { h: .Fill, justify: .End, style: latest }) { mut v => feed_rows(s, t, mut v) }
+        } else {
+            v.scroll("history-window", ui.Box { h: .Fill, style: feed }) { mut v => feed_rows(s, t, mut v) }
         }
     }
     v.on_input_masked(ui.InputMask.of(.Wheel), scroll_messages)
+}
+
+fn feed_rows(s: AppState, t: Chrome, mut v: ui.View<Action>) {
+    v.col("feed", ui.Box { gap: 0.0 }) { mut v =>
+        if s.total == 0 {
+            heading(mut v, "empty", "#  ${channel_name(s, s.channel)}", t)
+            caption(mut v, "start", if linked(s) { "No messages to show here yet." } else { "Start the conversation with a local message." }, t)
+        }
+        let first = std.num.max(0i64, s.page - s.cache_start).to_u64()
+        let end = std.num.min(s.rows.len(), first + visible_count(s).to_u64())
+        if s.page == 0 && s.total > 0 {
+            v.row("history-edge", ui.Box { h: .Fixed(52.0), align: .Center, justify: .Center }) { mut v =>
+                caption(mut v, "start", if linked(s) { "Showing the latest messages." } else { "This is the beginning of ${channel_name(s, s.channel)}." }, t)
+            }
+        }
+        for i in first..end {
+            let row = s.rows[i]
+            if enabled(s, "ignore:${row.author_id}") { continue }
+            let day = utc_day(row.timestamp)
+            let new_day = i == first || utc_day(s.rows[i - 1].timestamp) != day
+            if new_day { date_divider(mut v, t, row.id, day) }
+            let grouped = !new_day && s.rows[i - 1].author_id == row.author_id &&
+                row.timestamp >= s.rows[i - 1].timestamp &&
+                row.timestamp - s.rows[i - 1].timestamp <= 300
+            if !grouped {
+                v.spacer("between-${row.id}", .Fill, .Fixed(if enabled(s, "compact") { 3.0 } else { 10.0 }))
+            }
+            message_row(s, row, grouped, t, mut v)
+        }
+    }
 }
 
 fn utc_day(timestamp: i64) -> i64 {

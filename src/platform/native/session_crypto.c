@@ -5,6 +5,8 @@
 #include <stdint.h>
 #include <string.h>
 
+#ifdef __linux__
+
 #include <openssl/crypto.h>
 #include <openssl/err.h>
 #include <openssl/evp.h>
@@ -87,3 +89,31 @@ int32_t bloodycord_rsa_encrypt(void *key, const uint8_t *in, size_t in_len,
     ERR_clear_error();
     return status;
 }
+
+#else /* Sign-in is Linux-only for now, so every call fails closed. */
+
+void *bloodycord_rsa_new(void) { return NULL; }
+void bloodycord_rsa_free(void *key) { (void)key; }
+
+int32_t bloodycord_rsa_spki(void *key, uint8_t *out, size_t cap, uint64_t *written) {
+    (void)key; (void)out; (void)cap;
+    *written = 0;
+    return -1;
+}
+
+int32_t bloodycord_rsa_decrypt(void *key, const uint8_t *in, size_t in_len, uint8_t *out, size_t cap, uint64_t *written) {
+    (void)key; (void)in; (void)in_len; (void)out; (void)cap;
+    *written = 0;
+    return -1;
+}
+
+int32_t bloodycord_rsa_encrypt(void *key, const uint8_t *in, size_t in_len, uint8_t *out, size_t cap, uint64_t *written) {
+    return bloodycord_rsa_decrypt(key, in, in_len, out, cap, written);
+}
+
+int32_t bloodycord_sha256(const uint8_t *in, size_t in_len, uint8_t *out, size_t cap) {
+    (void)in; (void)in_len; (void)out; (void)cap;
+    return -1;
+}
+
+#endif

@@ -10,7 +10,7 @@ pub struct Endpoints {
     pub loopback: bool = false,
 }
 
-pub const USER_AGENT: str = "Bloodycord/0.0.5 (+https://github.com/0mar089/Bloodycord)"
+pub const USER_AGENT: str = "Bloodycord (+https://github.com/0mar089/Bloodycord)"
 pub const ORIGIN: str = "https://discord.com"
 const WRITE_MS: u64 = 10_000
 

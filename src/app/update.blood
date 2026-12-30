@@ -132,8 +132,10 @@ pub fn update(mut s: AppState, move msg: Action, mut cmds: ui.Cmds<Action>) need
     }
     match move msg {
         .SignIn => {
-            s.link = Link { phase: .Preparing }
-            s.outbox.push(.SignIn)
+            if std.os.linux() {
+                s.link = Link { phase: .Preparing }
+                s.outbox.push(.SignIn)
+            } else { s.link = Link { phase: .Failed, note: "QR sign-in works only on Linux for now." } }
         }
         .CancelSignIn => {
             s.link = Link {}
