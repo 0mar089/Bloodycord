@@ -70,20 +70,20 @@ fn channel_sidebar(s: AppState, t: Chrome, mut v: ui.View<Action>) {
     let sliver = s.sidebar_folded && !s.sidebar_open
     let bg = surface(mut v, t.panel, 0.0, 0.0)
     v.col("sidebar-frame", ui.Box { w: .Fixed(if sliver { 34.0 } else { 240.0 }), h: .Fill, style: bg }) { mut v =>
-        if s.sidebar_folded {
-            v.on_input_masked(ui.InputMask.of(.Move).with(.Leave), |move ev| {
-                match ev.kind {
-                    .Move => .Send(.SidebarHover(true))
-                    .Leave => .Send(.SidebarHover(false))
-                    _ => .Pass
-                }
-            })
-        }
         if sliver {
             control(mut v, "unfold-channels", "›", .Fill, t, false, .ToggleSidebar)
         } else {
             sidebar(s, t, mut v)
         }
+    }
+    if s.sidebar_folded {
+        v.on_input_masked(ui.InputMask.of(.Move).with(.Leave), |move ev| {
+            match ev.kind {
+                .Move => .Send(.SidebarHover(true))
+                .Leave => .Send(.SidebarHover(false))
+                _ => .Pass
+            }
+        })
     }
 }
 
