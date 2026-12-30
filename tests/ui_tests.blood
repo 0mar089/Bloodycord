@@ -1,7 +1,7 @@
 namespace bloodycord
 
 test "native scene builds the chat and the settings overlay headless" {
-    provide { std.sys.Clock.Live, sql.sqlite.Memory } {
+    provide { std.sys.Clock.Live, std.sys.Random.Live, sql.sqlite.Memory } {
         prepare_local()?
         let s = initial_state()?
         let scene = ui.Scene.new<Action>(1280.0, 800.0)

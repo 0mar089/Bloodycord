@@ -5,7 +5,7 @@ pub fn main() -> u8 {
         let args = std.os.args()
         if args.len() > 0u64 && args[0] == "--headless-render" {
             return try {
-                provide { ui.WindowHost } { headless_render(args)? }
+                provide { sql.sqlite.Memory, ui.WindowHost } { headless_render(args)? }
             } catch { error => {
                 std.sys.Stdio.eprintln("Bloodycord: could not prepare the render fixture: ${std.text.show(error)}")
                 1u8

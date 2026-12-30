@@ -44,7 +44,7 @@ pub fn load_cache() -> bloodycord.models.AppState needs { sql.Db } fails { sql.E
     }
 }
 
-pub fn load_startup() -> bloodycord.models.AppState needs { std.sys.Fs, std.sys.Env, std.sys.Clock } fails { sql.Error } {
+pub fn load_startup() -> bloodycord.models.AppState needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Random, sql.Db, sql.sqlite.Sqlite } fails { sql.Error } {
     let dir = database_dir()
     std.sys.Fs.make_dir_all(dir) catch { _ => () }
     let path = database_path()

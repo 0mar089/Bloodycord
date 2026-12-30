@@ -11,7 +11,7 @@
 
 <p align="center">
   <a href="docs/UI.md"><img src="https://img.shields.io/badge/version-0.0.3--ui--alpha-cb3154" alt="Version 0.0.3 UI alpha"></a>
-  <a href="https://github.com/anomalyco/blood"><img src="https://img.shields.io/badge/Blood-0.0.26-7b61ff" alt="Built with Blood 0.0.26"></a>
+  <a href="https://github.com/anomalyco/blood"><img src="https://img.shields.io/badge/Blood-0.0.27-7b61ff" alt="Built with Blood 0.0.27"></a>
   <a href="docs/LIMITACIONES.md"><img src="https://img.shields.io/badge/status-pre--alpha-f0b232" alt="Pre-alpha status"></a>
 </p>
 
@@ -61,7 +61,7 @@ See [benchmark results and conditions](docs/BENCHMARKS.md).
 
 ### Quick start
 
-Requirements: Linux x86-64, Clang, Blood 0.0.26 and, for an actual window, `wgpu-native v29` plus the native dependencies listed in Blood's [`pkg/ui` guide](https://github.com/anomalyco/blood/blob/dev/pkg/ui/README.md).
+Requirements: Linux x86-64, Clang, Blood 0.0.27 and, for an actual window, `wgpu-native v29` plus the native dependencies listed in Blood's [`pkg/ui` guide](https://github.com/anomalyco/blood/blob/dev/pkg/ui/README.md).
 
 ```sh
 git clone https://github.com/0mar089/Bloodycord.git
