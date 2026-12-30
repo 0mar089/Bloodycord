@@ -23,6 +23,7 @@
 - Emojis en color en mensajes y reacciones. El selector tiene 1906 emojis con buscador, categorías y recientes.
 - Las horas y fechas de los mensajes usan la zona horaria local.
 - Iconos vectoriales, desplazamiento por píxel, contador de no leídos y vista previa de mensajes directos.
+- Cada paso de la rueda mueve el chat 120 px en vez de 24, con una animación corta.
 - Corregido: se perdían letras cuando llegaban varias teclas en el mismo fotograma, y el último mensaje aparecía cortado.
 - Corregido: tras subir por un historial largo, la rueda no volvía al último mensaje.
 
@@ -30,6 +31,7 @@
 
 - Paquete `.deb` que declara todas las dependencias, incluidos la herramienta del llavero y el diálogo de archivos.
 - `.AppImage` y `.tar.gz` portátiles con las bibliotecas, la herramienta del llavero y un diálogo de archivos dentro, para otros Linux con glibc 2.38 o posterior. [Detalles](docs/PAQUETES.md).
+- Actualización a Blood 0.0.28. TLS usa ahora AWS-LC, incluido en el programa, en lugar del OpenSSL del sistema.
 - Scripts de compilación para Linux, macOS y Windows. La comprobación de macOS en CI se inicia a mano.
 - README en inglés, español y chino.
 
@@ -38,7 +40,7 @@
 - `blood check`, 35 de 35 pruebas y `scripts/check-session.sh` contra un servidor local, con sustitutos del navegador y de `secret-tool`.
 - Primera prueba con Discord real el 30/12/2026: el móvil aprobó el QR y después Discord pidió un CAPTCHA. La página para completarlo se añadió más tarde.
 - Ese mismo día, más tarde, el propietario inició sesión en Discord real, chateó y vio las fotos de perfil de los demás.
-- **Sin confirmar en Discord real:** el envío de archivos, stickers y GIF, la búsqueda de GIF, las imágenes animadas y los mensajes en directo en servidores grandes.
+- **Sin confirmar en Discord real:** la nueva biblioteca TLS (aquel inicio de sesión usó OpenSSL), el envío de archivos, stickers y GIF, la búsqueda de GIF, las imágenes animadas y los mensajes en directo en servidores grandes.
 - El `.deb` se comprobó con una instalación simulada en Ubuntu 24.04, no con una real.
 - El paquete portátil abrió su ventana en Ubuntu 26.04 y Debian 13, en entornos aislados con gráficos por software. **Sin comprobar:** Fedora, Arch, openSUSE, KDE, tarjetas NVIDIA y el inicio de sesión en Discord desde él.
 

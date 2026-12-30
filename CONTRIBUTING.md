@@ -1,6 +1,6 @@
 # Contributing
 
-Use Blood 0.0.26. Keep changes scoped to an area and run `blood check` and `blood test` before committing.
+Use Blood 0.0.28. Keep changes scoped to an area and run `blood check` and `blood test` before committing.
 
 | Path | What goes there |
 | --- | --- |

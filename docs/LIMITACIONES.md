@@ -19,7 +19,7 @@
 - Las métricas RSS/CPU usan `/proc` únicamente en Linux. En macOS y Windows se muestran como no disponibles hasta añadir proveedores nativos.
 - La UI offline incluye navegación, chat y ajustes persistentes. La paridad completa con Yapfast sigue pendiente. Markdown tiene un parser acotado y representación parcial de estilos. Queda pendiente el resaltado de sintaxis. Los GIF y stickers de la demo son ejemplos locales.
 - El historial carga ventanas de filas desde SQLite y se desplaza por píxel. Falta medir el objetivo de 16 ms por frame.
-- **Emoji en el campo de texto.** Blood 0.0.27 dibuja el texto con un solo canal, así que los emoji en color son imágenes y solo aparecen en los mensajes. Al elegir uno, el campo muestra su nombre (`:thumbs_up:`) y se convierte al enviarlo. Los que se escriben con el teclado del sistema pueden verse en blanco o como un cuadro hasta enviarlos.
+- **Emoji en el campo de texto.** Blood 0.0.28 dibuja el texto con un solo canal, así que los emoji en color son imágenes y solo aparecen en los mensajes. Al elegir uno, el campo muestra su nombre (`:thumbs_up:`) y se convierte al enviarlo. Los que se escriben con el teclado del sistema pueden verse en blanco o como un cuadro hasta enviarlos.
 - **Bloqueo: cursiva.** Blood no permite elegir la variante cursiva de una familia de fuentes. El énfasis usa un peso mayor.
 - La interfaz sigue medidas escritas de Discord y no se ha comparado con capturas del cliente oficial. [Detalle](UI_PARITY.md).
 - Foros e hilos se representan como canales de demostración. Las fichas de foro con etiquetas/imagen, los formularios completos de roles y permisos y los efectos de perfil siguen pendientes. Los ajustes de dispositivos, permisos avanzados y apps conectadas son locales o de demostración.

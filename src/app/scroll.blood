@@ -2,7 +2,7 @@
 /// next window near either end and keeps the visible message still while rows change above it.
 namespace bloodycord
 
-struct ScrollMemo { revision: u64 = 0, channel: i64 = 0, anchor: i64 = 0, anchor_y: f32 = 0.0, offset: f32 = 0.0, height: f32 = 0.0 }
+struct ScrollMemo { revision: u64 = 0, channel: i64 = 0, anchor: i64 = 0, anchor_y: f32 = 0.0, offset: f32 = 0.0, glide: f32 = 0.0, height: f32 = 0.0 }
 
 const EDGE_PT: f32 = 240.0
 
@@ -35,6 +35,10 @@ fn settle_scroll(mut scene: ui.Scene<Action>, mut s: AppState, mut memo: ScrollM
     let fresh = memo.channel != s.channel
     if fresh { memo = ScrollMemo { channel: s.channel, revision: s.revisions } }
     let loaded_end = s.cache_start + s.rows.len().to_i64() >= s.total
+    let now = scene.now_ns
+    // A wheel step glides: `offset` is where it ends and `shown` is where the timeline is now.
+    let shown = scene.eph.scroll_at(id, now).x
+    let glide: f32 = 0.0
     let wanted = offset
     if s.scroll_home {
         s.scroll_home = false
@@ -52,7 +56,10 @@ fn settle_scroll(mut scene: ui.Scene<Action>, mut s: AppState, mut memo: ScrollM
         // The engine has already cut the offset to the new rows. When they are shorter, start from the old offset.
         let cut = memo.offset > range.most && offset >= range.most - 0.5
         let from = if cut { memo.offset } else { offset }
-        if row_top(scene, memo.anchor) is .Some(top) { wanted = from + top - memo.anchor_y }
+        if row_top(scene, memo.anchor) is .Some(top) {
+            wanted = from + top - memo.anchor_y
+            glide = if cut { memo.glide } else { offset - shown }
+        }
     } else if !fresh && memo.height == range.most && offset < memo.offset - 1.0 {
         // Only the reader moves the timeline up while its height stays the same.
         s.follow = false
@@ -62,12 +69,14 @@ fn settle_scroll(mut scene: ui.Scene<Action>, mut s: AppState, mut memo: ScrollM
     wanted = std.num.clamp(wanted, 0.0, range.most)
     let moved = (wanted - offset).abs() > 0.5
     if moved {
-        let now = scene.now_ns
-        let _ = scene.eph.scroll_by(id, wanted - offset, range.most, now)
+        let _ = scene.eph.scroll_by(id, wanted - glide - shown, range.most, now)
+        // Moving the timeline stops the glide, so the rest of the step starts again from here.
+        if glide != 0.0 { let _ = scene.eph.scroll_wheel_notch(id, glide, range.most, now) }
         scene.invalidate()
     }
     memo.revision = s.revisions
     memo.offset = wanted
+    memo.glide = if moved { glide } else { offset - shown }
     memo.height = range.most
     memo.anchor = 0
     for row in s.rows {

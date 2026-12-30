@@ -13,11 +13,11 @@ pub fn main() -> u8 {
         }
         let path = bloodycord.storage.database_path()
         try {
-            // `tls.openssl` supports Linux only. Other systems keep the local preview without TLS.
+            // Sign-in is only enabled and tested on Linux. Other systems keep the local preview without TLS.
             if std.os.linux() {
                 provide {
                     sql.sqlite.Open(path, .{}), ui.WindowHost, std.tasks.PoolTasks,
-                    http.DnsLookup, tls.openssl.Sys, tls.openssl.Live, bloodycord.rsa.Native, bloodycord.frame.Native, bloodycord.assets.Native,
+                    http.DnsLookup, tls.awslc.Sys, tls.awslc.Live, bloodycord.rsa.Native, bloodycord.frame.Native, bloodycord.assets.Native,
                     http.ClientFetch(http.ClientFetchConfig.default()),
                 } { run_local(bloodycord.tls_ws.Endpoints {})? }
             } else {

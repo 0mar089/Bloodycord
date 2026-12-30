@@ -20,7 +20,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/anomalyco/blood"><img src="https://img.shields.io/badge/Blood-0.0.27-7b61ff" alt="Blood 0.0.27"></a>
+  <a href="https://github.com/anomalyco/blood"><img src="https://img.shields.io/badge/Blood-0.0.28-7b61ff" alt="Blood 0.0.28"></a>
   <a href="docs/LIMITACIONES.md"><img src="https://img.shields.io/badge/status-pre--alpha-f0b232" alt="Pre-alpha"></a>
   <a href="https://github.com/0mar089/Bloodycord/actions"><img src="https://github.com/0mar089/Bloodycord/actions/workflows/ci.yml/badge.svg" alt="构建状态"></a>
 </p>
@@ -56,15 +56,15 @@ Blood 的 `ui` 包为 Linux、macOS 和 Windows 提供原生后端。
 
 | 平台 | 状态 | 要求 |
 |---|---|---|
-| Linux x86-64 | 已在本机和 CI 验证 | Blood 0.0.27、Clang、Vulkan、`wgpu-native v29` 以及 Blood 的 Linux UI 依赖 |
-| Windows 10/11 x86-64 | CI 构建和测试通过 | Blood 0.0.27、Clang、lld-link、MSVC Build Tools 和 Windows SDK |
-| macOS | 手动 CI 目标 | Blood 0.0.27 和 Xcode Command Line Tools 16.3+ |
+| Linux x86-64 | 已在本机和 CI 验证 | Blood 0.0.28、Clang、Vulkan、`wgpu-native v29` 以及 Blood 的 Linux UI 依赖 |
+| Windows 10/11 x86-64 | CI 构建和测试通过 | Blood 0.0.28、Clang、lld-link、MSVC Build Tools 和 Windows SDK |
+| macOS | 手动 CI 目标 | Blood 0.0.28 和 Xcode Command Line Tools 16.3+ |
 
 macOS workflow 可以在 GitHub Actions → **Run workflow** 中手动运行。Linux 的 `wgpu-native` wrapper 不会在 macOS 或 Windows 上使用。
 
 ## 开始使用
 
-请为你的系统安装 Blood 0.0.27。若要在 Linux 上打开真实窗口，还需要安装 `wgpu-native v29` 以及 Blood [`pkg/ui` 指南](https://github.com/anomalyco/blood/blob/dev/pkg/ui/README.md)中列出的原生依赖。
+请为你的系统安装 Blood 0.0.28。若要在 Linux 上打开真实窗口，还需要安装 `wgpu-native v29` 以及 Blood [`pkg/ui` 指南](https://github.com/anomalyco/blood/blob/dev/pkg/ui/README.md)中列出的原生依赖。
 
 ```sh
 git clone https://github.com/0mar089/Bloodycord.git
@@ -85,9 +85,9 @@ Windows PowerShell：
 .\bloodycord.exe
 ```
 
-选择 **Continue offline** 打开本地演示，或在 Linux 上选择 **Show QR code**。登录需要 OpenSSL 3。保存会话还需要 `secret-tool` 和运行中的 Secret Service 密钥环；否则会话仅持续到应用关闭。
+选择 **Continue offline** 打开本地演示，或在 Linux 上选择 **Show QR code**。登录需要 OpenSSL 3 来处理 QR 会话密钥。保存会话还需要 `secret-tool` 和运行中的 Secret Service 密钥环；否则会话仅持续到应用关闭。
 
-Linux 构建还需要 clang 19 或更高版本、`libssl-dev`、`libharfbuzz-dev`、`libpng-dev`、`libjpeg-dev`、`libwebp-dev`、`libavformat-dev` 和 `libavcodec-dev`。安装 `librlottie0-1` 后可播放 Lottie 贴纸。
+首次构建会从 `anoma.ly` 下载 AWS-LC 并校验其 SHA-256。Linux 构建还需要 clang 19 或更高版本、`libssl-dev`、`libharfbuzz-dev`、`libpng-dev`、`libjpeg-dev`、`libwebp-dev`、`libavformat-dev` 和 `libavcodec-dev`。安装 `librlottie0-1` 后可播放 Lottie 贴纸。
 
 ### Debian 和 Ubuntu 软件包
 
@@ -121,7 +121,7 @@ blood test --show-output
 
 ## 安全与范围
 
-QR 登录通过 Blood 的 `tls.openssl` 使用系统 OpenSSL。令牌存储在系统密钥环中，不写入 SQLite。退出登录会删除本地凭据和 Discord 缓存，但不会撤销远程会话。Discord 可能封禁使用非官方客户端的账户。Blood 的 OpenSSL 适配层和 HTTP 包尚无外部审计。
+网络连接使用 AWS-LC，它通过 Blood 的 `tls.awslc` 内置于程序中。QR 会话密钥使用系统 OpenSSL。令牌存储在系统密钥环中，不写入 SQLite。退出登录会删除本地凭据和 Discord 缓存，但不会撤销远程会话。Discord 可能封禁使用非官方客户端的账户。Blood 的 AWS-LC 适配层和 HTTP 包尚无外部审计。
 
 附件、消息编辑、表情回应、语音、视频、屏幕共享、插件和 Rich Presence 尚不可用。参阅 [QR 登录](docs/QR_LOGIN.md)、[安全](docs/SEGURIDAD.md)和[限制](docs/LIMITACIONES.md)。
 

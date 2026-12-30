@@ -1,14 +1,14 @@
 Package {
     name: "bloodycord"
     version: "0.0.3-ui-alpha"
-    toolchain: "0.0.27"
+    toolchain: "0.0.28"
     entry: "bloodycord.main"
     caps: [.Clock, .Fs, .Stdio, .Env, .Net, .Process, .Random, .Scheduler]
     deps: [
         Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }
         Dep { name: "http", source: .Blood, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] }
         Dep { name: "tls", source: .Blood, caps: [.Fs] }
-        Dep { name: "tls.openssl", source: .Blood, allow_ffi: true, caps: [.Fs, .Random] }
+        Dep { name: "tls.awslc", source: .Blood, allow_ffi: true, caps: [.Fs, .Random] }
         Dep { name: "sql", source: .Blood, caps: [.Clock] }
         Dep { name: "sql.sqlite", source: .Blood, caps: [.Clock, .Fs, .Random, .Stdio] }
     ]

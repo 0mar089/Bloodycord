@@ -34,7 +34,7 @@ sign in, open a large server, send a message and a reply, load older messages, o
 
 ## Environment
 
-Blood 0.0.27, `BLOOD_CC=clang-19` for check and test; the GPU build needs wgpu-native v29
+Blood 0.0.28, `BLOOD_CC=clang-19` for check and test; the GPU build needs wgpu-native v29
 (see the README). Without `libharfbuzz-dev` the build finishes but the window does not open.
 The window can be tested without a screen in Xvfb with software Vulkan. `check-session.sh` needs python3-aiohttp, cryptography, gnome-keyring,
 libsecret-tools and dbus. If a check run is interrupted, look for a leftover

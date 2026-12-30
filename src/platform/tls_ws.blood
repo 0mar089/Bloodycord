@@ -1,5 +1,5 @@
 /// WebSocket access for Discord: verified TLS 1.3 only, with short polling reads.
-/// The program root chooses the TLS provider. Bloodycord uses `tls.openssl.Live`.
+/// The program root chooses the TLS provider. Bloodycord uses `tls.awslc.Live`.
 namespace bloodycord.tls_ws
 
 pub struct Endpoints {
