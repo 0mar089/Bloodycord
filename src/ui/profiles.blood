@@ -1,5 +1,17 @@
 namespace bloodycord
 
+pub fn profile_popover(s: AppState, t: Chrome, mut v: ui.View<Action>) {
+    let config = ui.kit.PopoverConfig { width: 360.0, max_height: 400.0, radius: 12.0, side: .Left }
+    ui.kit.popover(mut v, "profile-card", true, if palette(s).light { .Light } else { .Dark }, config, .Close, |mut v| {
+        v.row("profile-head", ui.Box { align: .Center, gap: 8.0 }) { mut v =>
+            caption(mut v, "profile-title", "LOCAL PROFILE", t)
+            v.space()
+            control(mut v, "dismiss", tr(s, .Close), .Hug, t, false, .Close)
+        }
+        profile_view(s, t, mut v)
+    })
+}
+
 pub fn profile_view(s: AppState, t: Chrome, mut v: ui.View<Action>) {
     let id = s.profile
     let name = person_name(s, id)

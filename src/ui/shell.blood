@@ -9,14 +9,15 @@ pub fn shell(s: AppState, mut v: ui.View<Action>) {
         rule(mut v, "top-rule", t)
         v.row("body", ui.Box { h: .Fill }) { mut v =>
             server_rail(s, t, mut v)
-            sidebar(s, t, mut v)
+            channel_sidebar(s, t, mut v)
             v.stack("workspace", ui.Box { h: .Fill }) { mut v =>
-                if s.panel == .Friends || (s.channel == 0 && s.panel == .Chat) {
+                if s.panel == .Friends || s.channel == 0 {
                     friends(s, t, mut v)
                 } else {
                     chat(s, t, mut v)
                 }
-                if s.panel != .Chat && s.panel != .Friends { overlay(s, t, mut v) }
+                if s.panel == .Profile { profile_popover(s, t, mut v) }
+                else if s.panel != .Chat && s.panel != .Friends { overlay(s, t, mut v) }
             }
             if s.members && s.panel == .Chat && v.vp().w >= 1000.0 {
                 members(s, t, mut v)
@@ -41,6 +42,8 @@ fn titlebar(s: AppState, t: Chrome, mut v: ui.View<Action>) {
         label(mut v, "name", "Bloodycord", t.ink, 17.0, ui.FACE_SEMIBOLD)
         label(mut v, "local", "●  Local", t.success, 12.0, ui.FACE_REGULAR)
         v.space()
+        control(mut v, "fold-channels", if s.sidebar_folded { "Show channels" } else { "Fold channels" },
+            .Hug, t, s.sidebar_folded, .ToggleSidebar)
         control(mut v, "jump", "Quick switch   Ctrl K", .Hug, t, false, .Open(.Switcher))
         control(mut v, "inbox", tr(s, .Inbox), .Hug, t, false, .Open(.Inbox))
         control(mut v, "help", tr(s, .Help), .Hug, t, false, .Open(.Help))
@@ -63,9 +66,30 @@ fn server_rail(s: AppState, t: Chrome, mut v: ui.View<Action>) {
     }
 }
 
+fn channel_sidebar(s: AppState, t: Chrome, mut v: ui.View<Action>) {
+    let sliver = s.sidebar_folded && !s.sidebar_open
+    let bg = surface(mut v, t.panel, 0.0, 0.0)
+    v.col("sidebar-frame", ui.Box { w: .Fixed(if sliver { 34.0 } else { 240.0 }), h: .Fill, style: bg }) { mut v =>
+        if s.sidebar_folded {
+            v.on_input_masked(ui.InputMask.of(.Move).with(.Leave), |move ev| {
+                match ev.kind {
+                    .Move => .Send(.SidebarHover(true))
+                    .Leave => .Send(.SidebarHover(false))
+                    _ => .Pass
+                }
+            })
+        }
+        if sliver {
+            control(mut v, "unfold-channels", "›", .Fill, t, false, .ToggleSidebar)
+        } else {
+            sidebar(s, t, mut v)
+        }
+    }
+}
+
 fn sidebar(s: AppState, t: Chrome, mut v: ui.View<Action>) {
     let bg = surface(mut v, t.panel, 12.0, 0.0)
-    v.col("sidebar", ui.Box { w: .Fixed(240.0), h: .Fill, gap: 11.0, style: bg }) { mut v =>
+    v.col("sidebar", ui.Box { h: .Fill, gap: 11.0, style: bg }) { mut v =>
         let name = if s.server == 0 { tr(s, .Dms) } else { server_name(s) }
         label(mut v, "server", name, t.ink, 17.0, ui.FACE_SEMIBOLD)
         if s.server == 0 {

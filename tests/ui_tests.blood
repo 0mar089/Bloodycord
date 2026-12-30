@@ -16,3 +16,27 @@ test "native scene builds the chat and the settings overlay headless" {
         assert scene.node_count() > first + 45
     }
 }
+
+test "channel sidebar ignores obsolete hover timers" {
+    provide { std.sys.Host, sql.sqlite.Memory } {
+        let s = AppState { servers: [], channels: [] }
+        let cmds = ui.Cmds.new<Action>()
+        update(mut s, .ToggleSidebar, mut cmds)?
+        update(mut s, .SidebarHover(true), mut cmds)?
+        let enter = s.sidebar_generation
+        update(mut s, .SidebarHover(false), mut cmds)?
+        let leave = s.sidebar_generation
+        update(mut s, .SidebarHoverElapsed(enter, true), mut cmds)?
+        assert !s.sidebar_open
+        update(mut s, .SidebarHover(true), mut cmds)?
+        let reenter = s.sidebar_generation
+        update(mut s, .SidebarHover(true), mut cmds)?
+        assert s.sidebar_generation == reenter
+        update(mut s, .SidebarHoverElapsed(reenter, true), mut cmds)?
+        update(mut s, .SidebarHoverElapsed(leave, false), mut cmds)?
+        assert s.sidebar_open
+        update(mut s, .SidebarHover(false), mut cmds)?
+        update(mut s, .SidebarHoverElapsed(s.sidebar_generation, false), mut cmds)?
+        assert !s.sidebar_open
+    }
+}

@@ -325,6 +325,23 @@ pub fn update(mut s: AppState, move msg: Action, mut cmds: ui.Cmds<Action>) need
             let result = std.sys.Process.run(std.sys.argv_command(["zenity", "--file-selection", "--title=Choose a local attachment"])) catch { _ => return }
             s.input = result.stdout.trim()
         }
+        .ToggleSidebar => {
+            s.sidebar_folded = !s.sidebar_folded
+            s.sidebar_open = false
+            s.sidebar_hover = false
+            s.sidebar_generation = s.sidebar_generation + 1
+        }
+        .SidebarHover(inside) => {
+            if s.sidebar_folded && s.sidebar_hover != inside {
+                s.sidebar_hover = inside
+                s.sidebar_generation = s.sidebar_generation + 1
+                let delay = if inside { 120 } else { 300 }
+                cmds.after(std.time.millis(delay), .SidebarHoverElapsed(s.sidebar_generation, inside))
+            }
+        }
+        .SidebarHoverElapsed(generation, inside) => {
+            if s.sidebar_folded && generation == s.sidebar_generation { s.sidebar_open = inside }
+        }
         .FlushEffects | .Quit => {}
         .Copy(_) => {}
         .ReadServer(id) => {

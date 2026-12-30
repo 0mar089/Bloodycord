@@ -5,14 +5,15 @@ pub fn rail_button(s: AppState, t: Chrome, mut v: ui.View<Action>, id: i64, name
     let active = s.server == id
     let fill = if active { ui.Color.mix_srgb(t.base, t.accent, 0.35) } else { t.raised }
     let unread = enabled(s, "unread_server:${id}")
-    let style = v.style(ui.Style {
-        bg: .Some(fill), hover_bg: .Some(ui.Color.mix_srgb(fill, t.accent, 0.28)),
-        radius: 16.0,
-        text_align: .Some(.Center), text_trim: .Cap, color: .Some(t.ink),
-        font: ui.Font.sized(18.0, ui.FACE_BOLD),
-    })
     v.row("tile-${id}", ui.Box { h: .Fixed(48.0), gap: 4.0, align: .Center }) { mut v =>
-        let indicator = surface(mut v, if active || unread { t.accent } else { t.rail }, 0.0, 2.0)
+        let hot = v.is_hovered(v.scope_id().child(key))
+        let style = v.style(ui.Style {
+            bg: .Some(fill), hover_bg: .Some(ui.Color.mix_srgb(fill, t.accent, 0.28)),
+            radius: if hot { 24.0 } else { 16.0 },
+            text_align: .Some(.Center), text_trim: .Cap, color: .Some(t.ink),
+            font: ui.Font.sized(18.0, ui.FACE_BOLD),
+        })
+        let indicator = surface(mut v, if active || unread { t.accent } else if hot { t.dim } else { t.rail }, 0.0, 2.0)
         v.rect("indicator", ui.Box { w: .Fixed(4.0), h: .Fixed(if active { 28.0 } else { 12.0 }), style: indicator })
         v.button_box(key, if id == 0 { "⌂" } else { initials(name) }, .Fixed(48.0), .Fixed(48.0), style, move action)
         if id > 0 {
@@ -24,7 +25,7 @@ pub fn rail_button(s: AppState, t: Chrome, mut v: ui.View<Action>, id: i64, name
                 }
             })
         }
-        if v.is_hovered(v.scope_id().child(key)) {
+        if hot {
             ui.kit.tooltip(mut v, "tip-${id}", clip_text(name, 44), .Dark)
         }
     }

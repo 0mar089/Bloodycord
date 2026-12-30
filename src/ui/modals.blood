@@ -42,7 +42,6 @@ fn panel_title(s: AppState) -> str {
         .Switcher => "Quick switcher"
         .Pins => "Pinned messages"
         .Inbox => tr(s, .Inbox)
-        .Profile => "Profile"
         .Menu => "Message actions"
         .Delete => "Delete message?"
         .Create => "Local ${s.create_kind}"
@@ -74,7 +73,6 @@ fn dialog_content(s: AppState, t: Chrome, mut v: ui.View<Action>) {
                 control(mut v, "clear", "Mark read", .Hug, t, false, .Present)
             } else { caption(mut v, "caught-up", "You’re caught up.", t) }
         }
-        .Profile => profile_view(s, t, mut v)
         .Menu => message_menu(s, t, mut v)
         .Delete => {
             caption(mut v, "confirm", "Your message will be removed from the local cache.", t)

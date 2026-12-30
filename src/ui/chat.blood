@@ -135,7 +135,13 @@ pub fn message_row(s: AppState, msg: bloodycord.models.CachedMessage, grouped: b
                 }
             }
         }
-        control(mut v, "actions", "···", .Fixed(34.0), t, false, .Menu(id))
+        let hot = v.hover_within(v.scope_id())
+        let actions = v.style(ui.Style {
+            bg: .Some(t.raised), color: .Some(t.ink), radius: 7.0,
+            font: ui.Font.sized(16.0, ui.FACE_BOLD), text_align: .Some(.Center),
+            opacity: if hot { 1.0 } else { 0.0 }, hover_opacity: .Some(1.0), pressed_opacity: .Some(1.0),
+        })
+        v.button_box("actions", "···", .Fixed(34.0), .Fixed(28.0), actions, .Menu(id))
     }
 }
 
