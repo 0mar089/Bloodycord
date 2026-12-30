@@ -1,0 +1,109 @@
+/// Pixel scrolling for the timeline. SQLite supplies a bounded window of rows. This file loads the
+/// next window near either end and keeps the visible message still while rows change above it.
+namespace bloodycord
+
+struct ScrollMemo { revision: u64 = 0, channel: i64 = 0, anchor: i64 = 0, anchor_y: f32 = 0.0, offset: f32 = 0.0, height: f32 = 0.0 }
+
+const EDGE_PT: f32 = 240.0
+
+fn history_id() -> ui.Id {
+    ui.key("root").child("body").child("chat").child("main").child("conversation").child("timeline").child("history")
+}
+
+/// Top of a message inside the feed, which does not depend on the scroll offset.
+fn row_top(scene: ui.Scene<Action>, id: i64) -> Option<f32> {
+    let feed = history_id().child("feed")
+    let .Some(all) = scene.rect_of(feed) else { return .None }
+    let .Some(row) = scene.rect_of(feed.child("message-${id}")) else { return .None }
+    .Some(row.y - all.y)
+}
+
+/// Runs after each frame. Returns true when it moved the timeline or loaded rows.
+fn settle_scroll(mut scene: ui.Scene<Action>, mut s: AppState, mut memo: ScrollMemo) -> bool needs { sql.Db } fails { sql.Error } {
+    let id = history_id()
+    let .Some(range) = scene.scroll_range_of(id) else { return false }
+    let offset = scene.scroll_of(id)
+    let fresh = memo.channel != s.channel
+    if fresh { memo = ScrollMemo { channel: s.channel, revision: s.revisions } }
+    let loaded_end = s.cache_start + s.rows.len().to_i64() >= s.total
+    let wanted = offset
+    if s.scroll_home {
+        s.scroll_home = false
+        wanted = 0.0
+    } else if s.scroll_to != 0 {
+        if row_top(scene, s.scroll_to) is .Some(top) {
+            wanted = top - range.height / 3.0
+            s.scroll_to = 0
+        }
+    } else if s.scroll_pages != 0 {
+        wanted = offset + s.scroll_pages.to_f32() * range.height * 0.9
+        s.scroll_pages = 0
+        s.follow = false
+    } else if !s.follow && memo.revision != s.revisions && memo.anchor != 0 {
+        if row_top(scene, memo.anchor) is .Some(top) { wanted = offset + top - memo.anchor_y }
+    } else if !fresh && memo.height == range.most && offset < memo.offset - 1.0 {
+        // Only the reader moves the timeline up while its height stays the same.
+        s.follow = false
+    }
+    if !s.follow && loaded_end && s.scroll_to == 0 && wanted >= range.most - 2.0 { s.follow = true }
+    if s.follow { wanted = range.most }
+    wanted = std.num.clamp(wanted, 0.0, range.most)
+    let moved = (wanted - offset).abs() > 0.5
+    if moved {
+        let now = scene.now_ns
+        let _ = scene.eph.scroll_by(id, wanted - offset, range.most, now)
+        scene.invalidate()
+    }
+    memo.revision = s.revisions
+    memo.offset = wanted
+    memo.height = range.most
+    memo.anchor = 0
+    for row in s.rows {
+        if row_top(scene, row.id) is .Some(top) && top >= wanted {
+            memo.anchor = row.id
+            memo.anchor_y = top
+            break
+        }
+    }
+    if !s.follow && wanted < EDGE_PT && s.cache_start > 0 {
+        read_window(mut s, s.cache_start - 1, false)?
+        return true
+    }
+    if !s.follow && !loaded_end && range.most - wanted < EDGE_PT {
+        read_window(mut s, s.cache_start + s.rows.len().to_i64() - visible_count(s) + 1, false)?
+        return true
+    }
+    moved
+}
+
+fn rail_names(s: AppState) -> Vec<(str, str)> {
+    let names: Vec<(str, str)> = [("home", tr(s, .Home)), ("add", "Add a server"), ("discover", "Discover"), ("quit", "Quit Bloodycord")]
+    let folder = preference(s, "folder-name", "")
+    if !folder.is_empty() { names.push(("folder", folder)) }
+    for server in s.servers { names.push(("${server.id}", server.name.clone())) }
+    names
+}
+
+/// Finds the rail tile under the pointer. Returns true when the tooltip changed.
+fn settle_tip(scene: ui.Scene<Action>, mut s: AppState, x: f32, y: f32) -> bool {
+    let found = ""
+    let top: f32 = 0.0
+    if x >= 12.0 && x < 60.0 && (s.panel == .Chat || s.panel == .Friends) {
+        let icons = ui.key("root").child("body").child("rail").child("icons")
+        for entry in rail_names(s) {
+            let (key, name) = entry
+            // Server tiles sit inside a drag wrapper.
+            let numeric = key.byte(0) < 58u8
+            let tile = if numeric { icons.child("rail-entry-${key}").child("tile-${key}") } else { icons.child("tile-${key}") }
+            let .Some(at) = scene.rect_of(tile) else { continue }
+            if y >= at.y && y < at.y + at.h {
+                found = name.clone()
+                top = at.y
+            }
+        }
+    }
+    if found == s.tip && top == s.tip_y { return false }
+    s.tip = move found
+    s.tip_y = top
+    true
+}

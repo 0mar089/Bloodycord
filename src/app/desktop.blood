@@ -14,8 +14,26 @@ impl ui.App<Action> for Desktop {
         } else if msg is .Quit {
             cmds.quit()
         } else {
+            // Several keys can arrive in one frame, so the next one must see the text of the last one.
+            if msg is .Send {
+                // Text typed after Enter in the same frame belongs to the next message.
+                s.pending.push(.Draft(s.state.draft.clone()))
+                s.state.draft = ""
+            }
+            keep_typed(mut s.state, msg)
             s.pending.push(msg.clone())
         }
+    }
+}
+
+fn keep_typed(mut s: AppState, msg: Action) {
+    match msg {
+        .Draft(text) => s.draft = text.clone()
+        .Input(text) => s.input = text.clone()
+        .Query(text) => s.query = text.clone()
+        .MemberFilter(text) => s.member_filter = text.clone()
+        .PickerFilter(text) => s.picker_filter = text.clone()
+        _ => {}
     }
 }
 
@@ -48,20 +66,42 @@ fn run_window(commands: std.sync.Channel<bloodycord.session.Command>, notices: s
     let win = ui.Window.open(1280.0, 800.0, "Bloodycord", .Dark, .Standard {})
     if !win.is_open() { return 2u8 }
     defer win.close()
+    load_fonts(mut win)
+    let memo = ScrollMemo {}
     let scene = ui.Scene.new<Action>(1280.0, 800.0)
     let app = Desktop { state: move state }
     ui.dispatch(mut scene, mut app, .FlushEffects)
     let _ = commands.try_send(.Start)
     let events: [ui.engine.HostEvent; 96] = [ui.engine.HostEvent { kind: 0u32, mods: 0u32, a: 0, b: 0, t_ns: 0u64 }; 96]
+    let moved_at: u64 = 0
+    let pointer_x: f32 = -1.0
+    let pointer_y: f32 = 0.0
     loop {
         let frame = scene.step_host(app, mut win)
         if frame != ui.engine.FrameKind.Idle || win.has_pending_submit() {
             let active = scene.wants_frame()
             let _ = win.present(mut scene, frame, active)
+            if frame != ui.engine.FrameKind.Idle {
+                let settled = settle_scroll(mut scene, mut app.state, mut memo) catch { _ => false }
+                if settled { ui.dispatch(mut scene, mut app, .FlushEffects) }
+            }
         }
         let wait_ms = if scene.wants_frame() { 16u64 } else { 100u64 }
         if !win.poll_inputs(wait_ms, mut events, mut scene, mut app, ui.OutlineText {}) { break }
-        let changed = false
+        let press: u64 = 0
+        for event in events {
+            if event.kind == ui.engine.EV_MOVE && event.t_ns >= moved_at {
+                moved_at = event.t_ns
+                pointer_x = event.a.to_f32() / 16.0
+                pointer_y = event.b.to_f32() / 16.0
+            }
+            if event.kind == ui.engine.EV_DOWN && event.t_ns >= press {
+                press = event.t_ns
+                app.state.press_x = event.a.to_f32() / 16.0
+                app.state.press_y = event.b.to_f32() / 16.0
+            }
+        }
+        let changed = settle_tip(scene, mut app.state, pointer_x, pointer_y)
         for _i in 0..64 {
             let notice = match notices.try_recv() { .Ok(found) => found, .Err(_) => break }
             changed = true

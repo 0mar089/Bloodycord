@@ -51,6 +51,7 @@ pub fn prepare_local() needs { sql.Db } fails { sql.Error } {
 }
 
 pub fn refresh_navigation(mut s: AppState) needs { sql.Db } fails { sql.Error } {
+    load_previews(mut s)?
     let edge = bloodycord.discord.FIRST_SNOWFLAKE
     if linked(s) {
         s.servers = sql"SELECT id,name,icon_url FROM servers WHERE id >= $edge ORDER BY id".query_as<bloodycord.models.CachedServer>()?
@@ -59,6 +60,22 @@ pub fn refresh_navigation(mut s: AppState) needs { sql.Db } fails { sql.Error } 
     }
     s.servers = sql"SELECT id,name,icon_url FROM servers WHERE id > 0 AND id < $edge ORDER BY id".query_as<bloodycord.models.CachedServer>()?
     s.channels = sql"SELECT id,server_id,name,type AS channel_type,position,parent FROM channels WHERE id < $edge ORDER BY CASE WHEN server_id < 0 THEN -id ELSE id END,id".query_as<bloodycord.models.CachedChannel>()?
+}
+
+/// Clears unread state for one channel.
+pub fn mark_read(mut s: AppState, id: i64) needs { sql.Db } fails { sql.Error } {
+    if channel_unread(s, id) { save_pref(mut s, "unread_channel:${id}", "0")? }
+    if channel_mentions(s, id) > 0 { save_pref(mut s, "mentions:${id}", "0")? }
+}
+
+@derive(sql.Row)
+priv struct Preview { id: i64, content: str }
+
+fn load_previews(mut s: AppState) needs { sql.Db } fails { sql.Error } {
+    s.previews = Map.new()
+    for row in sql"SELECT c.id AS id, m.content AS content FROM channels c JOIN messages m ON m.id=(SELECT max(id) FROM messages WHERE channel_id=c.id) WHERE c.server_id=-1".query_as<Preview>()? {
+        s.previews.insert(row.id, row.content.clone())
+    }
 }
 
 pub fn initial_state() -> AppState needs { sql.Db } fails { sql.Error } {
@@ -87,6 +104,8 @@ pub fn select_channel(mut s: AppState, id: i64) needs { sql.Db } fails { sql.Err
             s.highlight = 0
             s.picker = .Closed
             s.rows.clear()
+            s.follow = true
+            mark_read(mut s, id)?
             s.cache_start = 0
             save_pref(mut s, if bloodycord.discord.is_synced(id) { "synced_channel" } else { "channel" }, "${id}")?
             read_window(mut s, std.i64.MAX, true)?
@@ -109,6 +128,9 @@ pub fn read_window(mut s: AppState, position: i64, invalidate: bool) needs { sql
         s.rows = sql"SELECT id,channel_id,author_id,content,timestamp FROM messages WHERE channel_id=$channel ORDER BY id LIMIT $limit OFFSET $start".query_as<bloodycord.models.CachedMessage>()?
         s.cache_start = start
     }
+    if channel_is_direct(s, channel) && s.cache_start + s.rows.len().to_i64() >= s.total && !s.rows.is_empty() {
+        s.previews.insert(channel, s.rows[s.rows.len() - 1].content.clone())
+    }
     s.revisions += 1
 }
 
@@ -122,6 +144,8 @@ pub fn jump(mut s: AppState, id: i64) needs { sql.Db } fails { sql.Error } {
         if channel != s.channel { select_channel(mut s, channel)? }
         let offset = sql"SELECT count(*) FROM messages WHERE channel_id=$channel AND id<$id".scalar<i64>()?
         s.highlight = id
+        s.follow = false
+        s.scroll_to = id
         s.panel = .Chat
         read_window(mut s, offset, true)?
     } else { s.info = "This message is unavailable." }
@@ -149,4 +173,9 @@ pub fn search(mut s: AppState) needs { sql.Db } fails { sql.Error } {
         AND instr(lower(content),lower($query)) > 0
         AND ($attachment=0 OR content LIKE '%[attachment:%')
        ORDER BY CASE WHEN $oldest THEN id END ASC,id DESC LIMIT 17 OFFSET $offset".query_as<bloodycord.models.CachedMessage>()?
+}
+
+fn channel_is_direct(s: AppState, id: i64) -> bool {
+    for channel in s.channels { if channel.id == id { return channel.server_id < 0 } }
+    false
 }

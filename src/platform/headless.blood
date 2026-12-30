@@ -25,15 +25,23 @@ pub fn headless_render(args: [str]) -> u8 needs { sql.Db, std.sys.Stdio, ui.Wind
         return 2u8
     }
     defer win.close()
-    let scene = ui.Scene.new<Action>(1280.0, 800.0)
-    for _i in 0..frames {
-        scene.invalidate()
-        let frame = scene.step_host_with(state, mut win, desktop_view)
-        let _ = win.present_offscreen(mut scene, frame, false)
-    }
-    if !win.screenshot(args[1]) {
+    load_fonts(mut win)
+    if !render_to(mut win, mut state, args[1], frames)? {
         std.sys.Stdio.eprintln("Could not write the offscreen PNG.")
         return 2u8
     }
     0u8
+}
+
+/// Draws `state` offscreen, with the timeline settled, and writes a PNG.
+pub fn render_to(mut win: ui.Window, mut state: AppState, path: str, frames: u64) -> bool needs { sql.Db, ui.WindowHost } fails { sql.Error } {
+    let scene = ui.Scene.new<Action>(1280.0, 800.0)
+    let memo = ScrollMemo {}
+    for _i in 0..frames + 1 {
+        scene.invalidate()
+        let frame = scene.step_host_with(state, mut win, desktop_view)
+        let _ = win.present_offscreen(mut scene, frame, false)
+        let _ = settle_scroll(mut scene, mut state, mut memo)?
+    }
+    win.screenshot(path)
 }

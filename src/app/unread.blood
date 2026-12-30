@@ -1,0 +1,14 @@
+/// Unread and mention state, kept in the preferences table.
+namespace bloodycord
+
+pub fn channel_unread(s: AppState, id: i64) -> bool { enabled(s, "unread_channel:${id}") }
+
+pub fn channel_mentions(s: AppState, id: i64) -> i64 {
+    std.num.parse_i64(preference(s, "mentions:${id}", "0")) catch { _ => 0i64 }
+}
+
+pub fn server_mentions(s: AppState, id: i64) -> i64 {
+    let total: i64 = 0
+    for channel in s.channels { if channel.server_id == id { total += channel_mentions(s, channel.id) } }
+    total
+}

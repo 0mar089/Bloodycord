@@ -46,6 +46,19 @@ pub struct AppState {
     pub reveal: i64 = 0,
     pub unread: i64 = 0,
     pub page: i64 = 0,
+    /// The timeline stays at the newest message until the reader scrolls up.
+    pub follow: bool = true,
+    /// One-shot scroll requests, applied by the desktop loop after layout.
+    pub scroll_to: i64 = 0,
+    pub scroll_pages: i64 = 0,
+    pub scroll_home: bool = false,
+    /// Last pointer press, where menus and profile cards open.
+    pub press_x: f32 = 0.0,
+    pub press_y: f32 = 0.0,
+    pub tip: str = "",
+    pub tip_y: f32 = 0.0,
+    /// Last message of each direct conversation.
+    pub previews: Map<i64, str> = Map.new(),
     pub total: i64 = 0,
     pub cache_start: i64 = 0,
     pub revisions: u64 = 0,

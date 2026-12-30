@@ -21,6 +21,7 @@ fn send_draft(mut s: AppState) needs { sql.Db } fails { sql.Error } {
     let edit = s.edit
     if edit != 0 {
         let _ = sql"UPDATE messages SET content=$content WHERE id=$edit AND author_id=1".exec()?
+        save_pref(mut s, "edited:${edit}", "1")?
     } else {
         let id = put_message(channel, 1, content)?
         if s.reply != 0 { save_pref(mut s, "reply:${id}", "${s.reply}")? }
@@ -32,7 +33,8 @@ fn send_draft(mut s: AppState) needs { sql.Db } fails { sql.Error } {
     s.reply = 0
     s.reply_text = ""
     s.picker = .Closed
-    read_window(mut s, std.i64.MAX, true)?
+    if edit == 0 { s.follow = true }
+    read_window(mut s, if edit == 0 { std.i64.MAX } else { s.page }, true)?
 }
 
 fn create_local(mut s: AppState) needs { sql.Db } fails { sql.Error } {
@@ -157,7 +159,7 @@ pub fn update(mut s: AppState, move msg: Action, mut cmds: ui.Cmds<Action>) need
                 s.results = sql"SELECT m.id,m.channel_id,m.author_id,m.content,m.timestamp FROM messages m JOIN ui_preferences p ON p.key='pin:' || m.id AND p.value='1' WHERE m.channel_id=$channel ORDER BY m.id DESC LIMIT 50".query_as<bloodycord.models.CachedMessage>()?
             }
             if panel == .Search || panel == .Switcher {
-                cmds.focus(ui.key("root").child("body").child("workspace").child("overlay").child("dialog").child("query"))
+                cmds.focus(ui.key("root").child("overlay").child("place").child("dialog").child("query"))
             }
         }
         .Close => {
@@ -165,6 +167,7 @@ pub fn update(mut s: AppState, move msg: Action, mut cmds: ui.Cmds<Action>) need
             else if s.panel != .Chat { s.panel = .Chat }
             else {
                 s.unread = 0
+                s.follow = true
                 read_window(mut s, std.i64.MAX, false)?
             }
         }
@@ -196,11 +199,18 @@ pub fn update(mut s: AppState, move msg: Action, mut cmds: ui.Cmds<Action>) need
             save_pref(mut s, "draft:${s.channel}", s.draft.clone())?
         }
         .Send => send_draft(mut s)?
-        .Page(delta) => read_window(mut s, s.page + delta, false)?
+        .Page(delta) => {
+            if delta < -1 {
+                s.follow = false
+                s.scroll_home = true
+                read_window(mut s, 0, false)?
+            } else { s.scroll_pages += delta }
+        }
         .Present => {
             s.unread = 0
             save_pref(mut s, "unread_server:${s.server}", "0")?
             s.panel = .Chat
+            s.follow = true
             read_window(mut s, std.i64.MAX, false)?
         }
         .Jump(id) => jump(mut s, id)?
@@ -268,6 +278,14 @@ pub fn update(mut s: AppState, move msg: Action, mut cmds: ui.Cmds<Action>) need
             s.panel = .Chat
         }
         .Profile(id) => { s.profile = id; s.panel = .Profile }
+        .AddFriend => {
+            let name = s.input.trim()
+            if !name.is_empty() {
+                save_pref(mut s, "friend_request", name)?
+                s.input = ""
+                s.friend_tab = 2
+            }
+        }
         .FriendTab(tab) => { s.friend_tab = tab; s.panel = .Friends }
         .Settings(index) => {
             s.settings = index
@@ -329,7 +347,7 @@ pub fn update(mut s: AppState, move msg: Action, mut cmds: ui.Cmds<Action>) need
         }
         .Focus => {
             if s.panel == .Chat {
-                cmds.focus(ui.key("root").child("body").child("workspace").child("chat").child("composer").child("compose-row").child("draft"))
+                cmds.focus(ui.key("root").child("body").child("chat").child("main").child("conversation").child("composer").child("compose-row").child("draft"))
             }
         }
         .Input(text) => s.input = move text
@@ -377,8 +395,12 @@ pub fn update(mut s: AppState, move msg: Action, mut cmds: ui.Cmds<Action>) need
             }
         }
         .FlushEffects | .Quit => {}
-        .Copy(_) => {}
+        .Copy(_) => { if s.panel == .Menu { s.panel = .Chat } }
         .ReadServer(id) => {
+            s.panel = if s.channel == 0 { .Friends } else { .Chat }
+            let channels: Vec<i64> = []
+            for channel in s.channels { if channel.server_id == id { channels.push(channel.id) } }
+            for channel in channels { mark_read(mut s, channel)? }
             save_pref(mut s, "unread_server:${id}", "0")?
             if s.server == id { s.unread = 0 }
         }
