@@ -62,6 +62,12 @@ pub struct AppState {
     pub draft: str = "",
     pub picker: Picker = .Closed,
     pub picker_filter: str = "",
+    /// GIF tab: what it shows, the search that it answers, and when the next search starts.
+    pub gifs: Vec<bloodycord.discord.Gif> = [],
+    pub gif_query: str = "",
+    pub gif_busy: bool = false,
+    pub gif_failed: bool = false,
+    pub gif_due: u64 = 0,
     pub composer_tools: bool = false,
     pub preview: bool = false,
     pub query: str = "",

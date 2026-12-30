@@ -16,6 +16,8 @@
 - Estado de cada persona (conectado, ausente, no molestar, desconectado o en el móvil) y su estado personalizado o actividad, en mensajes directos, amigos, perfiles y lista de miembros. La pestaña Online de amigos funciona con una cuenta.
 - Lista de miembros del propio servidor, con los grupos de Discord y las primeras 100 personas.
 - Tarjeta de cuenta sobre el panel de usuario, para cambiar tu estado y poner un estado personalizado que puede borrarse solo.
+- Los emojis y stickers animados (también los Lottie), los archivos GIF y los enlaces de GIF se mueven mientras están en pantalla. Con **Reduced motion** se quedan quietos.
+- Pestaña de GIF en el selector: búsquedas populares, GIF del momento y buscador. Un clic envía el GIF.
 - Si Discord pide un CAPTCHA, el usuario lo completa en su navegador. Bloodycord nunca lo resuelve.
 
 **Interfaz**
@@ -36,10 +38,10 @@
 
 **Verificación**
 
-- `blood check`, 42 de 42 pruebas y `scripts/check-session.sh` contra un servidor local, con sustitutos del navegador y de `secret-tool`.
+- `blood check`, 45 de 45 pruebas y `scripts/check-session.sh` contra un servidor local, con sustitutos del navegador y de `secret-tool`.
 - Primera prueba con Discord real el 30/12/2026: el móvil aprobó el QR y después Discord pidió un CAPTCHA. La página para completarlo se añadió más tarde.
 - Ese mismo día, más tarde, el propietario inició sesión en Discord real, chateó y vio las fotos de perfil de los demás.
-- **Sin confirmar en Discord real:** el envío de archivos y stickers, los mensajes en directo en servidores grandes, el aviso de escritura, los estados, la lista de miembros y el cambio de tu propio estado.
+- **Sin confirmar en Discord real:** el envío de archivos, stickers y GIF, la búsqueda de GIF, las imágenes animadas, los mensajes en directo en servidores grandes, el aviso de escritura, los estados, la lista de miembros y el cambio de tu propio estado.
 - El `.deb` se comprobó con una instalación simulada en Ubuntu 24.04, no con una real.
 - El paquete portátil abrió su ventana en Ubuntu 26.04 y Debian 13, en entornos aislados con gráficos por software. **Sin comprobar:** Fedora, Arch, openSUSE, KDE, tarjetas NVIDIA y el inicio de sesión en Discord desde él.
 

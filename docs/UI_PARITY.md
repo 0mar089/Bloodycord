@@ -47,8 +47,8 @@ Los valores exactos están en `src/ui/tokens.blood`. Solo Bonfire usa todos; los
 - **Emoji en el campo de texto.** Se ve el nombre (`:thumbs_up:`) hasta enviar el mensaje. En los mensajes salen en color.
 - **Cursiva.** Blood no permite elegir la variante cursiva de una familia. El énfasis usa un peso mayor.
 - **Fuente.** DM Sans va dentro del ejecutable, como en Yapfast.
-- **Imágenes animadas.** Avatares, emoji y stickers animados se quedan en el primer fotograma. Los stickers Lottie solo muestran su nombre.
-- **GIF.** No hay búsqueda de GIF. Los de la demo son ejemplos locales.
+- **Imágenes animadas.** Los avatares e iconos de servidor animados se quedan en el primer fotograma. En el selector, los stickers se mueven con el puntero encima.
+- **GIF.** La búsqueda no tiene favoritos ni sugerencias. Los de la demo son ejemplos locales.
 - **Datos de Discord.** La lista de miembros enseña las primeras 100 filas y los perfiles no muestran roles, insignias ni portada.
 - **Etiqueta de bot.** No se muestra, porque la sincronización no guarda ese dato.
 - **Marca.** El logo y el dibujo de los iconos son distintos a propósito.

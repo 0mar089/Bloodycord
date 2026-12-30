@@ -248,6 +248,7 @@ pub fn update(mut s: AppState, move msg: Action, mut cmds: ui.Cmds<Action>) need
             s.picker = if s.picker == picker { .Closed } else { picker }
             s.picker_filter = ""
             s.picker_top = 0.0
+            if picker == .Gif && linked(s) { search_gifs(mut s, "") }
             if picker == .Sticker && linked(s) && s.online && !s.stickers_asked {
                 s.stickers_asked = true
                 s.outbox.push(.Stickers)
@@ -269,11 +270,20 @@ pub fn update(mut s: AppState, move msg: Action, mut cmds: ui.Cmds<Action>) need
             save_pref(mut s, "recent_emoji", recent)?
         }
         .PickerJump(section) => s.picker_jump = .Some(section)
+        .SendGif(place) => send_gif(mut s, place)
+        .GifSearch(query) => {
+            s.picker_filter = if query == "*" { "" } else { query.clone() }
+            s.picker_jump = .Some(0)
+            search_gifs(mut s, query)
+        }
         .SendSticker(id) => send_sticker(mut s, id)
         .Attach => s.choose = true
         .Unattach(i) => { if i < s.uploads.len() { let _ = s.uploads.remove(i) catch { _ => "" } } }
         .ViewPicture(id, place) => s.viewing = .Some((id, place))
-        .PickerFilter(text) => { s.picker_filter = move text; s.picker_jump = .Some(0) }
+        .PickerFilter(text) => { s.picker_filter = move text; s.picker_jump = .Some(0)
+            // Typing has to pause before a search starts.
+            if s.picker == .Gif && linked(s) { s.gif_due = std.perf.now_ns() + 250_000_000 }
+        }
         .ComposerTools => s.composer_tools = !s.composer_tools
         .Preview => s.preview = !s.preview
         .Query(text) => {

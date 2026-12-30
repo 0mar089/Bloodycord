@@ -30,23 +30,22 @@ fn picker_popout(s: AppState, t: Chrome, mut v: ui.View<Action>) {
                 let head = v.style(ui.Style { pad: ui.Insets.all(16.0) })
                 v.col("picker-head", ui.Box { style: head, gap: 12.0 }) { mut v =>
                     v.row("picker-tabs", ui.Box { gap: 8.0 }) { mut v =>
-                        // The sample GIFs are local placeholders that must not reach Discord.
-                        if !linked(s) { picker_tab(mut v, "GIFs", s.picker == .Gif, t, .Pick(.Gif)) }
+                        picker_tab(mut v, "GIFs", s.picker == .Gif, t, .Pick(.Gif))
                         picker_tab(mut v, "Stickers", s.picker == .Sticker, t, .Pick(.Sticker))
                         picker_tab(mut v, "Emoji", s.picker == .Emoji, t, .Pick(.Emoji))
                     }
                     let spec = field_style(mut v, t, s.picker_filter.is_empty())
-                    let hint = match s.picker { .Gif => "Search sample GIFs", .Sticker => "Search stickers", _ => "Search emoji" }
+                    let hint = match s.picker { .Gif => if linked(s) { "Search GIFs" } else { "Search sample GIFs" }, .Sticker => "Search stickers", _ => "Search emoji" }
                     v.field("picker-filter", hint, s.picker_filter, spec, |move q| .PickerFilter(move q))
                 }
                 rule(mut v, "picker-rule", t)
                 let samples = !linked(s) && s.picker != .Emoji
                 v.row("picker-main", ui.Box { h: .Fill }) { mut v =>
-                    if !samples { picker_rail(s, t, mut v) }
+                    if !samples && s.picker != .Gif { picker_rail(s, t, mut v) }
                     let body = v.style(ui.Style { pad: ui.Insets { left: if s.picker == .Emoji { 8.0 } else { 12.0 }, right: 8.0 } })
                     v.scroll("picker-body", ui.Box { h: .Fill, style: body }) { mut v =>
                         v.col("picker-content", ui.Box {}) { mut v =>
-                            if samples { sample_grid(s, t, mut v) } else { picker_grid(s, t, mut v) }
+                            if samples { sample_grid(s, t, mut v) } else if s.picker == .Gif { gif_grid(s, t, mut v) } else { picker_grid(s, t, mut v) }
                             v.spacer("picker-end", .Fill, .Fixed(8.0))
                         }
                     }

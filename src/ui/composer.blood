@@ -163,7 +163,7 @@ fn compose_row(s: AppState, t: Chrome, square_top: bool, mut v: ui.View<Action>)
         let target = if server_of(s, s.channel) < 0 { "@${channel}" } else { "#${channel}" }
         v.field("draft", "Message ${target}", s.draft, spec, |move text| .Draft(move text))
         v.on_input_masked(ui.InputMask.of(.Key), compose_keys)
-        if !linked(s) { composer_button(mut v, "gif", .Gif, "Open GIF picker", s.picker == .Gif, t, .Pick(.Gif)) }
+        composer_button(mut v, "gif", .Gif, "Open GIF picker", s.picker == .Gif, t, .Pick(.Gif))
         composer_button(mut v, "sticker", .Sticker, "Open sticker picker", s.picker == .Sticker, t, .Pick(.Sticker))
         composer_button(mut v, "emoji", .Emoji, "Open emoji picker", s.picker == .Emoji, t, .Pick(.Emoji))
         let ready = !s.draft.trim().is_empty() || !s.uploads.is_empty()

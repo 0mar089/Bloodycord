@@ -138,6 +138,20 @@ pub fn sticker_packs(at: bloodycord.tls_ws.Endpoints) -> Vec<bloodycord.discord.
     bloodycord.discord.sticker_packs(answer.bytes()) catch { _ => [] }
 }
 
+/// What the GIF tab shows for a search. "" is its first page and "*" the GIFs that are popular now.
+pub fn gifs(at: bloodycord.tls_ws.Endpoints, token: str, query: str) -> Option<Vec<bloodycord.discord.Gif>> needs { http.Client } {
+    let words = ""
+    std.enc.push_percent(mut words, query, .Component)
+    let what = if query.is_empty() { "trending?" } else if query == "*" { "trending-gifs?" } else { "search?q=${words}&" }
+    let r = request(.Get, "${at.api}/gifs/${what}media_format=tinywebp&locale=en-US")
+    r.headers.set("Authorization", token) catch { _ => return .None }
+    let answer = http.Client.execute(r) catch { _ => return .None }
+    if !answer.is_ok() { return .None }
+    let found = if query.is_empty() { bloodycord.discord.gif_terms(answer.bytes()) catch { _ => return .None } }
+        else { bloodycord.discord.gifs(answer.bytes()) catch { _ => return .None } }
+    .Some(found)
+}
+
 /// Gets or creates the direct message with one person. Only a click may call this.
 pub fn open_dm(at: bloodycord.tls_ws.Endpoints, token: str, user: i64) -> bloodycord.discord.Channel
     needs { http.Client } fails { SendError } {

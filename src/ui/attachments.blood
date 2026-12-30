@@ -75,7 +75,7 @@ fn shot(s: AppState, id: i64, place: u64, item: bloodycord.models.CachedMedia, k
 }
 
 fn sticker_view(s: AppState, i: u64, item: bloodycord.models.CachedMedia, t: Chrome, mut v: ui.View<Action>) {
-    if item.url.is_empty() { file_card(mut v, "sticker-${i}", item.name, "Animated sticker", "", t); return }
+    if item.url.is_empty() || failed(s, sticker_key(item.url)) { file_card(mut v, "sticker-${i}", item.name, "Animated sticker", "", t); return }
     let found = picture(s, sticker_key(item.url))
     let (w, h) = if found is .Some(p) { fit(p.w.to_i64(), p.h.to_i64(), 160.0, 160.0) } else { (160.0f32, 160.0f32) }
     picture_box(mut v, "sticker-${i}", found, w, h, 0.0, ui.Color.clear())

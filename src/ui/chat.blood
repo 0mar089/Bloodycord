@@ -275,7 +275,7 @@ fn message_body(s: AppState, msg: bloodycord.models.CachedMessage, first: bool, 
         let (text, files) = split_files(msg.content)
         let items = s.media.lookup(id) ?? []
         // The address of a picture that is already shown adds nothing.
-        let bare = items.len() == 1 && items[0].kind == "image" && items[0].page == text
+        let bare = items.len() == 1 && (items[0].kind == "image" || items[0].kind == "gif") && items[0].page == text
         if !text.is_empty() && !bare { markdown_view(s, text, id, s.reveal == id, width, t, mut v) }
         if !items.is_empty() { media_view(s, id, items, width, t, mut v) }
         else { for i in 0..files.len() { file_card(mut v, "file-${i}", files[i], "", "", t) } }

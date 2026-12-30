@@ -229,7 +229,8 @@ pub fn read_note(s: AppState, written: str) -> bloodycord.own_status.Note {
         let rest = ""
         for i in 1..parts.len() { rest.push(original(parts[i])) }
         if first.source.starts_with("emojis/") {
-            let id = std.num.parse_u64(first.source[7..first.source.len()]) catch { _ => 0u64 }
+            let number = first.source.replace("emojis/", "").replace("a_", "")
+            let id = std.num.parse_u64(number) catch { _ => 0u64 }
             note = bloodycord.own_status.Note { emoji: first.text.replace(":", ""), emoji_id: id, text: rest.trim() }
         } else if first.source.starts_with("emoji:") && is_emoji(first.text) {
             note = bloodycord.own_status.Note { emoji: first.text.clone(), text: rest.trim() }
@@ -246,7 +247,8 @@ pub fn read_note(s: AppState, written: str) -> bloodycord.own_status.Note {
 }
 
 fn original(piece: Piece) -> str {
-    if piece.source.starts_with("emojis/") { "<${piece.text}${piece.source[7..piece.source.len()]}>" } else { piece.text.clone() }
+    if piece.source.starts_with("emojis/a_") { "<a${piece.text}${piece.source[9..piece.source.len()]}>" }
+    else if piece.source.starts_with("emojis/") { "<${piece.text}${piece.source[7..piece.source.len()]}>" } else { piece.text.clone() }
 }
 
 /// Other scripts look like emoji until the table is asked.

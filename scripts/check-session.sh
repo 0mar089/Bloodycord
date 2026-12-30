@@ -64,7 +64,7 @@ assert s["typing"] == ["3000000000000000002"], s["typing"]'
 round 18803 --captcha-refused untrusted >"$work/refused.log" 2>&1 & refused=$!
 round 18804 --bad-fingerprint untrusted >"$work/fingerprint.log" 2>&1 & fingerprint=$!
 # These use the keyring, so they go one after another.
-round 18801 "" sign-in resume dm older send upload sticker status sign-out
+round 18801 "" sign-in resume dm older send upload sticker gif status sign-out
 [ -z "$(secret-tool lookup application bloodycord kind session || true)" ]
 round 18802 --captcha sign-in sign-out
 round 18805 --revoked untrusted

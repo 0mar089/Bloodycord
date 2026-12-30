@@ -7,13 +7,13 @@ Pending work only. What is already done is in the [changelog](../CHANGELOG.md), 
 Sign-in, chat and profile pictures work with a real account. Still to check:
 
 1. That a large server delivers live messages.
-2. Sending files, stickers and replies, loading older messages and opening a direct message.
+2. Sending files, stickers, GIFs and replies, GIF search, animated pictures, loading older messages and opening a direct message.
 3. Typing notices, statuses, the member list, and changing your own status and custom status.
 4. Record the result in [QR_LOGIN.md](QR_LOGIN.md) and fix what fails.
 
 ## Discord features
 
-- Animated pictures, Lottie stickers and GIF search.
+- GIF favorites and search suggestions. Animated avatars and server icons.
 - Paste or drop files into the chat, and save downloaded pictures on disk.
 - Edit, delete and react to messages. Threads.
 - Server nicknames in chat, members beyond the first 100, and Discord's unread state.

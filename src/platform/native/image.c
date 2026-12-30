@@ -135,26 +135,44 @@ static bool read_jpeg(const uint8_t *data, size_t len, uint32_t most, struct pic
 static bool read_webp(const uint8_t *data, size_t len, struct picture *p) { (void)data; (void)len; (void)p; return false; }
 #endif
 
-static bool read_gif(const uint8_t *d, size_t len, struct picture *p) {
+struct gif { size_t at, start; uint32_t w, h, count; const uint8_t *colors; uint32_t x, y, fw, fh, wait; uint8_t dispose; };
+
+/* Reads the header. `g->at` is left at the first block. */
+static bool gif_open(const uint8_t *d, size_t len, struct gif *g) {
+    memset(g, 0, sizeof *g);
     if (len < 13) return false;
-    uint32_t w = d[6] | d[7] << 8, h = d[8] | d[9] << 8;
-    if (!fits(w, h)) return false;
-    size_t at = 13;
-    const uint8_t *colors = NULL;
-    uint32_t count = 0;
+    g->w = d[6] | d[7] << 8;
+    g->h = d[8] | d[9] << 8;
+    if (!fits(g->w, g->h)) return false;
+    g->at = 13;
     if (d[10] & 0x80) {
-        count = 2u << (d[10] & 7);
-        if (at + count * 3 > len) return false;
-        colors = d + at;
-        at += count * 3;
+        g->count = 2u << (d[10] & 7);
+        if (g->at + g->count * 3 > len) return false;
+        g->colors = d + g->at;
+        g->at += g->count * 3;
     }
+    g->start = g->at;
+    return true;
+}
+
+/* Draws the next frame over `out`, which holds w * h RGBA pixels. Without `out` the frame is only skipped. */
+static bool gif_next(const uint8_t *d, size_t len, struct gif *g, uint8_t *out) {
+    size_t at = g->at;
+    const uint8_t *colors = g->colors;
+    uint32_t count = g->count, w = g->w, h = g->h;
     int clear = -1;
+    g->wait = 0;
+    g->dispose = 0;
     while (at < len) {
         uint8_t kind = d[at++];
         if (kind == 0x21) {
             if (at + 1 > len) return false;
             uint8_t label = d[at++];
-            if (label == 0xf9 && at + 5 <= len && (d[at + 1] & 1)) clear = d[at + 4];
+            if (label == 0xf9 && at + 5 <= len) {
+                clear = d[at + 1] & 1 ? d[at + 4] : -1;
+                g->dispose = d[at + 1] >> 2 & 7;
+                g->wait = (uint32_t)(d[at + 2] | d[at + 3] << 8) * 10;
+            }
             while (at < len && d[at]) at += (size_t)d[at] + 1;
             at++;
         } else if (kind == 0x2c) {
@@ -172,10 +190,13 @@ static bool read_gif(const uint8_t *d, size_t len, struct picture *p) {
         at += count * 3;
     }
     if (!colors || at >= len || fw == 0 || fh == 0 || x0 + fw > w || y0 + fh > h) return false;
+    g->x = x0; g->y = y0; g->fw = fw; g->fh = fh;
     uint32_t root = d[at++];
     if (root < 2 || root > 8) return false;
-    uint8_t *out = calloc((size_t)w * h, 4);
-    if (!out) return false;
+    size_t end = at;
+    while (end < len && d[end]) end += (size_t)d[end] + 1;
+    g->at = end + 1;
+    if (!out) return true;
     static const uint8_t first[4] = { 0, 4, 2, 1 }, step[4] = { 8, 8, 4, 2 };
     uint16_t before[4096];
     uint8_t last[4096], stack[4097];
@@ -234,8 +255,17 @@ static bool read_gif(const uint8_t *d, size_t len, struct picture *p) {
             }
         }
     }
-    p->w = w;
-    p->h = h;
+    return true;
+}
+
+static bool read_gif(const uint8_t *d, size_t len, struct picture *p) {
+    struct gif g;
+    if (!gif_open(d, len, &g)) return false;
+    uint8_t *out = calloc((size_t)g.w * g.h, 4);
+    if (!out) return false;
+    if (!gif_next(d, len, &g, out)) { free(out); return false; }
+    p->w = g.w;
+    p->h = g.h;
     p->rgba = out;
     return true;
 }
@@ -304,6 +334,8 @@ void *bloodycord_image_emoji(const uint8_t *text, size_t len, uint32_t most, uin
     *w = *h = 0;
     return file ? bloodycord_image_decode(file, size, most, w, h) : NULL;
 }
+
+#include "motion.inc"
 
 /* Copies the pixels to `out`, which must hold w * h * 4 bytes, and frees the picture. */
 int32_t bloodycord_image_take(void *image, uint8_t *out, size_t cap) {

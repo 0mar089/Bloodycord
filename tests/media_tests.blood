@@ -10,17 +10,17 @@ test "avatars, icons, attachments, stickers and embeds decode" {
     assert found.media.len() == 5
     assert found.media[0].kind == "image" && found.media[0].url.starts_with("https://media.discordapp.net/") && found.media[0].w == 800
     assert found.media[1].kind == "file" && found.media[1].note == "1 KB"
-    assert found.media[2].url == "stickers/7.png" && found.media[3].url.is_empty()
+    assert found.media[2].url == "stickers/7.png" && found.media[3].url == "stickers/8.json"
     // A picture without Discord's proxy would tell another site the reader's address.
     assert found.media[4].kind == "embed" && found.media[4].url.is_empty()
 }
 
 test "pictures only come from Discord's hosts" {
     let at = bloodycord.tls_ws.Endpoints {}
-    assert bloodycord.media.address("avatars/1/abc", 80, at) == .Some("https://cdn.discordapp.com/avatars/1/abc.webp?size=128")
-    assert bloodycord.media.address("https://media.discordapp.net/x.png", 80, at) is .Some(_)
+    assert bloodycord.media.address("avatars/1/abc", 80, false, at) == .Some("https://cdn.discordapp.com/avatars/1/abc.webp?size=128")
+    assert bloodycord.media.address("https://media.discordapp.net/x.png", 80, false, at) is .Some(_)
     for bad in ["https://example.com/x.png", "http://cdn.discordapp.com/x.png", "https://cdn.discordapp.com.example.com/x", "file:/etc/passwd", "../x", ""] {
-        assert bloodycord.media.address(bad, 80, at) is .None
+        assert bloodycord.media.address(bad, 80, false, at) is .None
     }
 }
 
@@ -50,4 +50,27 @@ test "an emoji name in the draft becomes the server's emoji" {
     assert bloodycord.expand_emotes(s, "a :spark: :other: b") == "a <:spark:77> :other: b"
     assert bloodycord.expand_emotes(s, "10:30 :thumbs_up::spark: https://a.b/c:fire: :nothing:") == "10:30 👍<:spark:77> https://a.b/c🔥 :nothing:"
     assert bloodycord.expand_emotes(s, "<:fire:9>") == "<:fire:9>"
+}
+
+test "a GIF link plays the video of Discord's proxy" {
+    let text = r#"{"id":"5000000000000000001","channel_id":"3000000000000000002","author":{"id":"1000000000000000002","username":"mara"},"content":"https://tenor.com/view/x-1",
+    "embeds":[{"type":"gifv","url":"https://tenor.com/view/x-1","thumbnail":{"url":"https://media.tenor.com/a.png","proxy_url":"https://images-ext-1.discordapp.net/external/k/a.png","width":498,"height":280},"video":{"url":"https://media.tenor.com/a.mp4","proxy_url":"https://images-ext-1.discordapp.net/external/k/a.mp4","width":640,"height":360}}]}"#
+    let found = bloodycord.discord.message(std.json.Cursor.new(std.bytes.of_str(text)))?
+    assert found.media.len() == 1 && found.media[0].kind == "gif" && found.media[0].url.ends_with("/a.mp4") && found.media[0].w == 640
+}
+
+test "only pictures that can move are asked to move" {
+    let at = bloodycord.tls_ws.Endpoints {}
+    assert bloodycord.picture_key("emojis/a_9", 44, false) == "44a|emojis/a_9" && bloodycord.picture_key("emojis/9", 44, false) == "44|emojis/9"
+    assert bloodycord.picture_key("avatars/1/a_b", 80, true) == "80c|avatars/1/a_b"
+    assert bloodycord.media.split_key("44ca|x") == .Some((44u32, true, true, "x"))
+    assert bloodycord.media.address("emojis/a_9", 44, true, at) == .Some("https://cdn.discordapp.com/emojis/9.webp?size=64&animated=true")
+    assert bloodycord.media.is_moving("https://media.discordapp.net/a.GIF?ex=1") && !bloodycord.media.is_moving("https://media.discordapp.net/a.mp4?format=webp&width=9")
+}
+
+test "GIF search results are read" {
+    let found = bloodycord.discord.gifs(std.bytes.of_str(r#"[{"id":"1","url":"https://klipy.com/gifs/a","src":"//static.klipy.com/a.webp","width":220,"height":140},{"url":"javascript:x","src":"https://static.klipy.com/b.webp"}]"#))?
+    assert found.len() == 1 && found[0].src == "https://static.klipy.com/a.webp" && found[0].h == 140
+    let terms = bloodycord.discord.gif_terms(std.bytes.of_str(r#"{"categories":[{"name":"happy","src":"https://static.klipy.com/h.webp"}],"gifs":[{"src":"https://static.klipy.com/t.webp"}]}"#))?
+    assert terms.len() == 2 && terms[0].name.is_empty() && terms[1].name == "happy"
 }
