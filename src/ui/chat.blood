@@ -19,7 +19,7 @@ pub fn chat(s: AppState, t: Chrome, mut v: ui.View<Action>) {
             }
         } else {
             message_window(s, t, mut v)
-            if linked(s) { read_only_notice(t, mut v) } else { composer(s, t, mut v) }
+            composer(s, t, mut v)
         }
     }
 }
@@ -289,16 +289,6 @@ fn poll_card(s: AppState, row: bloodycord.models.CachedMessage, t: Chrome, mut v
         if closed { caption(mut v, "closed", "Poll closed", t) }
         else if row.author_id == 1 {
             control(mut v, "close-poll", "Close poll", .Hug, t, false, .Pref("poll_closed:${id}", "1"))
-        }
-    }
-}
-
-fn read_only_notice(t: Chrome, mut v: ui.View<Action>) {
-    let bar = v.style(ui.Style { bg: .Some(t.composer), pad: ui.Insets.xy(14.0, 0.0), radius: 8.0 })
-    let bg = surface(mut v, t.base, 12.0, 0.0)
-    v.col("composer", ui.Box { style: bg }) { mut v =>
-        v.row("read-only", ui.Box { h: .Fixed(44.0), style: bar, align: .Center }) { mut v =>
-            label(mut v, "read-only-text", "Read-only: sending messages to Discord isn't available yet.", t.dim, 14.0, ui.FACE_REGULAR)
         }
     }
 }

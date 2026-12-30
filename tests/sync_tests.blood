@@ -35,12 +35,32 @@ test "a Discord account syncs beside the local demo and sign-out removes it" {
 
         let effects = ui.Cmds.new<Action>()
         s.draft = "hello"
+        // Offline, the draft stays and nothing is queued.
         update(mut s, .Send, mut effects)?
-        assert s.total == 3 && s.info.contains("read-only")
+        assert s.total == 3 && s.draft == "hello" && s.info.contains("Offline")
+        assert s.outbox.len() == 1
+
+        // Online, the text is queued and only shows once Discord accepts it.
+        s.online = true
+        update(mut s, .Reply(first), mut effects)?
+        s.draft = "hello"
+        update(mut s, .Send, mut effects)?
+        assert s.total == 3 && s.draft.is_empty() && s.reply == 0 && s.outbox.len() == 2
+        assert match s.outbox[1] { .Send { channel, content, reply } => channel == general && content == "hello" && reply == first, _ => false }
+
+        // A refusal gives the text back.
+        apply_notice(mut s, .SendFailed { channel: general, content: "hello", reason: "No." })?
+        assert s.draft == "hello" && s.info == "No."
+
+        // The HTTP answer and the Gateway echo are the same message.
+        let sent = bloodycord.discord.Message { id: first + 4, channel: general, author: mara.clone(), content: "hello", reply: first }
+        apply_notice(mut s, .Sent(sent.clone()))?
+        apply_notice(mut s, .Event(.MessageAdded(sent)))?
+        assert s.total == 4 && preference(s, "reply:${first + 4}", "") == "${first}"
 
         // Reconnecting repeats READY without duplicating anything.
         apply_text(mut s, bloodycord.discord_tests.READY)?
-        assert s.total == 3 && s.channels.len() == 5
+        assert s.total == 4 && s.channels.len() == 5
 
         apply_notice(mut s, .SignedOut)?
         assert !linked(s) && s.welcome

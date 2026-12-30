@@ -2,7 +2,12 @@
 /// and receives events that never contain it.
 namespace bloodycord.session
 
-pub enum Command { Start, SignIn, Cancel, SignOut, History(i64), Stop }
+pub enum Command {
+    Start, SignIn, Cancel, SignOut, History(i64),
+    /// A message the user typed. `reply` is 0 unless it answers another one.
+    Send { channel: i64, content: str, reply: i64 },
+    Stop,
+}
 
 pub enum Notice {
     SignedOut,
@@ -19,6 +24,9 @@ pub enum Notice {
     Event(bloodycord.discord.Event),
     History { channel: i64, messages: Vec<bloodycord.discord.Message> },
     HistoryFailed { channel: i64, reason: str },
+    Sent(bloodycord.discord.Message),
+    /// Carries the text back so that it is not lost.
+    SendFailed { channel: i64, content: str, reason: str },
 }
 
 enum Next { SignIn, SignOut, Stop }
@@ -40,7 +48,7 @@ pub fn work(commands: std.sync.Channel<Command>, notices: std.sync.Channel<Notic
                 }
                 .SignIn => token = sign_in(commands, notices, at)
                 .SignOut => { bloodycord.keyring.clear(); tell(notices, .SignedOut) }
-                .Cancel | .History(_) => ()
+                .Cancel | .History(_) | .Send { .. } => ()
             }
             continue
         }
@@ -108,6 +116,7 @@ fn stay_online(token: str, commands: std.sync.Channel<Command>, notices: std.syn
                 .Ok(.SignOut) => return .SignOut
                 .Ok(.SignIn) => return .SignIn
                 .Ok(.History(channel)) => tell(notices, .HistoryFailed { channel, reason: "Offline. Showing saved messages." })
+                .Ok(.Send { channel, content, .. }) => tell(notices, .SendFailed { channel, content: content.clone(), reason: "Offline. The message was not sent." })
                 .Err(.Closed) => return .Stop
                 _ => ()
             }
@@ -144,6 +153,15 @@ fn converse(token: str, mut conn: http.WsConn, commands: std.sync.Channel<Comman
                     bloodycord.api.HistoryError.NoAccess => tell(notices, .HistoryFailed { channel, reason: "You don't have access to this channel's messages." })
                     bloodycord.api.HistoryError.Unavailable => tell(notices, .HistoryFailed { channel, reason: "Couldn't load messages. Showing saved ones." })
                 }
+            }
+            .Ok(.Send { channel, content, reply }) => {
+                try {
+                    let message = bloodycord.api.send(at, token, channel, content, reply)?
+                    tell(notices, .Sent(message))
+                } catch { why => {
+                    tell(notices, .SendFailed { channel, content: content.clone(), reason: why.text() })
+                    if why is .SignedOut { return .Rejected }
+                } }
             }
             _ => ()
         }

@@ -42,7 +42,7 @@ El objetivo es construir una base rápida y transparente para un cliente de chat
 - Tests headless de storage/UI y smoke test que genera un PNG offscreen.
 - Build GPU de Linux verificado con `wgpu-native v29.0.1.1`.
 
-Linux incluye inicio de sesión por QR, token en el llavero y sincronización de solo lectura mediante Gateway: servidores, categorías, canales, DMs, amigos y los últimos 50 mensajes por canal. Verificado contra un servidor local; falta validar con Discord real.
+Linux incluye inicio de sesión por QR, token en el llavero sincronización mediante Gateway y envío de texto: servidores, categorías, canales, DMs, amigos y los últimos 50 mensajes por canal. Verificado contra un servidor local; falta validar con Discord real.
 
 ## ¿Por qué una aplicación nativa?
 
@@ -111,13 +111,13 @@ Mantén los cambios acotados, conserva los namespaces del paquete y ejecuta las 
 
 El QR usa OpenSSL del sistema mediante `tls.openssl` de Blood. El token va al llavero del sistema, nunca a SQLite. Cerrar sesión borra las credenciales locales y la caché de Discord, pero no revoca la sesión remota. Discord puede suspender cuentas que usan clientes no oficiales. El adaptador OpenSSL y el paquete HTTP de Blood no tienen auditoría externa.
 
-Enviar mensajes, voz, vídeo, compartir pantalla, plugins y Rich Presence siguen pendientes. Consulta [QR](docs/QR_LOGIN.md), [seguridad](docs/SEGURIDAD.md) y [limitaciones](docs/LIMITACIONES.md).
+Adjuntos, edición, reacciones, voz, vídeo, compartir pantalla, plugins y Rich Presence siguen pendientes. Consulta [QR](docs/QR_LOGIN.md), [seguridad](docs/SEGURIDAD.md) y [limitaciones](docs/LIMITACIONES.md).
 
 ## Roadmap
 
 1. Mejorar la UI offline y la cobertura de interacciones.
 2. Verificar los builds nativos en todas las plataformas de escritorio.
-3. Validar el QR y la sincronización de solo lectura contra Discord real.
+3. Validar el QR y la sincronización y el envío contra Discord real.
 4. Ampliar la sincronización y revisar las dependencias nativas de voz y multimedia.
 
 ## Licencia

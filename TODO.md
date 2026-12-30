@@ -7,7 +7,7 @@
 - [ ] **Next:** sign in with a secondary account against Discord and record the result in `docs/QR_LOGIN.md`.
 - [ ] Load older messages, then threads, avatars, presence and the full member list.
 - [ ] Gateway resume and compression. Measure memory with a large account.
-- [ ] Sending messages.
+- [x] Sending text messages and replies (not yet validated against real Discord).
 - [ ] Check the GNOME Wayland close button.
 
 ## Other

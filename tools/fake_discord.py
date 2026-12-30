@@ -130,6 +130,25 @@ def ready():
         "relationships": [{"id": MARA["id"], "type": 1, "user": MARA}, {"id": NIKO["id"], "type": 3, "user": NIKO}]}
 
 
+async def send_message(request):
+    if request.headers.get("Authorization") != TOKEN:
+        return web.json_response({"message": "401"}, status=401)
+    channel = request.match_info["channel"]
+    body = await request.json()
+    assert request.content_type == "application/json" and body["content"] and body["tts"] is False
+    if channel == "3000000000000000006":
+        return web.json_response({"message": "Missing Permissions"}, status=403)
+    extra = {}
+    if "message_reference" in body:
+        extra = {"type": 19, "message_reference": {"message_id": body["message_reference"]["message_id"]}}
+    state["sent"] = state.get("sent", 0) + 1
+    message = {**text_message(ME, body["content"], 0, 30 + state["sent"], channel=channel), **extra}
+    if state.get("socket") is not None and not state["socket"].closed:
+        state["sequence"] += 1
+        await state["socket"].send_json({"op": 0, "s": state["sequence"], "t": "MESSAGE_CREATE", "d": message})
+    return web.json_response(message)
+
+
 async def gateway(request):
     ws = web.WebSocketResponse(max_msg_size=0)
     await ws.prepare(request)
@@ -146,6 +165,7 @@ async def gateway(request):
                 await ws.close(code=4004)
                 break
             await ws.send_json({"op": 0, "s": 1, "t": "READY", "d": ready()})
+            state["socket"], state["sequence"] = ws, 3
             await asyncio.sleep(2)
             live = text_message(NIKO, "This one arrived live.", 0, 20)
             await ws.send_json({"op": 0, "s": 2, "t": "SOMETHING_NEW", "d": {"odd": True}})
@@ -154,7 +174,7 @@ async def gateway(request):
 
 
 async def stats(_request):
-    return web.json_response(state)
+    return web.json_response({"beats": state["beats"], "sent": state.get("sent", 0)})
 
 
 FOLDER.mkdir(parents=True, exist_ok=True)
@@ -164,5 +184,6 @@ context.minimum_version = ssl.TLSVersion.TLSv1_3
 context.load_cert_chain(FOLDER / "leaf.pem", FOLDER / "leaf.key")
 app = web.Application()
 app.add_routes([web.get("/remote-auth/", remote_auth), web.post("/api/v9/users/@me/remote-auth/login", login),
-                web.get("/api/v9/channels/{channel}/messages", history), web.get("/gateway/", gateway), web.get("/stats", stats)])
+                web.get("/api/v9/channels/{channel}/messages", history),
+                web.post("/api/v9/channels/{channel}/messages", send_message), web.get("/gateway/", gateway), web.get("/stats", stats)])
 web.run_app(app, host="127.0.0.1", port=PORT, ssl_context=context, print=None)

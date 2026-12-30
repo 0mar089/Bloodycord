@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Send text messages and replies with a Discord account. Tested only against the loopback server.
+
 ## v0.0.5-qr-login
 
 - Added QR sign-in on Linux through the system OpenSSL, with the token in the desktop keyring.

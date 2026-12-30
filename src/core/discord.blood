@@ -30,7 +30,14 @@ pub struct Channel { pub id: i64, pub server: i64, pub name: str, pub kind: str,
 @derive(Eq, Show)
 pub struct Server { pub id: i64, pub name: str, pub channels: Vec<Channel> }
 @derive(Eq, Show)
-pub struct Message { pub id: i64, pub channel: i64, pub author: Person, pub content: str }
+pub struct Message {
+    pub id: i64,
+    pub channel: i64,
+    pub author: Person,
+    pub content: str,
+    /// Id of the message this one replies to, or 0.
+    pub reply: i64 = 0,
+}
 @derive(Eq, Show)
 pub struct Ready { pub me: Person, pub servers: Vec<Server>, pub directs: Vec<Channel>, pub friends: Vec<Friend>, pub people: Vec<Person> }
 
@@ -227,7 +234,12 @@ fn content(c: std.json.Cursor) -> str fails { std.json.Bad } {
 }
 
 pub fn message(c: std.json.Cursor) -> Message fails { std.json.Bad } {
-    Message { id: id_of(c, "id")?, channel: id_of(c, "channel_id")?, author: person(c.field("author")?)?, content: content(c)? }
+    let reply: i64 = 0
+    // Type 19 is a reply. Pins and follows also carry a reference.
+    if c.u64_or("type", 0)? == 19 {
+        if c.opt_field("message_reference")? is .Some(reference) { reply = id_of(reference, "message_id")? }
+    }
+    Message { id: id_of(c, "id")?, channel: id_of(c, "channel_id")?, author: person(c.field("author")?)?, content: content(c)?, reply }
 }
 
 /// Decodes the REST history response, newest first.

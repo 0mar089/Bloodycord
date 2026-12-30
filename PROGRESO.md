@@ -2,7 +2,7 @@
 
 ## Inicio de sesión por QR y carga de datos · 2026-12-30
 
-- **Completado:** login por QR (Remote Auth v2), token en el llavero, Gateway, servidores, categorías, canales, DMs, amigos y mensajes recientes. Es de solo lectura.
+- **Completado:** login por QR (Remote Auth v2), token en el llavero, Gateway, servidores, categorías, canales, DMs, amigos y mensajes recientes. En la rama `feat/api-implementation` también envía texto y respuestas.
 - **Verificado:** `blood check`, 24 de 24 pruebas, build GPU y `scripts/check-session.sh` contra un servidor local con TLS 1.3. En X11, el evento de cierre devuelve 0 en 123 ms con el login bloqueado a medias.
 - **Sin verificar:** nada se ha probado contra Discord, porque el entorno no tenía acceso. Tampoco el botón de cierre de GNOME en Wayland.
 - **Entorno:** contenedor Ubuntu 24.04 con Vulkan por software y wgpu-native v29.0.1.1. El motor de texto necesita `libharfbuzz-dev`: sin él, el build termina bien pero la ventana no abre.

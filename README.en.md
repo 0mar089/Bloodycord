@@ -42,7 +42,7 @@ The goal is a fast, transparent foundation for a native chat client: no embedded
 - Headless storage/UI tests and an offscreen PNG smoke test.
 - Linux GPU build verified with `wgpu-native v29.0.1.1`.
 
-Linux includes QR sign-in, system-keyring storage and read-only Gateway synchronization for servers, categories, channels, DMs, friends and the latest 50 messages per channel. Verified against a local test server; real Discord validation is pending.
+Linux includes QR sign-in, system-keyring storage Gateway synchronization and text sending for servers, categories, channels, DMs, friends and the latest 50 messages per channel. Verified against a local test server; real Discord validation is pending.
 
 ## Why a native client?
 
@@ -111,13 +111,13 @@ Keep changes focused, preserve the package namespaces and run the checks before 
 
 QR sign-in uses system OpenSSL through Blood's `tls.openssl`. Tokens go to the OS keyring, never SQLite. Signing out clears local credentials and Discord cache but does not revoke the remote session. Discord may suspend accounts using unofficial clients. The Blood OpenSSL adapter and HTTP package have no external audit.
 
-Sending messages, voice, video, screen sharing, plugins and Rich Presence remain unavailable. See [QR login](docs/QR_LOGIN.md), [security](docs/SEGURIDAD.md) and [limitations](docs/LIMITACIONES.md).
+Attachments, editing, reactions, voice, video, screen sharing, plugins and Rich Presence remain unavailable. See [QR login](docs/QR_LOGIN.md), [security](docs/SEGURIDAD.md) and [limitations](docs/LIMITACIONES.md).
 
 ## Roadmap
 
 1. Improve the offline UI and interaction coverage.
 2. Verify native renderer builds on every supported desktop platform.
-3. Validate QR sign-in and read-only synchronization against real Discord.
+3. Validate QR sign-in and synchronization and sending against real Discord.
 4. Expand synchronization and review native dependencies for voice and media.
 
 ## License

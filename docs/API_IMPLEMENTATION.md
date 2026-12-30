@@ -14,7 +14,7 @@ live messages. See [QR_LOGIN.md](QR_LOGIN.md). The session was read-only.
 
 ## Plan for this branch
 
-- [ ] Send messages and replies (`POST /channels/{id}/messages`; the Gateway echoes them).
+- [x] Send messages and replies (`POST /channels/{id}/messages`; the Gateway echoes them). Plain text only, never retried.
 - [ ] Subscribe to the open server (op 37), so large servers deliver live messages.
 - [ ] Load older messages (`?before=`).
 - [ ] Open a DM with a friend (`POST /users/@me/channels`).
@@ -32,4 +32,5 @@ live messages. See [QR_LOGIN.md](QR_LOGIN.md). The session was read-only.
 
 Blood 0.0.27, `BLOOD_CC=clang-19` for check and test; the GPU build needs wgpu-native v29
 (see the README). `check-session.sh` needs python3-aiohttp, cryptography, gnome-keyring,
-libsecret-tools and dbus.
+libsecret-tools and dbus. If a check run is interrupted, look for a leftover
+`tools/fake_discord.py` process holding port 18801.

@@ -2,8 +2,10 @@ namespace bloodycord
 
 pub fn composer(s: AppState, t: Chrome, mut v: ui.View<Action>) {
     let bg = surface(mut v, t.base, 12.0, 0.0)
+    // Attachments, pickers and demo suggestions stay local, so an account hides them.
+    let account = linked(s)
     v.col("composer", ui.Box { style: bg, gap: 6.0 }) { mut v =>
-        if s.typing { caption(mut v, "typing", "Niko is typing…", t) }
+        if s.typing && !account { caption(mut v, "typing", "Niko is typing…", t) }
         if s.reply != 0 || s.edit != 0 {
             let target = if s.edit != 0 { s.edit } else { s.reply }
             v.row("reference", ui.Box { gap: 7.0, align: .Center }) { mut v =>
@@ -14,8 +16,8 @@ pub fn composer(s: AppState, t: Chrome, mut v: ui.View<Action>) {
             }
         }
         if s.preview && !s.draft.is_empty() { markdown_view(s.draft, 0, s.reveal == 0, t, mut v) }
-        if s.picker != .Closed { picker_view(s, t, mut v) }
-        if s.draft.ends_with("@") || s.draft.ends_with("#") || s.draft == "/" {
+        if s.picker != .Closed && !account { picker_view(s, t, mut v) }
+        if !account && (s.draft.ends_with("@") || s.draft.ends_with("#") || s.draft == "/") {
             v.row("suggest", ui.Box { gap: 6.0 }) { mut v =>
                 if s.draft == "/" {
                     control(mut v, "poll", "/poll", .Hug, t, false, .Create("poll"))
@@ -37,16 +39,16 @@ pub fn composer(s: AppState, t: Chrome, mut v: ui.View<Action>) {
         }
         let bar = v.style(ui.Style { bg: .Some(t.composer), pad: ui.Insets.xy(8.0, 2.0), radius: 8.0 })
         v.row("compose-row", ui.Box { style: bar, align: .Center, gap: 3.0 }) { mut v =>
-            toolbar_button(mut v, "attach", "+", "Attach local file", t, false, .Create("attachment"))
+            if !account { toolbar_button(mut v, "attach", "+", "Attach local file", t, false, .Create("attachment")) }
             let spec = composer_field(mut v, t)
             let channel = channel_name(s, s.channel)
             let target = if s.channel < 0 { channel } else { "#${channel}" }
             v.field("draft", "Message ${target}", s.draft, spec, |move text| .Draft(move text))
             v.on_input_masked(ui.InputMask.of(.Key), compose_keys)
             toolbar_button(mut v, "format", "≡", "Formatting tools", t, s.composer_tools, .ComposerTools)
-            toolbar_button(mut v, "gif", "▧", "GIF picker", t, s.picker == .Gif, .Pick(.Gif))
-            toolbar_button(mut v, "sticker", "◇", "Sticker picker", t, s.picker == .Sticker, .Pick(.Sticker))
-            toolbar_button(mut v, "emoji", "☺", "Emoji picker", t, s.picker == .Emoji, .Pick(.Emoji))
+            if !account { toolbar_button(mut v, "gif", "▧", "GIF picker", t, s.picker == .Gif, .Pick(.Gif)) }
+            if !account { toolbar_button(mut v, "sticker", "◇", "Sticker picker", t, s.picker == .Sticker, .Pick(.Sticker)) }
+            if !account { toolbar_button(mut v, "emoji", "☺", "Emoji picker", t, s.picker == .Emoji, .Pick(.Emoji)) }
             toolbar_button(mut v, "send", "➤", tr(s, .Send), t, !s.draft.is_empty(), .Send)
         }
     }

@@ -23,6 +23,7 @@ round() {
     # shellcheck disable=SC2086
     python3 tools/fake_discord.py "$port" "$work/$port" $flags >"$work/server.log" 2>&1 &
     server=$!
+    trap 'kill "$server" 2>/dev/null || true' EXIT
     for _ in $(seq 50); do curl -sk "https://localhost:$port/stats" >/dev/null && break; sleep 0.1; done
     for mode in "$@"; do
         echo "== $mode $flags"
@@ -31,7 +32,7 @@ round() {
     kill "$server"; wait "$server" 2>/dev/null || true
     port=$((port + 1))
 }
-round "" sign-in resume sign-out
+round "" sign-in resume send sign-out
 [ -z "$(secret-tool lookup application bloodycord kind session || true)" ]
 round --captcha untrusted
 round --bad-fingerprint untrusted
