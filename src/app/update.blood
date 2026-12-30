@@ -161,6 +161,8 @@ pub fn update(mut s: AppState, move msg: Action, mut cmds: ui.Cmds<Action>) need
         }
         .Open(panel) => {
             s.panel = panel
+            s.account = false
+            s.note_open = false
             s.query = ""
             s.search_page = 0
             s.picker = .Closed
@@ -176,6 +178,8 @@ pub fn update(mut s: AppState, move msg: Action, mut cmds: ui.Cmds<Action>) need
         }
         .Close => {
             if s.viewing is .Some(_) { s.viewing = .None }
+            else if s.note_open { s.note_open = false }
+            else if s.account { s.account = false }
             else if s.picker != .Closed { s.picker = .Closed }
             else if s.panel != .Chat { s.panel = .Chat }
             else {
@@ -206,10 +210,12 @@ pub fn update(mut s: AppState, move msg: Action, mut cmds: ui.Cmds<Action>) need
         .Draft(text) => {
             save_pref(mut s, "draft:${s.channel}", text)?
             s.draft = move text
+            tell_typing(mut s)
         }
         .Insert(text) => {
             s.draft.push(text)
             save_pref(mut s, "draft:${s.channel}", s.draft.clone())?
+            tell_typing(mut s)
         }
         .Send => { if linked(s) { send_to_discord(mut s)? } else { send_draft(mut s)? } }
         .LoadOlder => load_older(mut s)?
@@ -254,6 +260,7 @@ pub fn update(mut s: AppState, move msg: Action, mut cmds: ui.Cmds<Action>) need
             for emote in s.emotes { if token == "#${emote.id}" { text = ":${emote.name}:" } }
             s.draft.push("${text} ")
             save_pref(mut s, "draft:${s.channel}", s.draft.clone())?
+            tell_typing(mut s)
             let recent = token.clone()
             let count: u64 = 1
             for old in preference(s, "recent_emoji", "").split(" ") {
@@ -332,6 +339,7 @@ pub fn update(mut s: AppState, move msg: Action, mut cmds: ui.Cmds<Action>) need
         .Settings(index) => {
             s.settings = index
             s.panel = .Settings
+            s.account = false
             if index == 6 { sample_metrics(mut s); cmds.after(std.time.millis(1100), .Refresh) }
         }
         .Pref(key, value) => {
@@ -438,6 +446,18 @@ pub fn update(mut s: AppState, move msg: Action, mut cmds: ui.Cmds<Action>) need
                 if enabled(s, "mock") { cmds.after(std.time.millis(2500), .Tick(s.mock_generation)) }
             }
         }
+        .Account => { s.account = !s.account; s.account_states = false }
+        .AccountStates => s.account_states = !s.account_states
+        .SetStatus(name) => set_status(mut s, name)?
+        .NoteOpen => {
+            s.account = false
+            s.note_open = true
+            s.note_text = member_note(s, 1)
+            s.note_clear = 0
+        }
+        .NoteText(text) => s.note_text = move text
+        .NoteClear(minutes) => s.note_clear = minutes
+        .NoteSave(text) => save_note(mut s, text)?
         .FlushEffects | .Quit | .Minimize | .Maximize => {}
         .OpenPage(_) => ()
         .Copy(_) => { if s.panel == .Menu { s.panel = .Chat } }

@@ -19,8 +19,15 @@ live messages. See [QR_LOGIN.md](QR_LOGIN.md). The `feat/api-implementation` bra
 - [x] Load older messages (`?before=`). Reopening a channel goes back to the newest 50.
 - [x] Open a DM with a friend (`POST /users/@me/channels`), from the Message button only.
 
+Presence and typing are in `src/core/presence.blood` (decoding, member list), `src/core/own_status.blood` (the protobuf part of the settings),
+`src/app/around.blood` (state, memory only) and `src/ui/account.blood` (account card):
+
+- [x] `TYPING_START` lasts 10 s or until the message; the own notice is `POST /channels/{id}/typing`, at most every 8 s.
+- [x] `PRESENCE_UPDATE`, `READY` presences and `GUILD_MEMBER_LIST_UPDATE` (op 37 with rows 0 to 99). List ids are a murmur3 hash of the channel's permissions.
+- [x] Own status: `GET`/`PATCH /users/@me/settings-proto/1`, then op 3 at most every 4 s. A write returns the whole status part, with unknown fields; settings that cannot be read are never written.
+
 What is left is the owner's test with a real secondary account:
-sign in, open a large server, send a message and a reply, load older messages, open a DM.
+sign in, open a large server, look at its member list, change the own status, send a message and a reply, load older messages, open a DM.
 `python3 tools/fake_discord.py PORT DIR --long` serves two full pages of history to check scrolling.
 
 ## Rules
@@ -30,7 +37,7 @@ sign in, open a large server, send a message and a reply, load older messages, o
 - No `tls.Unaudited`. No automatic CAPTCHA solving: only the person completes it.
 - Identify as Bloodycord. Do not imitate the official client to avoid detection.
 - Yapfast is GPL-3.0: use it for protocol facts, do not copy its code.
-- On 2026-12-30 the owner reported that sign-in, chat and profile pictures work against real Discord. Sending files and stickers, and live messages in large servers, are not confirmed there yet.
+- On 2026-12-30 the owner reported that sign-in, chat and profile pictures work against real Discord. Sending files and stickers, live messages in large servers, typing, statuses and the member list are not confirmed there yet.
 
 ## Environment
 

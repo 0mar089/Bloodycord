@@ -22,6 +22,8 @@ GENERAL = "3000000000000000002"
 CDN = f"https://localhost:{PORT}/cdn"
 EMOJI, STICKER = "6000000000000000001", "7000000000000000001"
 OAEP = padding.OAEP(mgf=padding.MGF1(hashes.SHA256()), algorithm=hashes.SHA256(), label=None)
+# Field 11 of the settings: status "idle", a flag that must survive, and a part that is not the status.
+SETTINGS = b"\x0a\x02\x08\x09" + b"\x5a\x0c" + b"\x0a\x06\x0a\x04idle" + b"\x1a\x02\x08\x01"
 keys, state = {}, {"last": None, "beats": 0}
 
 
@@ -218,11 +220,46 @@ async def send_message(request):
     return web.json_response(message)
 
 
+async def settings(request):
+    if request.headers.get("Authorization") != TOKEN:
+        return web.json_response({"message": "401"}, status=401)
+    if request.method == "PATCH":
+        sent = base64.b64decode((await request.json())["settings"])
+        # Only the status part, with the flag still inside.
+        assert sent[0] == 0x5A and b"\x1a\x02\x08\x01" in sent
+        state["settings"] = sent
+        state.setdefault("changes", []).append(sent.decode("latin-1"))
+    return web.json_response({"settings": base64.b64encode(state.get("settings", SETTINGS)).decode()})
+
+
+async def typing(request):
+    if request.headers.get("Authorization") != TOKEN:
+        return web.json_response({"message": "401"}, status=401)
+    state.setdefault("typing", []).append(request.match_info["channel"])
+    return web.Response(status=204)
+
+
+def member_list():
+    def row(who, status, **more):
+        return {"member": {"user": who, "roles": [], "presence": {"status": status, "activities": [], **more}}}
+    note = [{"type": 4, "name": "Custom Status", "state": "on the night shift", "emoji": {"name": "\U0001f319"}}]
+    items = [{"group": {"id": "online", "count": 2}}, row(MARA, "online", activities=note), row(ME, "idle"), {"group": {"id": "offline", "count": 1}}, row(NIKO, "offline")]
+    return {"guild_id": GUILD, "id": "everyone", "groups": [{"id": "online", "count": 2}, {"id": "offline", "count": 1}],
+            "ops": [{"op": "SYNC", "range": [0, 99], "items": items}]}
+
+
 async def open_dm(request):
     if request.headers.get("Authorization") != TOKEN:
         return web.json_response({"message": "401"}, status=401)
     assert (await request.json()) == {"recipients": [MARA["id"]]}
     return web.json_response({"id": "4000000000000000001", "type": 1, "last_message_id": snowflake(30), "recipients": [MARA]})
+
+
+async def later(ws):
+    await asyncio.sleep(2)
+    if not ws.closed:
+        await ws.send_json({"op": 0, "s": 2, "t": "SOMETHING_NEW", "d": {"odd": True}})
+        await ws.send_json({"op": 0, "s": 3, "t": "MESSAGE_CREATE", "d": text_message(NIKO, "This one arrived live.", 0, 20)})
 
 
 async def gateway(request):
@@ -238,22 +275,30 @@ async def gateway(request):
             await ws.send_json({"op": 11})
         elif packet["op"] == 37:
             state.setdefault("watched", []).extend(packet["d"]["subscriptions"])
+            asked = packet["d"]["subscriptions"].get(GUILD, {}).get("channels", {})
+            if asked:
+                assert list(asked.values()) == [[[0, 99]]]
+                await ws.send_json({"op": 0, "s": 3, "t": "GUILD_MEMBER_LIST_UPDATE", "d": member_list()})
+        elif packet["op"] == 3:
+            state.setdefault("presence", []).append(packet["d"])
         elif packet["op"] == 2:
             if packet["d"]["token"] != TOKEN or "--revoked" in FLAGS:
                 await ws.close(code=4004)
                 break
             await ws.send_json({"op": 0, "s": 1, "t": "READY", "d": ready()})
             state["socket"], state["sequence"] = ws, 3
-            await asyncio.sleep(2)
-            live = text_message(NIKO, "This one arrived live.", 0, 20)
-            await ws.send_json({"op": 0, "s": 2, "t": "SOMETHING_NEW", "d": {"odd": True}})
-            await ws.send_json({"op": 0, "s": 3, "t": "MESSAGE_CREATE", "d": live})
+            await ws.send_json({"op": 0, "s": 1, "t": "PRESENCE_UPDATE", "d": {"user": {"id": MARA["id"]}, "status": "dnd", "client_status": {"desktop": "dnd"}, "activities": []}})
+            for channel in (GENERAL, "4000000000000000001"):
+                await ws.send_json({"op": 0, "s": 1, "t": "TYPING_START", "d": {"channel_id": channel, "user_id": MARA["id"], "timestamp": 0}})
+            # In its own task, so that what the client sends meanwhile gets an answer.
+            state["later"] = asyncio.create_task(later(ws))
     return ws
 
 
 async def stats(_request):
     return web.json_response({"beats": state["beats"], "sent": state.get("sent", 0), "pictures": state.get("pictures", []),
-                              "files": {k: hashlib.sha256(v).hexdigest() for k, v in state.get("files", {}).items()}, "watched": state.get("watched", [])})
+                              "files": {k: hashlib.sha256(v).hexdigest() for k, v in state.get("files", {}).items()}, "watched": state.get("watched", []),
+                              "presence": state.get("presence", []), "typing": state.get("typing", []), "changes": state.get("changes", [])})
 
 
 FOLDER.mkdir(parents=True, exist_ok=True)
@@ -265,6 +310,8 @@ app = web.Application(client_max_size=64 << 20)
 app.add_routes([web.get("/remote-auth/", remote_auth), web.post("/api/v9/users/@me/remote-auth/login", login),
                 web.get("/api/v9/channels/{channel}/messages", history),
                 web.post("/api/v9/channels/{channel}/messages", send_message),
+                web.get("/api/v9/users/@me/settings-proto/1", settings), web.patch("/api/v9/users/@me/settings-proto/1", settings),
+                web.post("/api/v9/channels/{channel}/typing", typing),
                 web.post("/api/v9/users/@me/channels", open_dm), web.get("/gateway/", gateway), web.get("/stats", stats),
                 web.get("/cdn/{path:.+}", picture), web.get("/api/v9/sticker-packs", sticker_packs)])
 web.run_app(app, host="127.0.0.1", port=PORT, ssl_context=context, print=None)

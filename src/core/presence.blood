@@ -1,0 +1,225 @@
+/// Who is around, who is typing, the member list of a channel and the account's own status.
+/// Only decoding and encoding happen here.
+namespace bloodycord.discord
+
+/// `status` is a name from `status_name`. `note` is the custom status or the activity, on one line.
+@derive(Eq, Show)
+pub struct Presence { pub id: i64, pub status: str, pub note: str = "" }
+
+/// Discord's word for a status, as Bloodycord shows it.
+pub fn status_name(word: str) -> str {
+    match word { "online" => "Online", "idle" => "Idle", "dnd" => "Do not disturb", "invisible" => "Invisible", _ => "Offline" }
+}
+
+pub fn status_word(name: str) -> str {
+    match name { "Idle" => "idle", "Do not disturb" => "dnd", "Invisible" => "invisible", _ => "online" }
+}
+
+fn status_of(c: std.json.Cursor) -> str fails { std.json.Bad } {
+    let status = status_name(c.opt_str("status")? ?? "")
+    // Someone who is only on a phone has a different mark.
+    if status == "Online" {
+        if c.opt_field("client_status")? is .Some(clients) {
+            let phone = clients.opt_str("mobile")? ?? ""
+            if phone == "online" && (clients.opt_str("desktop")? ?? "") != "online" && (clients.opt_str("web")? ?? "") != "online" { return "Mobile" }
+        }
+    }
+    status
+}
+
+/// An emoji and words as one text. A server's emoji takes the form it has in messages.
+fn join_note(name: str, id: str, text: str) -> str {
+    let mark = if id.is_empty() { name.clone() } else { "<:${if name.is_empty() { "emoji" } else { name }}:${id}>" }
+    "${mark} ${text}".trim().replace("\n", " ")
+}
+
+fn note_of(c: std.json.Cursor) -> str fails { std.json.Bad } {
+    let custom = ""
+    let doing = ""
+    each<std.json.Bad>(c, "activities") { item =>
+        let name = item.opt_str("name")? ?? ""
+        let kind = item.u64_or("type", 0)?
+        if kind == 4 {
+            let mark = ""
+            let id = ""
+            if item.opt_field("emoji")? is .Some(emoji) { mark = emoji.opt_str("name")? ?? ""; id = emoji.opt_str("id")? ?? "" }
+            custom = join_note(mark, id, item.opt_str("state")? ?? "")
+        } else if doing.is_empty() && !name.is_empty() {
+            doing = match kind { 1 => "Streaming ${name}", 2 => "Listening to ${name}", 3 => "Watching ${name}", 5 => "Competing in ${name}", _ => "Playing ${name}" }
+        }
+    }?
+    if custom.is_empty() { doing } else { custom }
+}
+
+pub fn presence(c: std.json.Cursor) -> Presence fails { std.json.Bad } {
+    let id = id_of(c, "user_id")?
+    if id == 0 { if c.opt_field("user")? is .Some(user) { id = id_of(user, "id")? } }
+    Presence { id, status: status_of(c)?, note: note_of(c)? }
+}
+
+fn presences(c: std.json.Cursor, key: str, mut out: Vec<Presence>) fails { std.json.Bad } {
+    each<std.json.Bad>(c, key) { item =>
+        let found = presence(item)?
+        if found.id != 0 { out.push(found) }
+    }?
+}
+
+/// READY_SUPPLEMENTAL carries what READY left out: friends in one list, and one list for each server.
+fn merged_presences(c: std.json.Cursor) -> Vec<Presence> fails { std.json.Bad } {
+    let out: Vec<Presence> = []
+    let .Some(merged) = c.opt_field("merged_presences")? else { return out }
+    each<std.json.Bad>(merged, "guilds") { server =>
+        let list = server
+        loop {
+            let .Some(item) = list.next_elem()? else { break }
+            let found = presence(item)?
+            if found.id != 0 { out.push(found) }
+        }
+    }?
+    // The friends' list goes last, so it wins.
+    presences(merged, "friends", mut out)?
+    out
+}
+
+@derive(Eq, Show)
+pub struct Typing { pub channel: i64, pub id: i64, pub name: str = "" }
+
+fn typing(c: std.json.Cursor) -> Typing fails { std.json.Bad } {
+    let name = ""
+    if c.opt_field("member")? is .Some(member) { if member.opt_field("user")? is .Some(user) { name = person(user)?.name } }
+    Typing { channel: id_of(c, "channel_id")?, id: id_of(c, "user_id")?, name }
+}
+
+/// A line of a server's member list: the heading of a group, or a person when `who.id` is not 0.
+/// A line that Discord has not sent has neither.
+@derive(Eq, Show)
+pub struct ListRow {
+    /// `online`, `offline` or the id of a role.
+    pub group: str = "",
+    pub who: Person = Person { id: 0, name: "" },
+    /// The name in this server.
+    pub shown: str = "",
+    pub status: str = "",
+    pub note: str = "",
+}
+
+@derive(Eq, Show)
+pub enum ListChange { Sync { at: u64, rows: Vec<ListRow> }, Insert { at: u64, row: ListRow }, Update { at: u64, row: ListRow }, Delete(u64), Forget { from: u64, to: u64 } }
+
+@derive(Eq, Show)
+pub struct GroupSize { pub group: str, pub count: i64 }
+
+/// `readers` is the list's id. Channels that the same people can see share one list.
+@derive(Eq, Show)
+pub struct ListUpdate { pub server: i64, pub readers: str, pub sizes: Vec<GroupSize>, pub changes: Vec<ListChange> }
+
+/// Rows asked for and kept: Discord sends lists in ranges of 100.
+pub const LIST_ROWS: u64 = 100
+
+fn list_row(c: std.json.Cursor) -> ListRow fails { std.json.Bad } {
+    if c.opt_field("group")? is .Some(group) { return ListRow { group: group.str_or("id", "online")? } }
+    let .Some(member) = c.opt_field("member")? else { return ListRow {} }
+    let who = person(member.field("user")?)?
+    let nick = member.opt_str("nick")? ?? ""
+    let row = ListRow { who: who.clone(), shown: if nick.is_empty() { who.name.clone() } else { nick }, status: "Offline" }
+    if member.opt_field("presence")? is .Some(found) {
+        row.status = status_of(found)?
+        row.note = note_of(found)?
+    }
+    row
+}
+
+fn range_of(c: std.json.Cursor) -> (u64, u64) fails { std.json.Bad } {
+    let ends: Vec<u64> = []
+    each<std.json.Bad>(c, "range") { item => ends.push(item.as_u64()?) }?
+    if ends.len() == 2 { (ends[0], ends[1]) } else { (0, 0) }
+}
+
+fn list_update(c: std.json.Cursor) -> ListUpdate fails { std.json.Bad } {
+    let changes: Vec<ListChange> = []
+    each<std.json.Bad>(c, "ops") { op =>
+        let at = op.u64_or("index", 0)?
+        match op.opt_str("op")? ?? "" {
+            "SYNC" => {
+                let rows: Vec<ListRow> = []
+                each<std.json.Bad>(op, "items") { item => rows.push(list_row(item)?) }?
+                changes.push(.Sync { at: range_of(op)?.0, rows })
+            }
+            "INSERT" => changes.push(.Insert { at, row: list_row(op.field("item")?)? })
+            "UPDATE" => changes.push(.Update { at, row: list_row(op.field("item")?)? })
+            "DELETE" => changes.push(.Delete(at))
+            "INVALIDATE" => { let (from, to) = range_of(op)?; changes.push(.Forget { from, to }) }
+            _ => ()
+        }
+    }?
+    let sizes: Vec<GroupSize> = []
+    each<std.json.Bad>(c, "groups") { item => sizes.push(GroupSize { group: item.str_or("id", "")?, count: item.i64_or("count", 0)? }) }?
+    ListUpdate { server: id_of(c, "guild_id")?, readers: c.opt_str("id")? ?? "", sizes, changes }
+}
+
+/// Applies the changes in order. Changes to rows that never arrived mean nothing.
+pub fn apply_list(mut rows: Vec<ListRow>, changes: Vec<ListChange>) {
+    for change in changes {
+        match change {
+            .Sync { at, rows: fresh } => {
+                if at >= LIST_ROWS { continue }
+                while rows.len() < at { rows.push(ListRow {}) }
+                for i in 0..fresh.len() {
+                    if at + i < rows.len() { rows[at + i] = fresh[i].clone() } else { rows.push(fresh[i].clone()) }
+                }
+            }
+            .Insert { at, row } => if at <= rows.len() && at < LIST_ROWS {
+                let rest = rows.slice(at, rows.len())
+                rows.truncate(at)
+                rows.push(row.clone())
+                for old in rest { rows.push(old.clone()) }
+            }
+            .Update { at, row } => if at < rows.len() { rows[at] = row.clone() }
+            .Delete(at) => if at < rows.len() {
+                let rest = rows.slice(at + 1, rows.len())
+                rows.truncate(at)
+                for old in rest { rows.push(old.clone()) }
+            }
+            .Forget { from, to } => for i in from..std.num.min(rows.len(), to + 1) { rows[i] = ListRow {} }
+        }
+    }
+    if rows.len() > LIST_ROWS { rows.truncate(LIST_ROWS) }
+}
+
+/// Which member list a channel has: `everyone`, or a hash of the rules about who can see it.
+/// Discord's own client works out the same id.
+fn readers(channel: std.json.Cursor, everyone_sees: bool) -> str fails { std.json.Bad } {
+    let rules: Vec<str> = []
+    let hidden = false
+    each<std.json.Bad>(channel, "permission_overwrites") { rule =>
+        let id = rule.opt_str("id")? ?? ""
+        if (bits_of(rule, "deny")? & VIEW_CHANNEL) != 0 { hidden = true }
+        if (bits_of(rule, "allow")? & VIEW_CHANNEL) != 0 { rules.push("allow:${id}") }
+        else if (bits_of(rule, "deny")? & VIEW_CHANNEL) != 0 { rules.push("deny:${id}") }
+    }?
+    if everyone_sees && !hidden { return "everyone" }
+    rules.sort()
+    "${murmur3(std.bytes.of_str(std.text.join(rules, ",")))}"
+}
+
+const LOW: u64 = 0xffff_ffff
+
+fn turn(value: u64, by: u64) -> u64 { ((value << by) | (value >> (32 - by))) & LOW }
+
+/// MurmurHash3 of 32 bits with seed 0. Products of two 32-bit numbers fit in 64 bits.
+pub fn murmur3(data: [u8]) -> u64 {
+    let hash: u64 = 0
+    let at: u64 = 0
+    while at < data.len() {
+        let end = std.num.min(at + 4, data.len())
+        let k: u64 = 0
+        for i in at..end { k = k | (data[i].to_u64() << ((i - at) * 8)) }
+        hash = hash ^ (turn((k * 0xcc9e2d51) & LOW, 15) * 0x1b873593) & LOW
+        if end - at == 4 { hash = (turn(hash, 13) * 5 + 0xe6546b64) & LOW }
+        at = end
+    }
+    hash = hash ^ data.len()
+    hash = ((hash ^ (hash >> 16)) * 0x85ebca6b) & LOW
+    hash = ((hash ^ (hash >> 13)) * 0xc2b2ae35) & LOW
+    hash ^ (hash >> 16)
+}

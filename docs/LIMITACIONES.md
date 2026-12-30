@@ -8,7 +8,11 @@
 - Las imágenes solo se piden a los servidores de Discord y se guardan en memoria: al abrir la aplicación se descargan otra vez. Las animadas muestran el primer fotograma, los vídeos se abren en el navegador y los stickers Lottie solo muestran su nombre.
 - Sin Nitro solo se ofrecen los emoji fijos y los stickers del servidor abierto, además de los stickers de Discord.
 - Los mensajes directos se abren con el botón **Message** de la lista de amigos. No se crean grupos ni se envían solicitudes de amistad.
-- Quedan pendientes los hilos, la presencia, la lista completa de miembros, los apodos por servidor y los no leídos de Discord. El panel de miembros enseña a quienes han escrito hace poco en el canal.
+- Quedan pendientes los hilos, los apodos por servidor en el chat y los no leídos de Discord.
+- La lista de miembros enseña las primeras 100 filas. Mientras Discord no la envía, el panel muestra a quienes han escrito hace poco en el canal.
+- Si cambian los permisos de un canal, su lista de miembros puede no aparecer hasta reconectar.
+- Discord solo informa del estado de amigos, de personas con conversación abierta y de los miembros visibles. De los demás no se muestra ningún estado.
+- El estado personalizado se escribe a mano, con el emoji o su nombre (`:coffee:`) al principio. La tarjeta de cuenta no tiene insignias, imagen de portada ni cambio de cuenta, y **Edit Profile** solo cambia datos de este equipo.
 - Los canales sin permiso se ocultan al conectar. Los cambios de permisos posteriores se aplican al reconectar.
 - Una conexión perdida se vuelve a identificar desde cero, sin `RESUME`. Mientras se carga el historial, el resto de eventos espera.
 - `READY` se recibe sin comprimir, con un máximo de 64 MiB. No se ha medido la memoria con cuentas grandes.

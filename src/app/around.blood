@@ -1,0 +1,266 @@
+/// Who is around and who is typing. Nothing here is saved: Discord sends it again on each connection.
+namespace bloodycord
+
+pub struct Typer { pub channel: i64, pub id: i64, pub name: str, pub until: u64 }
+
+pub struct Roster { pub sizes: Vec<bloodycord.discord.GroupSize> = [], pub rows: Vec<bloodycord.discord.ListRow> = [] }
+
+pub struct Around {
+    /// Status names and custom statuses or activities, by person.
+    pub statuses: Map<i64, str> = Map.new(),
+    pub notes: Map<i64, str> = Map.new(),
+    pub typers: Vec<Typer> = [],
+    /// The other people of each direct conversation.
+    pub people: Map<i64, Vec<i64>> = Map.new(),
+    /// The member list that each channel uses, and the lists by server and id.
+    pub readers: Map<i64, str> = Map.new(),
+    pub rosters: Map<str, Roster> = Map.new(),
+    /// Roles with their own group in member lists.
+    pub roles: Map<i64, str> = Map.new(),
+}
+
+/// Someone counts as typing for this long after each notice.
+const TYPING_MS: u64 = 10_000
+/// Discord is told again after this long while the user keeps writing.
+const TELL_TYPING_MS: u64 = 8_000
+
+pub fn note_presences(mut s: AppState, found: Vec<bloodycord.discord.Presence>) {
+    for one in found {
+        s.around.statuses.insert(one.id, one.status.clone())
+        s.around.notes.insert(one.id, one.note.clone())
+    }
+}
+
+fn note_channel(mut s: AppState, channel: bloodycord.discord.Channel) {
+    if !channel.people.is_empty() { s.around.people.insert(channel.id, channel.people.clone()) }
+    // An update does not say if everyone sees the server, so a known list stays.
+    if !channel.readers.is_empty() && !s.around.readers.contains(channel.id) { s.around.readers.insert(channel.id, channel.readers.clone()) }
+}
+
+fn note_server(mut s: AppState, server: bloodycord.discord.Server) {
+    for role in server.roles { s.around.roles.insert(role.id, role.name.clone()) }
+    for channel in server.channels { note_channel(mut s, channel) }
+    note_presences(mut s, server.presences)
+}
+
+fn note_ready(mut s: AppState, ready: bloodycord.discord.Ready) {
+    s.around = Around {}
+    for server in ready.servers { note_server(mut s, server) }
+    for channel in ready.directs { note_channel(mut s, channel) }
+    note_presences(mut s, ready.presences)
+}
+
+/// Without a connection nobody's state is known.
+pub fn forget_presence(mut s: AppState) {
+    s.around.statuses = Map.new()
+    s.around.notes = Map.new()
+    s.around.rosters = Map.new()
+    s.around.typers = []
+    s.typed_in = 0
+}
+
+/// Discord only mentions friends who are not offline. About anyone else, silence means nothing.
+pub fn member_status(s: AppState, id: i64) -> str {
+    if linked(s) {
+        if !s.online { return "" }
+        if id == 1 || id == s.me { return bloodycord.discord.status_name(s.own.status) }
+        if s.around.statuses.lookup(id) is .Some(known) { return known }
+        return if is_friend(s, id) { "Offline" } else { "" }
+    }
+    match id {
+        1 => preference(s, "presence", "Online")
+        100 | 102 => "Online"
+        101 => "Idle"
+        200 => "Do not disturb"
+        _ => "Offline"
+    }
+}
+
+/// The custom status or activity, on one line.
+pub fn member_note(s: AppState, id: i64) -> str {
+    if !linked(s) { return if id == 1 { preference(s, "custom_status", "") } else { "" } }
+    if id == 1 || id == s.me { return s.own.note.line() }
+    let status = member_status(s, id)
+    if status.is_empty() || status == "Offline" { "" } else { s.around.notes.lookup(id) ?? "" }
+}
+
+/// How a status reads. A phone's mark is different, but the person is online.
+pub fn status_label(status: str) -> str {
+    match status { "Do not disturb" => "Do Not Disturb", "Mobile" => "Online", _ => status.clone() }
+}
+
+fn is_friend(s: AppState, id: i64) -> bool {
+    for friend in s.friends { if friend.id == id { return friend.relation == 1 } }
+    false
+}
+
+fn is_blocked(s: AppState, id: i64) -> bool {
+    for friend in s.friends { if friend.id == id { return friend.relation == 2 } }
+    false
+}
+
+/// The dot of a direct conversation. A group shows one while anybody in it is online.
+pub fn direct_status(s: AppState, channel: i64) -> str {
+    if !linked(s) { return if channel == -1 { member_status(s, 100) } else if channel == -2 { member_status(s, 101) } else { "" } }
+    let people = s.around.people.lookup(channel) ?? []
+    if channel_kind(s, channel) == "dm" { return if people.is_empty() { "" } else { member_status(s, people[0]) } }
+    for id in people {
+        let status = member_status(s, id)
+        if status == "Online" || status == "Mobile" { return "Online" }
+    }
+    ""
+}
+
+/// The other person's custom status, for one-to-one conversations.
+pub fn direct_note(s: AppState, channel: i64) -> str {
+    let people = s.around.people.lookup(channel) ?? []
+    if people.len() == 1 && channel_kind(s, channel) == "dm" { member_note(s, people[0]) } else { "" }
+}
+
+/// The member list of the open channel, once Discord has sent it.
+pub fn open_roster(s: AppState) -> Option<Roster> {
+    if !linked(s) || !s.online { return .None }
+    s.around.rosters.lookup("${s.server}:${s.around.readers.lookup(s.channel) ?? ""}")
+}
+
+fn note_members(mut s: AppState, update: bloodycord.discord.ListUpdate) needs { sql.Db } fails { sql.Error } {
+    let key = "${update.server}:${update.readers}"
+    let roster = s.around.rosters.lookup(key) ?? Roster {}
+    bloodycord.discord.apply_list(mut roster.rows, update.changes)
+    roster.sizes = update.sizes.clone()
+    let fresh: Vec<bloodycord.discord.Person> = []
+    for row in roster.rows {
+        let who = row.who
+        if who.id == 0 { continue }
+        if s.names.lookup(who.id) != .Some(who.name.clone()) || s.avatars.lookup(who.id) != .Some(who.avatar.clone()) { fresh.push(who.clone()) }
+    }
+    for change in update.changes {
+        match change {
+            .Sync { rows, .. } => for row in rows { note_row(mut s, row) }
+            .Insert { row, .. } | .Update { row, .. } => note_row(mut s, row)
+            _ => ()
+        }
+    }
+    s.around.rosters.insert(key, roster)
+    if fresh.is_empty() { return }
+    sql.tx_write<()>() { mut tx => for who in fresh { store_person(tx, who)? } }?
+    for who in fresh { s.names.insert(who.id, who.name.clone()); s.avatars.insert(who.id, who.avatar.clone()) }
+}
+
+fn note_row(mut s: AppState, row: bloodycord.discord.ListRow) {
+    if row.who.id == 0 { return }
+    s.around.statuses.insert(row.who.id, row.status.clone())
+    s.around.notes.insert(row.who.id, row.note.clone())
+}
+
+fn note_typing(mut s: AppState, found: bloodycord.discord.Typing) {
+    if found.id == s.me || is_blocked(s, found.id) { return }
+    stop_typing(mut s, found.channel, found.id)
+    let name = s.names.lookup(found.id) ?? found.name
+    s.around.typers.push(Typer { channel: found.channel, id: found.id, name: if name.is_empty() { "Someone" } else { name }, until: s.now_ms + TYPING_MS })
+}
+
+/// Their message arrived, or they started again.
+fn stop_typing(mut s: AppState, channel: i64, id: i64) {
+    let left: Vec<Typer> = []
+    for one in std.mem.take(mut s.around.typers) { if one.channel != channel || one.id != id { left.push(one.clone()) } }
+    s.around.typers = left
+}
+
+/// Returns true when somebody stopped, so the window draws again.
+pub fn expire_typing(mut s: AppState) -> bool {
+    let left: Vec<Typer> = []
+    for one in s.around.typers { if one.until > s.now_ms { left.push(one.clone()) } }
+    if left.len() == s.around.typers.len() { return false }
+    s.around.typers = left
+    true
+}
+
+/// Names of the people typing in a channel, in the order they started.
+pub fn typing_names(s: AppState, channel: i64) -> Vec<str> {
+    let out: Vec<str> = []
+    if !linked(s) { if s.typing && channel == s.channel { out.push(person_name(s, 101)) }; return out }
+    for one in s.around.typers { if one.channel == channel { out.push(one.name.clone()) } }
+    out
+}
+
+/// Tells Discord that the draft changed. An empty draft starts over.
+fn tell_typing(mut s: AppState) {
+    if !linked(s) || !s.online || !can_chat(s, s.channel) { return }
+    if s.draft.trim().is_empty() { s.typed_in = 0; return }
+    if s.typed_in == s.channel && s.now_ms < s.typed_at + TELL_TYPING_MS { return }
+    s.typed_in = s.channel
+    s.typed_at = s.now_ms
+    s.outbox.push(.Typing(s.channel))
+}
+
+/// A sent message ends the notice by itself, so one that is still waiting would only bring it back.
+fn sent_typing(mut s: AppState) {
+    s.typed_in = 0
+    let left: Vec<bloodycord.session.Command> = []
+    for command in std.mem.take(mut s.outbox) { if !(command is .Typing(_)) { left.push(command.clone()) } }
+    s.outbox = left
+}
+
+pub fn set_status(mut s: AppState, name: str) needs { sql.Db } fails { sql.Error } {
+    s.account_states = false
+    if !linked(s) { save_pref(mut s, "presence", name)? }
+    else if !s.online { s.info = "Offline. Your status was not changed." }
+    else { s.outbox.push(.SetStatus(bloodycord.discord.status_word(name))) }
+}
+
+/// When a custom status chosen now ends, in Unix milliseconds. The choice is in minutes: 0 is never and 1 is today.
+pub fn note_end(now_ms: u64, utc_offset: i64, minutes: u64) -> u64 {
+    if minutes == 0 { return 0 }
+    if minutes != 1 { return now_ms + minutes * 60_000 }
+    let day: i64 = 86_400
+    let local = (now_ms / 1000).to_i64() + utc_offset
+    ((local / day + 1) * day - utc_offset).to_u64() * 1000
+}
+
+/// Splits what the user wrote into the emoji that starts it and the text.
+pub fn read_note(s: AppState, written: str) -> bloodycord.own_status.Note {
+    let text = expand_emotes(s, written.trim())
+    let (plain, emotes) = lift_emotes(text)
+    let note = bloodycord.own_status.Note { text }
+    let parts = named_pieces(plain, emotes)
+    if !parts.is_empty() {
+        let first = parts[0]
+        let rest = ""
+        for i in 1..parts.len() { rest.push(original(parts[i])) }
+        if first.source.starts_with("emojis/") {
+            let id = std.num.parse_u64(first.source[7..first.source.len()]) catch { _ => 0u64 }
+            note = bloodycord.own_status.Note { emoji: first.text.replace(":", ""), emoji_id: id, text: rest.trim() }
+        } else if first.source.starts_with("emoji:") && is_emoji(first.text) {
+            note = bloodycord.own_status.Note { emoji: first.text.clone(), text: rest.trim() }
+        }
+    }
+    // Discord's limit.
+    if std.text.char_count(note.text) > 128 {
+        let kept = ""
+        let count: u64 = 0
+        for c in note.text.chars() { if count == 128 { break }; kept.push(std.text.from_scalar(c)); count += 1 }
+        note.text = kept
+    }
+    note
+}
+
+fn original(piece: Piece) -> str {
+    if piece.source.starts_with("emojis/") { "<${piece.text}${piece.source[7..piece.source.len()]}>" } else { piece.text.clone() }
+}
+
+/// Other scripts look like emoji until the table is asked.
+fn is_emoji(text: str) -> bool {
+    let bare = text.replace("\u{fe0f}", "")
+    for i in 0..EMOJI.len() { if EMOJI[i].text == text || EMOJI[i].text.replace("\u{fe0f}", "") == bare { return true } }
+    false
+}
+
+pub fn save_note(mut s: AppState, written: str) needs { sql.Db } fails { sql.Error } {
+    if linked(s) && !s.online { s.info = "Offline. Your status was not changed."; return }
+    let note = read_note(s, written)
+    s.note_open = false
+    if !linked(s) { save_pref(mut s, "custom_status", note.line())?; return }
+    if !note.is_empty() { note.until = note_end(s.now_ms, s.utc_offset, s.note_clear) }
+    s.outbox.push(.SetNote(note))
+}

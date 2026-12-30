@@ -12,8 +12,13 @@ pub enum Command {
     Older { channel: i64, before: i64 },
     /// The id of a person to talk to.
     OpenDm(i64),
-    /// The server on screen.
-    Watch(i64),
+    /// The server and channel on screen.
+    Watch { server: i64, channel: i64 },
+    /// The user is writing in this channel.
+    Typing(i64),
+    /// Discord's word for the new status.
+    SetStatus(str),
+    SetNote(bloodycord.own_status.Note),
     Stop,
 }
 
@@ -42,6 +47,9 @@ pub enum Notice {
     /// Carries the text back so that it is not lost.
     SendFailed { what: bloodycord.api.Outgoing, reason: str },
     Stickers(Vec<bloodycord.discord.Sticker>),
+    /// The account's status, as Discord has it.
+    Own(bloodycord.own_status.Own),
+    OwnFailed(str),
 }
 
 enum Next { SignIn, SignOut, Stop }
@@ -63,7 +71,8 @@ pub fn work(commands: std.sync.Channel<Command>, notices: std.sync.Channel<Notic
                 }
                 .SignIn => token = sign_in(commands, notices, at)
                 .SignOut => { bloodycord.keyring.clear(); tell(notices, .SignedOut) }
-                .Cancel | .History(_) | .Send(_) | .Stickers | .Watch(_) | .Older { .. } | .OpenDm(_) => ()
+                .Cancel | .History(_) | .Send(_) | .Stickers | .Watch { .. } | .Older { .. } | .OpenDm(_)
+                | .Typing(_) | .SetStatus(_) | .SetNote(_) => ()
             }
             continue
         }
@@ -171,6 +180,7 @@ fn keep_online(token: str, commands: std.sync.Channel<Command>, notices: std.syn
                 .Ok(.Older { channel, .. }) => tell(notices, .HistoryFailed { channel, reason: "Offline. Couldn't load older messages." })
                 .Ok(.OpenDm(_)) => tell(notices, .DmFailed("Offline. Couldn't open the conversation."))
                 .Ok(.Send(what)) => tell(notices, .SendFailed { what: what.clone(), reason: "Offline. The message was not sent." })
+                .Ok(.SetStatus(_)) | .Ok(.SetNote(_)) => tell(notices, .OwnFailed("Offline. Your status was not changed."))
                 .Err(.Closed) => return .Stop
                 _ => ()
             }
@@ -187,6 +197,51 @@ fn connected(token: str, commands: std.sync.Channel<Command>, notices: std.sync.
     ending
 }
 
+/// This connection's copy of the account's status.
+struct Shown {
+    own: bloodycord.own_status.Own = bloodycord.own_status.Own {},
+    /// The settings must be read again.
+    ask: bool = false,
+    ask_at: u64 = 0,
+    /// Discord has not been told on this connection, and when it was told last.
+    stale: bool = false,
+    told: u64 = 0,
+}
+
+/// Discord closes connections that change their presence more than 5 times in 20 seconds.
+const PRESENCE_GAP: u64 = 4_000_000_000
+
+fn wall_ms() -> u64 needs { std.sys.Clock } { (std.time.wall_ns() / 1_000_000).to_u64() }
+
+fn show_own(mut shown: Shown, own: bloodycord.own_status.Own, notices: std.sync.Channel<Notice>) needs { std.sys.Clock } {
+    shown.own = own.clone()
+    if own.note.until != 0 && own.note.until <= wall_ms() { shown.own.note = bloodycord.own_status.Note {} }
+    shown.stale = true
+    tell(notices, .Own(shown.own.clone()))
+}
+
+enum OwnChange { Status(str), Note(bloodycord.own_status.Note) }
+
+/// Reads the settings, applies a change to their status part and writes it. Returns false when Discord ended the session.
+fn change_own(token: str, mut shown: Shown, notices: std.sync.Channel<Notice>, at: bloodycord.tls_ws.Endpoints, change: OwnChange) -> bool needs { http.Client, std.sys.Clock } {
+    try {
+        let status = bloodycord.api.status(at, token)?
+        let now = wall_ms()
+        // Settings that cannot be read are never written back.
+        let changed = try { match change {
+            .Status(word) => bloodycord.own_status.with_status(status, word, now)?
+            .Note(note) => bloodycord.own_status.with_note(status, note, now)?
+        } } catch { _ => fail bloodycord.api.SendError.Unavailable }
+        bloodycord.api.save_status(at, token, changed)?
+        let own = bloodycord.own_status.read(changed) catch { _ => fail bloodycord.api.SendError.Unavailable }
+        show_own(mut shown, own, notices)
+        true
+    } catch { why => {
+        tell(notices, .OwnFailed(if why is .RateLimited { why.text() } else { "Couldn't change your status." }))
+        !(why is .SignedOut)
+    } }
+}
+
 fn converse(token: str, mut conn: http.WsConn, commands: std.sync.Channel<Command>, notices: std.sync.Channel<Notice>, uploads: std.sync.Channel<bloodycord.api.Outgoing>, at: bloodycord.tls_ws.Endpoints) -> Ending
     needs { std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, http.Client, tls.Tls } {
     let sequence: Option<u64> = .None
@@ -194,6 +249,7 @@ fn converse(token: str, mut conn: http.WsConn, commands: std.sync.Channel<Comman
     let beat = std.sys.Clock.now() + every
     let answered = true
     let me: i64 = 0
+    let shown = Shown {}
     loop {
         match commands.try_recv() {
             .Ok(.Stop) | .Err(.Closed) => return .Asked(.Stop)
@@ -231,8 +287,15 @@ fn converse(token: str, mut conn: http.WsConn, commands: std.sync.Channel<Comman
                     if why is .SignedOut { return .Rejected }
                 } }
             }
-            .Ok(.Watch(server)) => {
-                if !bloodycord.tls_ws.send(mut conn, bloodycord.gateway.watch(server)) { return .Dropped }
+            .Ok(.Watch { server, channel }) => {
+                if !bloodycord.tls_ws.send(mut conn, bloodycord.gateway.watch(server, channel)) { return .Dropped }
+            }
+            .Ok(.Typing(channel)) => bloodycord.api.typing(at, token, channel)
+            .Ok(.SetStatus(word)) => {
+                if !change_own(token, mut shown, notices, at, .Status(word)) { return .Rejected }
+            }
+            .Ok(.SetNote(note)) => {
+                if !change_own(token, mut shown, notices, at, .Note(note)) { return .Rejected }
             }
             .Ok(.Send(what)) => {
                 if !what.files.is_empty() {
@@ -241,6 +304,27 @@ fn converse(token: str, mut conn: http.WsConn, commands: std.sync.Channel<Comman
             }
             .Ok(.Stickers) => tell(notices, .Stickers(bloodycord.api.sticker_packs(at)))
             _ => ()
+        }
+        if shown.ask && std.sys.Clock.now() >= shown.ask_at {
+            shown.ask = false
+            // Without an answer the account keeps the status that Discord gives to this connection, until the next try.
+            try {
+                let own = bloodycord.own_status.read(bloodycord.api.status(at, token)?) catch { _ => fail bloodycord.api.SendError.Unavailable }
+                if own != shown.own || shown.told == 0 { show_own(mut shown, own, notices) }
+            } catch { why => {
+                if why is .SignedOut { return .Rejected }
+                shown.ask = true
+                shown.ask_at = std.sys.Clock.now() + 60_000_000_000
+            } }
+        }
+        if shown.own.note.until != 0 && shown.own.note.until <= wall_ms() {
+            let own = shown.own.clone()
+            show_own(mut shown, own, notices)
+        }
+        if shown.stale && (shown.told == 0 || std.sys.Clock.now() - shown.told >= PRESENCE_GAP) {
+            if !bloodycord.tls_ws.send(mut conn, bloodycord.gateway.presence(shown.own)) { return .Dropped }
+            shown.stale = false
+            shown.told = std.sys.Clock.now()
         }
         if std.sys.Clock.now() >= beat {
             if !answered { return .Dropped }
@@ -270,6 +354,7 @@ fn converse(token: str, mut conn: http.WsConn, commands: std.sync.Channel<Comman
             .Reconnect => return .Dropped
             .Dispatch(event) => {
                 if event is .Ready(ready) { me = ready.me.id; tell(notices, .Online) }
+                if event is .Ready(_) || event is .SettingsChanged { shown.ask = true }
                 tell(notices, .Event(event))
             }
             .Other => ()

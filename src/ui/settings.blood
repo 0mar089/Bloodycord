@@ -70,6 +70,7 @@ fn settings_page(s: AppState, t: Chrome, mut v: ui.View<Action>) {
             }
         }
         1 => {
+            if linked(s) { caption(mut v, "local-profile", "These fields stay on this computer. Discord does not get them yet.", t) }
             pref_field(s, "bio", "Bio", t, mut v)
             pref_field(s, "server_tag", "Server tag", t, mut v)
             pref_field(s, "profile_style", "Name style", t, mut v)

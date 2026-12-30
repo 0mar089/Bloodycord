@@ -19,6 +19,8 @@ pub fn shell(s: AppState, mut v: ui.View<Action>) {
         if s.picker != .Closed && s.channel != 0 { picker_popout(s, t, mut v) }
         if s.panel == .Profile { profile_popout(s, t, mut v) }
         else if s.panel != .Chat && s.panel != .Friends { overlay(s, t, mut v) }
+        if s.account { account_popover(s, t, mut v) }
+        if s.note_open { note_dialog(s, t, mut v) }
         title_bar(s, t, mut v)
         if s.viewing is .Some(_) { picture_viewer(s, t, mut v) }
         if !s.info.is_empty() { toast(s, t, mut v) }
@@ -256,20 +258,29 @@ fn direct_row(s: AppState, channel: bloodycord.models.CachedChannel, tone: Tone,
     v.row(key, ui.Box { h: .Fixed(bloodycord.tokens.DM_ROW_H), style, align: .Center, gap: 12.0 }) { mut v =>
         v.on_click(.Channel(id))
         v.describe_label(channel.name)
-        if kind == "dm" {
-            let ring = if tone == .Open { t.selected } else if hot { t.row_hover } else { t.sidebar }
-            plain_avatar(mut v, "face", channel.name, face_picture(s, channel.icon, FACE_PX), 32.0, member_status(s, person), ring, t, person)
-        } else if face_picture(s, channel.icon, FACE_PX) is .Some(found) { picture_box(mut v, "face", .Some(found), 32.0, 32.0, 16.0, t.raised) }
-        else {
-            let round = v.style(ui.Style { bg: .Some(t.button), radius: 16.0 })
-            v.row("face", ui.Box { w: .Fixed(32.0), h: .Fixed(32.0), style: round, align: .Center, justify: .Center }) { mut v =>
-                icon(mut v, "kind", channel_icon(s, id, kind), 20.0, t.ink)
+        let ring = if tone == .Open { t.selected } else if hot { t.row_hover } else { t.sidebar }
+        let status = direct_status(s, id)
+        let typing = !typing_names(s, id).is_empty()
+        v.stack("face-box", ui.Box { w: .Fixed(32.0), h: .Fixed(32.0) }) { mut v =>
+            if kind == "dm" {
+                plain_avatar(mut v, "face", channel.name, face_picture(s, channel.icon, FACE_PX), 32.0, if typing { "" } else { status }, ring, t, person)
+            } else {
+                if face_picture(s, channel.icon, FACE_PX) is .Some(found) { picture_box(mut v, "face", .Some(found), 32.0, 32.0, 16.0, t.raised) }
+                else {
+                    let round = v.style(ui.Style { bg: .Some(t.button), radius: 16.0 })
+                    v.row("face", ui.Box { w: .Fixed(32.0), h: .Fixed(32.0), style: round, align: .Center, justify: .Center }) { mut v =>
+                        icon(mut v, "kind", channel_icon(s, id, kind), 20.0, t.ink)
+                    }
+                }
+                if !typing && !status.is_empty() { status_corner(mut v, 32.0, status, ring) }
             }
+            if typing { typing_corner(mut v, 32.0, status, ring, t) }
         }
         v.col("texts", ui.Box {}) { mut v =>
             line_text(mut v, "name", clip_text(channel.name, 28), .Fill, tone_color(tone, t), 15.0, FACE_MEDIUM, 19.0)
             let preview = s.previews.lookup(id) ?? ""
             if !preview.is_empty() { line_text(mut v, "preview", clip_text(plain_text(preview), 34), .Fill, t.muted, 12.0, FACE_REGULAR, 15.0) }
+            else if !direct_note(s, id).is_empty() { note_line(s, mut v, "note", direct_note(s, id), 34, t.muted, 12.0, 15.0) }
         }
         if channel_mentions(s, id) > 0 { count_badge(mut v, "mentions", channel_mentions(s, id), t) }
     }
@@ -300,16 +311,22 @@ fn user_panel(s: AppState, sliver: bool, t: Chrome, mut v: ui.View<Action>) {
     let style = v.style(ui.Style { overlay: true, bg: .Some(t.user_panel), border: .Some(t.outline), border_w: 1.0, radius: 8.0, pad: ui.Insets.xy(8.0, 0.0) })
     v.row("account", ui.Box { h: .Fixed(bloodycord.tokens.USER_PANEL_H), style, align: .Center, gap: 8.0 }) { mut v =>
         let me = person_name(s, 1)
-        let status = if linked(s) { if s.online { "Online" } else { "Offline" } } else { preference(s, "presence", "Online") }
-        status_avatar(s, mut v, "my-profile", me, 40.0, status, t.user_panel, t, 1)
+        let known = member_status(s, 1)
+        let status = if known.is_empty() { "Offline" } else { known }
+        // A clear background makes the whole box take clicks.
+        let open_card = surface(mut v, ui.Color.clear(), 0.0, 0.0)
+        v.stack("my-face", ui.Box { w: .Fixed(40.0), h: .Fixed(40.0), style: open_card }) { mut v =>
+            v.on_click(.Account)
+            v.describe_label("${me}: ${status_label(status)}")
+            plain_avatar(mut v, "face", me, face_picture(s, person_avatar(s, 1), FACE_PX), 40.0, status, t.user_panel, t, 1)
+        }
         if sliver { return }
-        v.col("identity", ui.Box {}) { mut v =>
+        v.col("identity", ui.Box { style: open_card }) { mut v =>
+            v.on_click(.Account)
+            v.describe_label("Account and status")
             line_text(mut v, "me", me, .Fill, t.ink, 15.0, FACE_BOLD, 19.0)
-            let detail = if linked(s) { if s.online { "Connected" } else { "Offline" } } else {
-                let custom = preference(s, "custom_status", "")
-                if custom.is_empty() { status.clone() } else { custom }
-            }
-            line_text(mut v, "presence", clip_text(detail, 22), .Fill, t.muted, 13.0, FACE_REGULAR, 17.0)
+            let note = if known.is_empty() { "" } else { member_note(s, 1) }
+            note_line(s, mut v, "presence", if note.is_empty() { status_label(status) } else { note }, 22, t.muted, 13.0, 17.0)
         }
         let muted = enabled(s, "muted")
         let deafened = enabled(s, "deafened")

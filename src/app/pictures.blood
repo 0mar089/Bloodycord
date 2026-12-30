@@ -81,6 +81,16 @@ fn add_glyphs(mut out: Vec<str>, text: str) needs { bloodycord.assets.Native } {
     for source in found { out.push(picture_key(source, side, false)) }
 }
 
+/// Emoji of a one-line status, which are always small.
+fn add_note(mut out: Vec<str>, note: str) needs { bloodycord.assets.Native } {
+    if note.is_empty() || !has_glyphs(note) { return }
+    let (plain, emotes) = lift_emotes(note)
+    for piece in pieces(plain, emotes) {
+        if piece.source.is_empty() || (piece.source.starts_with("emoji:") && bloodycord.assets.emoji_length(piece.text) != piece.text.len()) { continue }
+        out.push(picture_key(piece.source, GLYPH_PX, false))
+    }
+}
+
 /// Everything on screen that is a picture, the most important first.
 pub fn wanted(s: AppState) -> Vec<str> needs { bloodycord.assets.Native } {
     let out: Vec<str> = []
@@ -97,14 +107,25 @@ pub fn wanted(s: AppState) -> Vec<str> needs { bloodycord.assets.Native } {
     }
     for path in s.uploads { out.push(upload_key(path)) }
     add_face(mut out, person_avatar(s, 1))
+    add_note(mut out, member_note(s, 1))
+    if s.account && !person_avatar(s, 1).is_empty() { out.push(picture_key(person_avatar(s, 1), PROFILE_PX, true)) }
     for server in s.servers { add_face(mut out, server.icon_url) }
-    if s.server == 0 { for channel in s.channels { if channel.server_id < 0 { add_face(mut out, channel.icon) } } }
-    if s.panel == .Friends { for friend in s.friends { add_face(mut out, person_avatar(s, friend.id)) } }
+    if s.server == 0 { for channel in s.channels { if channel.server_id < 0 {
+        add_face(mut out, channel.icon)
+        add_note(mut out, direct_note(s, channel.id))
+    } } }
+    if s.panel == .Friends { for friend in s.friends { add_face(mut out, person_avatar(s, friend.id)); add_note(mut out, member_note(s, friend.id)) } }
     if s.panel == .Profile {
+        add_note(mut out, member_note(s, s.profile))
         let source = person_avatar(s, s.profile)
         if !source.is_empty() { out.push(picture_key(source, PROFILE_PX, true)) }
     }
     if s.panel != .Friends {
+        if s.members {
+            if open_roster(s) is .Some(roster) {
+                for row in roster.rows { if row.who.id != 0 { add_face(mut out, person_avatar(s, row.who.id)); add_note(mut out, member_note(s, row.who.id)) } }
+            } else { for id in s.around.people.lookup(s.channel) ?? [] { add_face(mut out, person_avatar(s, id)); add_note(mut out, member_note(s, id)) } }
+        }
         for i in 0..s.rows.len() {
             // The newest messages first, because the timeline opens at its end.
             let row = s.rows[s.rows.len() - 1 - i]

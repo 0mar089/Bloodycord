@@ -27,6 +27,8 @@ target/ui-gallery target/capturas
 | Cabecera | 48 px, iconos de 24 en cajas de 32 | [chat](capturas/chat.png) |
 | Mensajes | Avatar de 40, texto de 16/22, autor de 16, hora de 12, agrupación por autor | [chat](capturas/chat.png), [acciones](capturas/hover.png), [no leídos](capturas/unread.png) |
 | Miembros | 240 px, filas de 42, avatar de 32 con estado | [chat](capturas/chat.png) |
+| Panel y tarjeta de cuenta | Panel de 58 px; tarjeta de 300 con portada de 80, avatar de 80 y filas de 40 | [cuenta](capturas/account.png), [estado personalizado](capturas/status.png) |
+| Estados y escritura | Punto de 12 px o móvil, pastilla de escritura en los mensajes directos y línea de 16 px sobre el composer | [servidor](capturas/around.png), [directos](capturas/around-direct.png) |
 | Composer | 44 px de alto, radio 8, iconos de 24 | [composer](capturas/composer.png) |
 | Perfil | 300 px, avatar de 80 | [perfil](capturas/profile.png) |
 | Emoji, GIF y stickers | 498 × 486, casillas de 56 con emoji de 36, stickers de 96 | [emoji](capturas/emoji.png), [GIF](capturas/gifs.png), [stickers](capturas/stickers.png) |
@@ -47,7 +49,7 @@ Los valores exactos están en `src/ui/tokens.blood`. Solo Bonfire usa todos; los
 - **Fuente.** DM Sans va dentro del ejecutable, como en Yapfast.
 - **Imágenes animadas.** Avatares, emoji y stickers animados se quedan en el primer fotograma. Los stickers Lottie solo muestran su nombre.
 - **GIF.** No hay búsqueda de GIF. Los de la demo son ejemplos locales.
-- **Datos de Discord.** Con una cuenta conectada no hay presencia, roles ni lista completa de miembros. El panel muestra a quienes han escrito hace poco.
+- **Datos de Discord.** La lista de miembros enseña las primeras 100 filas y los perfiles no muestran roles, insignias ni portada.
 - **Etiqueta de bot.** No se muestra, porque la sincronización no guarda ese dato.
 - **Marca.** El logo y el dibujo de los iconos son distintos a propósito.
 

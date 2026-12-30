@@ -262,6 +262,26 @@ fn status_corner(mut v: ui.View<Action>, size: f32, status: str, ring: ui.Color)
     }
 }
 
+/// Pill with moving dots, in place of the status dot while the person types.
+pub fn typing_corner(mut v: ui.View<Action>, size: f32, status: str, ring: ui.Color, t: Chrome) {
+    let color = rgb(match status {
+        "Idle" => bloodycord.tokens.IDLE
+        "Do not disturb" => bloodycord.tokens.DO_NOT_DISTURB
+        "Online" | "Mobile" => bloodycord.tokens.ONLINE
+        _ => bloodycord.tokens.OFFLINE
+    })
+    v.col("typing-corner", ui.Box { w: .Fixed(size + 7.0), h: .Fixed(size + 4.0), align: .End, justify: .End }) { mut v =>
+        let outer = v.style(ui.Style { bg: .Some(ring), radius: 11.0, pad: ui.Insets.all(3.0) })
+        v.row("ring", ui.Box { w: .Hug, h: .Hug, style: outer }) { mut v =>
+            let fill = v.style(ui.Style { bg: .Some(color), radius: 8.0 })
+            v.row("pill", ui.Box { w: .Fixed(25.0), h: .Fixed(14.0), style: fill, align: .Center, justify: .Center }) { mut v =>
+                typing_dots(mut v, rgb(0xffffff), 5.0, t.motion)
+                v.describe_label("Typing")
+            }
+        }
+    }
+}
+
 /// Avatar without its own click, for rows that already open something.
 pub fn plain_avatar(mut v: ui.View<Action>, key: str, name: str, found: Option<Picture>, size: f32, status: str, ring: ui.Color, t: Chrome, id: i64) {
     let (mark, badge) = avatar_badge(mut v, name, size, t, id)
@@ -276,12 +296,23 @@ pub fn plain_avatar(mut v: ui.View<Action>, key: str, name: str, found: Option<P
 
 fn status_dot(mut v: ui.View<Action>, key: str, status: str, ring: ui.Color) {
     let color = rgb(match status {
-        "Online" => bloodycord.tokens.ONLINE
+        "Online" | "Mobile" => bloodycord.tokens.ONLINE
         "Idle" => bloodycord.tokens.IDLE
         "Do not disturb" => bloodycord.tokens.DO_NOT_DISTURB
         "Streaming" => bloodycord.tokens.STREAMING
         _ => bloodycord.tokens.OFFLINE
     })
+    if status == "Mobile" {
+        // A small phone.
+        let frame = v.style(ui.Style { bg: .Some(ring), radius: 5.0 })
+        v.stack(key, ui.Box { w: .Fixed(14.0), h: .Fixed(18.0), style: frame }) { mut v =>
+            let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(2.0, 2.0, 10.0, 14.0), fill: color, radius: 2.5 })
+            let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(4.0, 4.0, 6.0, 7.0), fill: ring, radius: 1.0 })
+            let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(6.0, 12.5, 2.0, 2.0), fill: ring, radius: 1.0 })
+            v.describe_label("Online on a phone")
+        }
+        return
+    }
     let outer = v.style(ui.Style { bg: .Some(ring), radius: 8.0 })
     v.stack(key, ui.Box { w: .Fixed(16.0), h: .Fixed(16.0), style: outer }) { mut v =>
         let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(2.0, 2.0, 12.0, 12.0), fill: color, radius: 6.0 })

@@ -27,7 +27,15 @@ pub struct Person { pub id: i64, pub name: str, pub avatar: str = "" }
 @derive(Eq, Show)
 pub struct Friend { pub person: Person, pub relation: Relation }
 @derive(Eq, Show)
-pub struct Channel { pub id: i64, pub server: i64, pub name: str, pub kind: str, pub position: i64, pub parent: i64, pub icon: str = "" }
+pub struct Channel {
+    pub id: i64, pub server: i64, pub name: str, pub kind: str, pub position: i64, pub parent: i64, pub icon: str = "",
+    /// The other people of a direct conversation.
+    pub people: Vec<i64> = [],
+    /// Id of the member list, for a server's channel.
+    pub readers: str = "",
+}
+@derive(Eq, Show)
+pub struct Role { pub id: i64, pub name: str }
 @derive(Eq, Show)
 pub struct Emote { pub id: i64, pub name: str, pub animated: bool }
 /// Format 1 is PNG, 2 APNG, 3 Lottie and 4 GIF.
@@ -37,6 +45,7 @@ pub struct Sticker { pub id: i64, pub name: str, pub format: i64 }
 pub struct Server {
     pub id: i64, pub name: str, pub channels: Vec<Channel>, pub icon: str = "",
     pub emotes: Vec<Emote> = [], pub stickers: Vec<Sticker> = [],
+    pub roles: Vec<Role> = [], pub presences: Vec<Presence> = [],
 }
 /// Something shown under a message. `kind` is image, video, file, sticker, embed or card.
 /// An embed has a wide picture and a card a small one.
@@ -60,7 +69,10 @@ pub struct Message {
     pub media: Vec<Media> = [],
 }
 @derive(Eq, Show)
-pub struct Ready { pub me: Person, pub servers: Vec<Server>, pub directs: Vec<Channel>, pub friends: Vec<Friend>, pub people: Vec<Person>, pub premium: bool = false }
+pub struct Ready {
+    pub me: Person, pub servers: Vec<Server>, pub directs: Vec<Channel>, pub friends: Vec<Friend>, pub people: Vec<Person>, pub premium: bool = false,
+    pub presences: Vec<Presence> = [],
+}
 
 pub enum Event {
     Ready(Ready),
@@ -77,6 +89,12 @@ pub enum Event {
     FriendSaved(Friend),
     FriendRemoved(i64),
     PersonSaved(Person),
+    PresencesSaved(Vec<Presence>),
+    TypingStarted(Typing),
+    MembersListed(ListUpdate),
+    RoleSaved(Role),
+    /// The account's settings changed here or on another device.
+    SettingsChanged,
 }
 
 /// Unix seconds encoded in a snowflake.
@@ -159,12 +177,12 @@ fn channel_kind(code: u64) -> str {
 }
 
 /// Decodes a server channel. Unsupported kinds return `None`.
-fn server_channel(c: std.json.Cursor, server: i64) -> Option<Channel> fails { std.json.Bad } {
+fn server_channel(c: std.json.Cursor, server: i64, everyone_sees: bool) -> Option<Channel> fails { std.json.Bad } {
     let kind = channel_kind(c.u64_or("type", 99)?)
     if kind.is_empty() || kind == "dm" || kind == "group" { return .None }
     .Some(Channel {
         id: id_of(c, "id")?, server, name: c.str_or("name", "channel")?, kind,
-        position: c.i64_or("position", 0)?, parent: id_of(c, "parent_id")?,
+        position: c.i64_or("position", 0)?, parent: id_of(c, "parent_id")?, readers: readers(c, everyone_sees)?,
     })
 }
 
@@ -173,14 +191,16 @@ fn direct_channel(c: std.json.Cursor, people: Vec<Person>) -> Option<Channel> fa
     if kind != "dm" && kind != "group" { return .None }
     let names: Vec<str> = []
     let faces: Vec<str> = []
+    let ids: Vec<i64> = []
     each<std.json.Bad>(c, "recipients") { user =>
         let who = person(user)?
         faces.push(face(who))
+        ids.push(who.id)
         names.push(who.name.clone())
     }?
     each<std.json.Bad>(c, "recipient_ids") { item =>
         let id = std.num.parse_i64(item.as_str()?) catch { _ => 0i64 }
-        for known in people { if known.id == id { names.push(known.name.clone()); faces.push(face(known)) } }
+        for known in people { if known.id == id { names.push(known.name.clone()); faces.push(face(known)); ids.push(id) } }
     }?
     let name = c.opt_str("name")? ?? ""
     if name.is_empty() { name = std.text.join(names, ", ") }
@@ -189,7 +209,7 @@ fn direct_channel(c: std.json.Cursor, people: Vec<Person>) -> Option<Channel> fa
     let icon = if kind == "group" { picture(c, "icon", "channel-icons", id)? } else if faces.is_empty() { "" } else { faces[0].clone() }
     // The newest conversation sorts first.
     let last = id_of(c, "last_message_id")?
-    .Some(Channel { id, server: DIRECT_SERVER, name, kind, position: -std.num.max(id, last), parent: 0, icon })
+    .Some(Channel { id, server: DIRECT_SERVER, name, kind, position: -std.num.max(id, last), parent: 0, icon, people: ids })
 }
 
 /// The channel Discord returns when a direct message is opened.
@@ -248,16 +268,25 @@ pub fn server(guild: std.json.Cursor, me: i64) -> Option<Server> fails { std.jso
     let id = id_of(guild, "id")?
     let props = guild.opt_field("properties")? ?? guild
     let access = access_of(guild, props, id, me)?
+    let everyone_sees = true
+    let roles: Vec<Role> = []
+    each<std.json.Bad>(guild, "roles") { role =>
+        let role_id = id_of(role, "id")?
+        if role_id == id { everyone_sees = (bits_of(role, "permissions")? & VIEW_CHANNEL) != 0 }
+        else if role.bool_or("hoist", false)? { roles.push(Role { id: role_id, name: role.str_or("name", "Role")? }) }
+    }?
+    let around: Vec<Presence> = []
+    presences(guild, "presences", mut around)?
     let channels: Vec<Channel> = []
     each<std.json.Bad>(guild, "channels") { item =>
-        if server_channel(item, id)? is .Some(channel) {
+        if server_channel(item, id, everyone_sees)? is .Some(channel) {
             // A category appears only through its visible children.
             let visible = if channel.kind == "category" { true }
                 else { match access { .Some(a) => can_view(a, item)?, .None => true } }
             if visible { channels.push(channel) }
         }
     }?
-    .Some(Server { id, name: props.str_or("name", "Server")?, channels, icon: picture(props, "icon", "icons", id)?, emotes: emotes(guild)?, stickers: stickers(guild, "stickers")? })
+    .Some(Server { id, name: props.str_or("name", "Server")?, channels, icon: picture(props, "icon", "icons", id)?, emotes: emotes(guild)?, stickers: stickers(guild, "stickers")?, roles, presences: around })
 }
 
 fn friend(c: std.json.Cursor, people: Vec<Person>) -> Friend fails { std.json.Bad } {
@@ -282,7 +311,9 @@ pub fn ready(c: std.json.Cursor) -> Ready fails { std.json.Bad } {
     each<std.json.Bad>(c, "private_channels") { item => if direct_channel(item, people)? is .Some(found) { directs.push(found) } }?
     let friends: Vec<Friend> = []
     each<std.json.Bad>(c, "relationships") { item => friends.push(friend(item, people)?) }?
-    Ready { me, servers, directs, friends, people, premium: premium > 0 }
+    let around: Vec<Presence> = []
+    presences(c, "presences", mut around)?
+    Ready { me, servers, directs, friends, people, premium: premium > 0, presences: around }
 }
 
 /// Readable text for a message: mentions use names, and files and embeds become short lines.
@@ -397,7 +428,7 @@ pub fn dispatch(name: str, data: std.json.Cursor, me: i64) -> Option<Event> fail
         "GUILD_DELETE" => if data.bool_or("unavailable", false)? { .None } else { .Some(.ServerRemoved(id_of(data, "id")?)) }
         "CHANNEL_CREATE" | "CHANNEL_UPDATE" => {
             let home = id_of(data, "guild_id")?
-            let found = if home == 0 { direct_channel(data, [])? } else { server_channel(data, home)? }
+            let found = if home == 0 { direct_channel(data, [])? } else { server_channel(data, home, true)? }
             match found { .Some(channel) => .Some(.ChannelSaved(channel)), .None => .None }
         }
         "CHANNEL_DELETE" => .Some(.ChannelRemoved(id_of(data, "id")?))
@@ -407,6 +438,18 @@ pub fn dispatch(name: str, data: std.json.Cursor, me: i64) -> Option<Event> fail
         "RELATIONSHIP_ADD" | "RELATIONSHIP_UPDATE" => .Some(.FriendSaved(friend(data, [])?))
         "RELATIONSHIP_REMOVE" => .Some(.FriendRemoved(id_of(data, "id")?))
         "GUILD_MEMBER_ADD" | "GUILD_MEMBER_UPDATE" => .Some(.PersonSaved(person(data.field("user")?)?))
+        "PRESENCE_UPDATE" => .Some(.PresencesSaved([presence(data)?]))
+        "READY_SUPPLEMENTAL" => .Some(.PresencesSaved(merged_presences(data)?))
+        "TYPING_START" => {
+            let found = typing(data)?
+            if found.id == me || found.id == 0 { .None } else { .Some(.TypingStarted(found)) }
+        }
+        "GUILD_MEMBER_LIST_UPDATE" => .Some(.MembersListed(list_update(data)?))
+        "GUILD_ROLE_CREATE" | "GUILD_ROLE_UPDATE" => {
+            let role = data.field("role")?
+            .Some(.RoleSaved(Role { id: id_of(role, "id")?, name: role.str_or("name", "Role")? }))
+        }
+        "USER_SETTINGS_UPDATE" | "USER_SETTINGS_PROTO_UPDATE" => .Some(.SettingsChanged)
         _ => .None
     }
 }

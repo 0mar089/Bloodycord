@@ -1,0 +1,205 @@
+namespace bloodycord
+
+/// Settings with versions, a status part and one more part. The status part has a flag this app does not know.
+const SETTINGS: str = "CgIICVo9CgUKA2RuZBInCgxhdCB0aGUgY2Fmw6kRAQBY7DVIRFMaBXNwYXJrIQBQXBijAQAAGgIIASEAONNgugEAAGICeHk="
+
+fn decoded(text: str) -> bloodycord.discord.Event fails { std.json.Bad } {
+    let packet = bloodycord.gateway.parse(text, 1_000_000_000_000_000_001)?
+    let .Dispatch(found) = move packet.frame else { return .SettingsChanged }
+    found
+}
+
+test "the own status is read from the settings and written without losing other parts" {
+    let status = bloodycord.own_status.open(SETTINGS)?
+    let own = bloodycord.own_status.read(status)?
+    assert own.status == "dnd" && own.note.text == "at the café" && own.note.emoji == "spark"
+    assert own.note.emoji_id == 6_000_000_000_000_000_001 && own.note.until == 1_800_000_000_000
+    assert own.note.line() == "<:spark:6000000000000000001> at the café"
+
+    let idle = bloodycord.own_status.with_status(status, "idle", 5)?
+    let again = bloodycord.own_status.read(bloodycord.own_status.open(bloodycord.own_status.seal(idle))?)?
+    assert again.status == "idle" && again.note == own.note
+    // The flag of field 3 is still there, and the old status's end is not.
+    let flag = false
+    for i in 0..idle.len() - 3 { if idle[i] == 26 && idle[i + 1] == 2 && idle[i + 2] == 8 && idle[i + 3] == 1 { flag = true } }
+    assert flag && idle.len() < status.len()
+
+    let cleared = bloodycord.own_status.read(bloodycord.own_status.with_note(status, bloodycord.own_status.Note {}, 5)?)?
+    assert cleared.status == "dnd" && cleared.note.is_empty()
+    let note = bloodycord.own_status.Note { text: "hi", emoji: "🔥", until: 77 }
+    assert bloodycord.own_status.read(bloodycord.own_status.with_note(cleared_bytes()?, note, 5)?)?.note == note
+    assert bloodycord.own_status.read([])? == bloodycord.own_status.Own {}
+    // Damaged settings are refused instead of being written back.
+    let refused = try { let _ = bloodycord.own_status.with_status([10, 200], "idle", 5)?; false } catch { std.Malformed { .. } => true }
+    assert refused
+}
+
+fn cleared_bytes() -> Vec<u8> fails { std.Malformed } { bloodycord.own_status.with_status([], "online", 1)? }
+
+test "op 3 carries the status and escapes the custom status" {
+    let own = bloodycord.own_status.Own { status: "dnd", note: bloodycord.own_status.Note { text: "a \"b\"", emoji: "spark", emoji_id: 6 } }
+    assert bloodycord.gateway.presence(own) == r#"{"op":3,"d":{"status":"dnd","since":0,"activities":[{"type":4,"name":"Custom Status","state":"a \"b\"","emoji":{"name":"spark","id":"6","animated":false}}],"afk":false}}"#
+    assert bloodycord.gateway.presence(bloodycord.own_status.Own {}).contains("\"activities\":[]")
+}
+
+test "presence tells phones, custom statuses and activities apart" {
+    let .PresencesSaved(found) = decoded(r#"{"op":0,"s":1,"t":"PRESENCE_UPDATE","d":{"user":{"id":"5"},"status":"online","client_status":{"mobile":"online"},"activities":[{"type":0,"name":"Chess"},{"type":4,"name":"Custom Status","state":"away\nsoon","emoji":{"name":"🔥"}}]}}"#)? else { assert false; return }
+    assert found[0] == bloodycord.discord.Presence { id: 5, status: "Mobile", note: "🔥 away soon" }
+    let .PresencesSaved(more) = decoded(r#"{"op":0,"s":1,"t":"READY_SUPPLEMENTAL","d":{"merged_presences":{"guilds":[[{"user_id":"7","status":"idle","activities":[{"type":2,"name":"Spotify"}]}]],"friends":[{"user_id":"5","status":"dnd","client_status":{"desktop":"dnd","mobile":"online"},"activities":[]}]}}}"#)? else { assert false; return }
+    assert more.len() == 2 && more[0].note == "Listening to Spotify" && more[1].status == "Do not disturb"
+}
+
+test "typing notices of the account itself are ignored" {
+    let .TypingStarted(found) = decoded(r#"{"op":0,"s":1,"t":"TYPING_START","d":{"channel_id":"8","user_id":"5","guild_id":"2","member":{"user":{"id":"5","username":"niko"}}}}"#)? else { assert false; return }
+    assert found == bloodycord.discord.Typing { channel: 8, id: 5, name: "niko" }
+    assert !(decoded(r#"{"op":0,"s":1,"t":"TYPING_START","d":{"channel_id":"8","user_id":"1000000000000000001"}}"#)? is .TypingStarted(_))
+}
+
+test "member list ids use the same hash as Discord" {
+    assert bloodycord.discord.murmur3(b"") == 0 && bloodycord.discord.murmur3(b"a") == 1009084850
+    assert bloodycord.discord.murmur3(b"ab") == 2613040991 && bloodycord.discord.murmur3(b"abc") == 3017643002
+    assert bloodycord.discord.murmur3(b"hello") == 613153351
+}
+
+test "member list changes apply in order and ignore rows that never arrived" {
+    let person: fn(i64) -> bloodycord.discord.ListRow = { id => bloodycord.discord.ListRow { who: bloodycord.discord.Person { id, name: "p" } } }
+    let rows: Vec<bloodycord.discord.ListRow> = []
+    bloodycord.discord.apply_list(mut rows, [
+        .Sync { at: 0, rows: [bloodycord.discord.ListRow { group: "online" }, person(1), person(2)] },
+        .Insert { at: 1, row: person(3) }, .Update { at: 3, row: person(4) }, .Delete(2), .Delete(90), .Update { at: 90, row: person(9) },
+    ])
+    assert rows.len() == 3 && rows[0].group == "online" && rows[1].who.id == 3 && rows[2].who.id == 4
+    bloodycord.discord.apply_list(mut rows, [.Forget { from: 1, to: 99 }])
+    assert rows.len() == 3 && rows[1].who.id == 0
+}
+
+test "typing, statuses and the member list reach the screen and leave with the connection" {
+    provide { std.sys.Host, sql.sqlite.Memory } {
+        prepare_local()?
+        let s = initial_state()?
+        apply_text(mut s, bloodycord.discord_tests.READY)?
+        apply_notice(mut s, .Online)?
+        let general = s.channel
+        let direct: i64 = 4_000_000_000_000_000_001
+        let mara: i64 = 1_000_000_000_000_000_002
+        assert direct_status(s, direct) == "Offline"
+        apply_text(mut s, r#"{"op":0,"s":2,"t":"PRESENCE_UPDATE","d":{"user":{"id":"1000000000000000002"},"status":"idle","activities":[{"type":0,"name":"Chess"}]}}"#)?
+        assert direct_status(s, direct) == "Idle" && direct_note(s, direct) == "Playing Chess"
+        // Nothing is known about someone who is not a friend.
+        assert member_status(s, 1_000_000_000_000_000_009) == ""
+
+        s.now_ms = 1_000
+        apply_text(mut s, r#"{"op":0,"s":3,"t":"TYPING_START","d":{"channel_id":"4000000000000000001","user_id":"1000000000000000002"}}"#)?
+        assert typing_names(s, direct).len() == 1 && typing_names(s, general).is_empty()
+        s.now_ms = 10_999
+        assert !expire_typing(mut s)
+        s.now_ms = 11_000
+        assert expire_typing(mut s) && typing_names(s, direct).is_empty()
+        // A message ends the notice at once.
+        apply_text(mut s, r#"{"op":0,"s":4,"t":"TYPING_START","d":{"channel_id":"4000000000000000001","user_id":"1000000000000000002"}}"#)?
+        apply_notice(mut s, .Event(.MessageAdded(bloodycord.discord.Message { id: 5_000_000_000_000_000_050, channel: direct, author: bloodycord.discord.Person { id: mara, name: "mara" }, content: "hi" })))?
+        assert typing_names(s, direct).is_empty()
+
+        apply_text(mut s, r#"{"op":0,"s":5,"t":"GUILD_MEMBER_LIST_UPDATE","d":{"guild_id":"2000000000000000001","id":"everyone","groups":[{"id":"online","count":1},{"id":"offline","count":1}],"ops":[{"op":"SYNC","range":[0,99],"items":[{"group":{"id":"online","count":1}},{"member":{"user":{"id":"1000000000000000007","username":"vera"},"nick":"V","presence":{"status":"dnd","activities":[]}}},{"group":{"id":"offline","count":1}},{"member":{"user":{"id":"1000000000000000008","username":"rune"}}}]}]}}"#)?
+        let .Some(roster) = open_roster(s) else { assert false; return }
+        assert roster.rows.len() == 4 && roster.rows[1].shown == "V"
+        assert member_status(s, 1_000_000_000_000_000_007) == "Do not disturb" && person_name(s, 1_000_000_000_000_000_008) == "rune"
+
+        let scene = ui.Scene.new<Action>(1280.0, 800.0)
+        let host = ui.FakeShell {}
+        let _ = scene.step_outline_with(s, mut host, ui.OutlineText {}, shell)
+        let closed = scene.node_count()
+        s.account = true
+        s.account_states = true
+        scene.invalidate()
+        let _ = scene.step_outline_with(s, mut host, ui.OutlineText {}, shell)
+        assert scene.node_count() > closed + 30
+        s.note_open = true
+        scene.invalidate()
+        let _ = scene.step_outline_with(s, mut host, ui.OutlineText {}, shell)
+
+        apply_notice(mut s, .Offline)?
+        assert member_status(s, mara) == "" && open_roster(s) is .None
+    }
+}
+
+test "the own typing notice is sent once every 8 seconds and never after the message" {
+    provide { std.sys.Host, sql.sqlite.Memory } {
+        prepare_local()?
+        let s = initial_state()?
+        apply_text(mut s, bloodycord.discord_tests.READY)?
+        apply_notice(mut s, .Online)?
+        s.outbox = []
+        s.now_ms = 50_000
+        let effects = ui.Cmds.new<Action>()
+        update(mut s, .Draft("h"), mut effects)?
+        update(mut s, .Draft("he"), mut effects)?
+        assert s.outbox.len() == 1 && s.outbox[0] is .Typing(_)
+        s.now_ms = 58_000
+        update(mut s, .Draft("hel"), mut effects)?
+        assert s.outbox.len() == 2
+        update(mut s, .Send, mut effects)?
+        assert s.outbox.len() == 1 && s.outbox[0] is .Send(_)
+        // An emptied draft starts over.
+        update(mut s, .Draft("a"), mut effects)?
+        update(mut s, .Draft(""), mut effects)?
+        update(mut s, .Draft("b"), mut effects)?
+        assert s.outbox.len() == 3
+    }
+}
+
+test "status choices reach Discord and custom statuses split their emoji" {
+    provide { std.sys.Host, sql.sqlite.Memory } {
+        prepare_local()?
+        let s = initial_state()?
+        let effects = ui.Cmds.new<Action>()
+        apply_text(mut s, bloodycord.discord_tests.READY)?
+        s.outbox = []
+        update(mut s, .SetStatus("Idle"), mut effects)?
+        assert s.outbox.is_empty() && s.info.contains("Offline")
+        apply_notice(mut s, .Online)?
+        update(mut s, .SetStatus("Do not disturb"), mut effects)?
+        assert match s.outbox[0] { .SetStatus(word) => word == "dnd", _ => false }
+        // The panel only changes when Discord accepts it.
+        assert member_status(s, 1) == "Online"
+        apply_notice(mut s, .Own(bloodycord.own_status.Own { status: "dnd" }))?
+        assert member_status(s, 1) == "Do not disturb"
+
+        s.now_ms = 1_000
+        update(mut s, .NoteOpen, mut effects)?
+        update(mut s, .NoteClear(30), mut effects)?
+        update(mut s, .NoteSave(":fire: on it"), mut effects)?
+        assert !s.note_open
+        assert match s.outbox[1] { .SetNote(note) => note == bloodycord.own_status.Note { text: "on it", emoji: "🔥", until: 1_801_000 }, _ => false }
+        assert read_note(s, "<:spark:6> x") == bloodycord.own_status.Note { text: "x", emoji: "spark", emoji_id: 6 }
+        // Other scripts are text.
+        assert read_note(s, "日本 trip").emoji.is_empty()
+        // Today ends at local midnight.
+        assert note_end(1_000, 7_200, 1) == 79_200_000
+    }
+}
+
+test "the typing line names up to three people" {
+    let line: fn(Vec<str>) -> str = { names => let out = ""; for (text, _strong) in typing_parts(names) { out.push(text) }; out }
+    assert line(["A"]) == "A is typing..." && line(["A", "B"]) == "A and B are typing..."
+    assert line(["A", "B", "C"]) == "A, B and C are typing..." && line(["A", "B", "C", "D"]) == "Several people are typing..."
+}
+
+test "text typed in the window sends the typing notice and keeps every key" {
+    provide { std.sys.Host, sql.sqlite.Memory } {
+        prepare_local()?
+        let s = initial_state()?
+        apply_text(mut s, bloodycord.discord_tests.READY)?
+        apply_notice(mut s, .Online)?
+        s.outbox = []
+        s.now_ms = 50_000
+        let app = Desktop { state: s }
+        let effects = ui.Cmds.new<Action>()
+        // The window keeps the text at once and runs the action later.
+        ui.App.on(mut app, .Draft("h"), mut effects)
+        ui.App.on(mut app, .NoteText(":"), mut effects)
+        assert app.state.note_text == ":"
+        for action in std.mem.take(mut app.pending) { update(mut app.state, action.clone(), mut effects)? }
+        assert app.state.outbox.len() == 1 && app.state.outbox[0] is .Typing(_)
+    }
+}

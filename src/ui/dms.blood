@@ -9,8 +9,6 @@ pub fn friends(s: AppState, t: Chrome, mut v: ui.View<Action>) {
         v.rect("divider", ui.Box { w: .Fixed(1.0), h: .Fixed(24.0), style: line })
         let tabs: [str; 4] = ["All", "Online", "Pending", "Blocked"]
         for i in 0..tabs.len() {
-            // Presence is not synchronized yet.
-            if linked(s) && i == 1 { continue }
             friend_tab(mut v, tabs[i], s.friend_tab == i, false, t, .FriendTab(i))
         }
         if !linked(s) { friend_tab(mut v, "Add Friend", s.friend_tab == 4, true, t, .FriendTab(4)) }
@@ -48,7 +46,7 @@ fn friend_rows(s: AppState) -> Vec<CachedPerson> {
     if linked(s) {
         for friend in s.friends {
             let pending = friend.relation == 3 || friend.relation == 4
-            if match s.friend_tab { 2 => pending, 3 => friend.relation == 2, _ => friend.relation == 1 } { out.push(friend.clone()) }
+            if match s.friend_tab { 2 => pending, 3 => friend.relation == 2, 1 => friend.relation == 1 && is_around(s, friend.id), _ => friend.relation == 1 } { out.push(friend.clone()) }
         }
         return out
     }
@@ -66,6 +64,8 @@ fn friend_rows(s: AppState) -> Vec<CachedPerson> {
     out
 }
 
+fn is_around(s: AppState, id: i64) -> bool { let status = member_status(s, id); !status.is_empty() && status != "Offline" }
+
 fn friend_row(s: AppState, friend: CachedPerson, t: Chrome, mut v: ui.View<Action>) {
     let id = friend.id
     let key = "friend-${id}"
@@ -80,8 +80,8 @@ fn friend_row(s: AppState, friend: CachedPerson, t: Chrome, mut v: ui.View<Actio
         status_avatar(s, mut v, "face", friend.name, 32.0, status, if hot { t.row_hover } else { t.base }, t, id)
         v.col("texts", ui.Box {}) { mut v =>
             line_text(mut v, "name", friend.name, .Fill, t.ink, 16.0, FACE_MEDIUM, 20.0)
-            let detail = match friend.relation { 3 => "Incoming friend request", 4 => "Outgoing friend request", 2 => "Blocked", _ => status }
-            if !detail.is_empty() { line_text(mut v, "detail", detail, .Fill, t.muted, 14.0, FACE_REGULAR, 18.0) }
+            let detail = match friend.relation { 3 => "Incoming friend request", 4 => "Outgoing friend request", 2 => "Blocked", _ => if member_note(s, id).is_empty() { status_label(status) } else { member_note(s, id) } }
+            if !detail.is_empty() { note_line(s, mut v, "detail", detail, 90, t.muted, 14.0, 18.0) }
         }
         if linked(s) {
             if friend.relation == 1 { icon_button(mut v, "message", .Message, 24.0, "Message", t, false, .OpenDm(id)) }

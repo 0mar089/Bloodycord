@@ -77,6 +77,16 @@ pub fn pieces(text: str, emotes: Vec<Piece>) -> Vec<Piece> {
     out
 }
 
+/// `pieces` with the names of server emoji as their text, for when there is no picture.
+pub fn named_pieces(text: str, emotes: Vec<Piece>) -> Vec<Piece> {
+    let out = pieces(text, emotes)
+    for i in 0..out.len() {
+        if !out[i].source.starts_with("emojis/") { continue }
+        for emote in emotes { if emote.source == out[i].source { out[i].text = emote.text.clone(); break } }
+    }
+    out
+}
+
 /// A message of up to 27 emoji and nothing else shows them large.
 pub fn only_glyphs(text: str, emotes: Vec<Piece>) -> bool {
     let count: u64 = 0

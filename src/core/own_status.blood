@@ -1,0 +1,174 @@
+/// The account's own status. Discord keeps it in its settings, a protobuf message in base64 whose
+/// field 11 holds the status. A write replaces that field whole, so unknown parts are copied back.
+namespace bloodycord.own_status
+
+const STATUS: u64 = 11
+/// Inside field 11: the status, the custom status, when the status ends and when it was set.
+const S_STATUS: u64 = 1
+const S_NOTE: u64 = 2
+const S_ENDS: u64 = 4
+const S_SET: u64 = 5
+/// Inside the custom status.
+const N_TEXT: u64 = 1
+const N_EMOJI_ID: u64 = 2
+const N_EMOJI: u64 = 3
+const N_ENDS: u64 = 4
+const N_SET: u64 = 5
+
+/// `emoji` is a Unicode emoji, or the name of a server's emoji when `emoji_id` is not 0.
+@derive(Eq, Show)
+pub struct Note {
+    pub text: str = "", pub emoji: str = "", pub emoji_id: u64 = 0,
+    /// When it clears itself, in Unix milliseconds, or 0.
+    pub until: u64 = 0,
+}
+
+pub fn Note.is_empty(n: Note) -> bool { n.text.is_empty() && n.emoji.is_empty() && n.emoji_id == 0 }
+
+/// The note as one text, in the form that messages use.
+pub fn Note.line(n: Note) -> str {
+    let mark = if n.emoji_id == 0 { n.emoji.clone() } else { "<:${if n.emoji.is_empty() { "emoji" } else { n.emoji }}:${n.emoji_id}>" }
+    "${mark} ${n.text}".trim()
+}
+
+/// `status` is Discord's word: online, idle, dnd or invisible.
+@derive(Eq, Show)
+pub struct Own { pub status: str = "online", pub note: Note = Note {} }
+
+/// One field. `raw` is its exact encoding, `number` its value when it is a number and `data` its contents otherwise.
+struct Field { key: u64, raw: Vec<u8>, number: u64 = 0, data: Vec<u8> = [] }
+
+fn varint(data: [u8], mut at: u64) -> u64 fails { std.Malformed } {
+    let value: u64 = 0
+    let shift: u64 = 0
+    loop {
+        if at >= data.len() || shift > 63 { fail std.Malformed { at } }
+        let byte = data[at].to_u64()
+        at += 1
+        value = value | ((byte & 127) << shift)
+        if byte < 128 { return value }
+        shift += 7
+    }
+}
+
+fn fields(data: [u8]) -> Vec<Field> fails { std.Malformed } {
+    let out: Vec<Field> = []
+    let at: u64 = 0
+    while at < data.len() {
+        let from = at
+        let tag = varint(data, mut at)?
+        let found = Field { key: tag >> 3, raw: [] }
+        match tag & 7 {
+            0 => found.number = varint(data, mut at)?
+            1 => {
+                if data.len() - at < 8 { fail std.Malformed { at } }
+                found.number = std.bytes.load_u64_le(data, at)
+                at += 8
+            }
+            2 => {
+                let size = varint(data, mut at)?
+                if size > data.len() - at { fail std.Malformed { at } }
+                found.data = data[at..at + size].to_vec()
+                at += size
+            }
+            5 => {
+                if data.len() - at < 4 { fail std.Malformed { at } }
+                at += 4
+            }
+            _ => fail std.Malformed { at }
+        }
+        found.raw = data[from..at].to_vec()
+        out.push(found)
+    }
+    out
+}
+
+fn put_varint(mut out: Vec<u8>, value: u64) {
+    let rest = value
+    while rest >= 128 { out.push((rest & 127 | 128).to_u8()); rest = rest >> 7 }
+    out.push(rest.to_u8())
+}
+
+fn put_bytes(mut out: Vec<u8>, key: u64, data: [u8]) {
+    put_varint(mut out, key << 3 | 2)
+    put_varint(mut out, data.len())
+    out.push_bytes(data)
+}
+
+fn put_fixed(mut out: Vec<u8>, key: u64, value: u64) {
+    put_varint(mut out, key << 3 | 1)
+    for i in 0..8u64 { out.push((value >> (i * 8) & 255).to_u8()) }
+}
+
+/// The status part of the settings, empty when they have none.
+pub fn open(settings: str) -> Vec<u8> fails { std.Malformed } {
+    let data = std.enc.base64_decode_vec(std.bytes.of_str(settings), .Standard)?
+    let out: Vec<u8> = []
+    for field in fields(data)? { if field.key == STATUS { out = field.data.clone() } }
+    out
+}
+
+/// Settings that hold only the status part.
+pub fn seal(status: [u8]) -> str {
+    let out: Vec<u8> = []
+    put_bytes(mut out, STATUS, status)
+    std.enc.base64_str(out, .Standard)
+}
+
+fn text_of(data: Vec<u8>) -> str { std.text.from_utf8(data) catch { _ => "" } }
+
+pub fn read(status: [u8]) -> Own fails { std.Malformed } {
+    let own = Own {}
+    for field in fields(status)? {
+        if field.key == S_STATUS { for part in fields(field.data)? { if part.key == 1 { own.status = text_of(part.data) } } }
+        if field.key == S_NOTE {
+            for part in fields(field.data)? {
+                match part.key {
+                    N_TEXT => own.note.text = text_of(part.data)
+                    N_EMOJI_ID => own.note.emoji_id = part.number
+                    N_EMOJI => own.note.emoji = text_of(part.data)
+                    N_ENDS => own.note.until = part.number
+                    _ => ()
+                }
+            }
+        }
+    }
+    own
+}
+
+fn without(status: [u8], keys: [u64]) -> Vec<u8> fails { std.Malformed } {
+    let out: Vec<u8> = []
+    for field in fields(status)? {
+        let dropped = false
+        for key in keys { if key == field.key { dropped = true } }
+        if !dropped { out.push_bytes(field.raw) }
+    }
+    out
+}
+
+/// A new status has no end, whatever the old one had.
+pub fn with_status(status: [u8], word: str, now_ms: u64) -> Vec<u8> fails { std.Malformed } {
+    let out = without(status, [S_STATUS, S_ENDS, S_SET])?
+    let name: Vec<u8> = []
+    put_bytes(mut name, 1, std.bytes.of_str(word))
+    put_bytes(mut out, S_STATUS, name)
+    let set: Vec<u8> = []
+    put_varint(mut set, 1 << 3)
+    put_varint(mut set, now_ms)
+    put_bytes(mut out, S_SET, set)
+    out
+}
+
+/// An empty note removes the custom status.
+pub fn with_note(status: [u8], note: Note, now_ms: u64) -> Vec<u8> fails { std.Malformed } {
+    let out = without(status, [S_NOTE])?
+    if note.is_empty() { return out }
+    let inner: Vec<u8> = []
+    put_bytes(mut inner, N_TEXT, std.bytes.of_str(note.text))
+    if note.emoji_id != 0 { put_fixed(mut inner, N_EMOJI_ID, note.emoji_id) }
+    if !note.emoji.is_empty() { put_bytes(mut inner, N_EMOJI, std.bytes.of_str(note.emoji)) }
+    if note.until != 0 { put_fixed(mut inner, N_ENDS, note.until) }
+    put_fixed(mut inner, N_SET, now_ms)
+    put_bytes(mut out, S_NOTE, inner)
+    out
+}

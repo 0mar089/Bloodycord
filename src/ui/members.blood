@@ -10,7 +10,14 @@ pub fn members(s: AppState, t: Chrome, mut v: ui.View<Action>) {
                 let spec = field_style(mut v, t, s.member_filter.is_empty())
                 v.field("filter-members", "Find a member", s.member_filter, spec, |move text| .MemberFilter(move text))
             }
+            if open_roster(s) is .Some(roster) { member_roster(s, roster, t, mut v); return }
             if linked(s) {
+                let group = s.around.people.lookup(s.channel) ?? []
+                if !group.is_empty() {
+                    group.push(s.me)
+                    member_group(s, "Members", group, true, t, mut v)
+                    return
+                }
                 let shown: Vec<i64> = []
                 for row in s.rows { if !shown.contains(row.author_id) { shown.push(row.author_id) } }
                 member_group(s, "Recent in this channel", shown, true, t, mut v)
@@ -33,28 +40,38 @@ pub fn members(s: AppState, t: Chrome, mut v: ui.View<Action>) {
 }
 
 fn member_group(s: AppState, name: str, people: [i64], first: bool, t: Chrome, mut v: ui.View<Action>) {
+    group_title(s, mut v, name, "${name} — ${people.len()}", first, t)
+    for id in people { member_row(s, id, person_name(s, id), t, mut v) }
+}
+
+fn group_title(s: AppState, mut v: ui.View<Action>, key: str, title: str, first: bool, t: Chrome) {
     let style = v.style(ui.Style { pad: ui.Insets { left: 8.0, top: 16.0, bottom: 4.0 } })
-    v.row("role-${name}", ui.Box { h: .Fixed(40.0), style, align: .Center }) { mut v =>
-        line_text(mut v, "name", "${name} — ${people.len()}", .Fill, t.muted, 14.0, FACE_MEDIUM, 18.0)
+    v.row("role-${key}", ui.Box { h: .Fixed(40.0), style, align: .Center }) { mut v =>
+        line_text(mut v, "name", title, .Fill, t.muted, 14.0, FACE_MEDIUM, 18.0)
         if first { icon_button(mut v, "filter-toggle", .Search, 12.0, "Filter members", t, s.member_filter_open, .MemberFilterToggle) }
     }
-    for id in people { member_row(s, id, t, mut v) }
 }
 
-/// Empty for Discord accounts, because presence is not synchronized.
-pub fn member_status(s: AppState, id: i64) -> str {
-    if linked(s) { return "" }
-    match id {
-        1 => preference(s, "presence", "Online")
-        100 | 102 => "Online"
-        101 => "Idle"
-        200 => "Do not disturb"
-        _ => "Offline"
+/// The groups of a server's list, in Discord's order. Rows that have not arrived are left out.
+fn member_roster(s: AppState, roster: Roster, t: Chrome, mut v: ui.View<Action>) {
+    let first = true
+    let shown: u64 = 0
+    let everyone: i64 = 0
+    for size in roster.sizes { everyone += size.count }
+    for row in roster.rows {
+        if row.who.id != 0 { shown += 1; member_row(s, row.who.id, row.shown, t, mut v); continue }
+        if row.group.is_empty() { continue }
+        let count: i64 = 0
+        for size in roster.sizes { if size.group == row.group { count = size.count } }
+        let role = std.num.parse_i64(row.group) catch { _ => 0i64 }
+        let name = match row.group { "online" => "Online", "offline" => "Offline", _ => s.around.roles.lookup(role) ?? "Role" }
+        group_title(s, mut v, row.group, "${name} — ${count}", first, t)
+        first = false
     }
+    if everyone > shown.to_i64() { caption(mut v, "more-members", "Showing the first ${shown} members.", t) }
 }
 
-fn member_row(s: AppState, id: i64, t: Chrome, mut v: ui.View<Action>) {
-    let name = person_name(s, id)
+fn member_row(s: AppState, id: i64, name: str, t: Chrome, mut v: ui.View<Action>) {
     if !s.member_filter.is_empty() && !name.contains(s.member_filter) { return }
     let status = member_status(s, id)
     let key = "member-${id}"
@@ -65,8 +82,12 @@ fn member_row(s: AppState, id: i64, t: Chrome, mut v: ui.View<Action>) {
         v.on_click(.Profile(id))
         v.describe_label(name)
         v.row("who", ui.Box { style: faded, align: .Center, gap: 12.0 }) { mut v =>
-            status_avatar(s, mut v, "face", name, bloodycord.tokens.AVATAR_LIST, status, if hot { t.row_hover } else { t.base }, t, id)
-            line_text(mut v, "name", name, .Fill, if hot { t.ink } else { t.dim }, 15.0, FACE_MEDIUM, 20.0)
+            status_avatar(s, mut v, "face", name, bloodycord.tokens.AVATAR_LIST, if linked(s) && status == "Offline" { "" } else { status }, if hot { t.row_hover } else { t.base }, t, id)
+            v.col("texts", ui.Box {}) { mut v =>
+                line_text(mut v, "name", clip_text(name, 28), .Fill, if hot { t.ink } else { t.dim }, 15.0, FACE_MEDIUM, 20.0)
+                let note = if linked(s) { member_note(s, id) } else { "" }
+                if !note.is_empty() { note_line(s, mut v, "note", note, 32, t.muted, 12.0, 15.0) }
+            }
         }
     }
 }

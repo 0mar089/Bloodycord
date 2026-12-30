@@ -153,3 +153,38 @@ pub fn open_dm(at: bloodycord.tls_ws.Endpoints, token: str, user: i64) -> bloody
     let found = bloodycord.discord.opened_dm(answer.bytes()) catch { _ => fail .Unavailable }
     match found { .Some(channel) => channel, .None => fail .Unavailable }
 }
+
+fn settings(at: bloodycord.tls_ws.Endpoints, token: str, method: http.Method, change: str) -> str
+    needs { http.Client } fails { SendError } {
+    let r = request(method, "${at.api}/users/@me/settings-proto/1")
+    r.timeout.total_ms = 10_000
+    r.headers.set("Authorization", token) catch { _ => fail .Unavailable }
+    if !change.is_empty() {
+        r.headers.set("Content-Type", "application/json") catch { _ => fail .Unavailable }
+        r.body = .Json { data: "{\"settings\":\"${change}\"}" }
+    }
+    let answer = http.Client.execute(r) catch { _ => fail .Unavailable }
+    if answer.status == 401 { fail .SignedOut }
+    if answer.status == 403 || answer.status == 404 { fail .NoAccess }
+    if answer.status == 429 { fail .RateLimited }
+    if !answer.is_ok() { fail .Refused(answer.status) }
+    std.json.Cursor.new(answer.bytes()).str_or("settings", "") catch { _ => fail .Unavailable }
+}
+
+/// The part of the account's settings that holds its status.
+pub fn status(at: bloodycord.tls_ws.Endpoints, token: str) -> Vec<u8> needs { http.Client } fails { SendError } {
+    bloodycord.own_status.open(settings(at, token, .Get, "")?) catch { _ => fail .Unavailable }
+}
+
+/// Replaces that part and nothing else.
+pub fn save_status(at: bloodycord.tls_ws.Endpoints, token: str, status: Vec<u8>) needs { http.Client } fails { SendError } {
+    let _ = settings(at, token, .Patch, bloodycord.own_status.seal(status))?
+}
+
+/// Tells the others that the user is writing. A lost notice does not matter, so there is no error.
+pub fn typing(at: bloodycord.tls_ws.Endpoints, token: str, channel: i64) needs { http.Client } {
+    let r = request(.Post, "${at.api}/channels/${channel}/typing")
+    r.timeout.total_ms = 5_000
+    r.headers.set("Authorization", token) catch { _ => return }
+    let _ = http.Client.execute(r) catch { _ => return }
+}

@@ -14,5 +14,6 @@ pub enum Action {
     Menu(i64), Reply(i64), Edit(i64), Pin(i64), Delete(i64), Forward(i64), React(i64, str), Reveal(i64), Unread(i64),
     Profile(i64), FriendTab(u64), Settings(u64), Pref(str, str), Theme(u64), TryTheme(u64), RestoreTheme, ThemeExpired(u64),
     Voice(i64), Stub(str), StartMock, Tick(u64), Refresh, Focus, Input(str), AddFriend, Create(str), Confirm, Vote(i64, u64), ChooseFile, FlushEffects,
+    Account, AccountStates, SetStatus(str), NoteOpen, NoteText(str), NoteClear(u64), NoteSave(str),
     Copy(str), OpenPage(str), ReadServer(i64), RailMenu(i64), ToggleFolder, SwapServers(i64, i64), MoveToFolder(i64), ChannelSettings(i64), Peek(i64),
 }

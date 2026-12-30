@@ -38,9 +38,33 @@ pub fn identify(token: str) -> str {
     out.to_str() catch { _ => "" }
 }
 
-/// Op 37. Large servers only deliver messages to clients that subscribe to them.
-pub fn watch(server: i64) -> str {
-    "{\"op\":37,\"d\":{\"subscriptions\":{\"${server}\":{\"typing\":true,\"activities\":true,\"threads\":true}}}}"
+/// Op 37. Large servers only deliver messages, typing and presence to clients that subscribe to them.
+/// Discord answers with the start of the channel's member list.
+pub fn watch(server: i64, channel: i64) -> str {
+    let list = "\"channels\":{\"${channel}\":[[0,${bloodycord.discord.LIST_ROWS - 1}]]}"
+    "{\"op\":37,\"d\":{\"subscriptions\":{\"${server}\":{\"typing\":true,\"activities\":true,\"threads\":true,${list}}}}}"
+}
+
+/// Op 3. Each connection says for itself how the account shows.
+pub fn presence(own: bloodycord.own_status.Own) -> str {
+    let out = std.bytes.Bytes.new()
+    out.push_str("{\"op\":3,\"d\":{\"status\":")
+    std.json.push_str(mut out, own.status)
+    out.push_str(",\"since\":0,\"activities\":[")
+    let note = own.note
+    if !note.is_empty() {
+        out.push_str("{\"type\":4,\"name\":\"Custom Status\",\"state\":")
+        std.json.push_str(mut out, note.text)
+        if !note.emoji.is_empty() {
+            out.push_str(",\"emoji\":{\"name\":")
+            std.json.push_str(mut out, note.emoji)
+            out.push_str(if note.emoji_id == 0 { ",\"id\":null" } else { ",\"id\":\"${note.emoji_id}\"" })
+            out.push_str(",\"animated\":false}")
+        }
+        out.push_str("}")
+    }
+    out.push_str("],\"afk\":false}}")
+    out.to_str() catch { _ => "" }
 }
 
 pub fn heartbeat(sequence: Option<u64>) -> str {

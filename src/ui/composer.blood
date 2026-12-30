@@ -8,9 +8,10 @@ pub fn composer(s: AppState, t: Chrome, mut v: ui.View<Action>) {
         else {
             let strip = v.style(ui.Style { pad: ui.Insets { left: 16.0 } })
             v.row("typing", ui.Box { h: .Fixed(bloodycord.tokens.TYPING_H), style: strip, align: .Center, gap: 8.0 }) { mut v =>
-                if s.typing && !linked(s) {
-                    typing_dots(mut v, t)
-                    line_text(mut v, "typing-text", "Niko is typing…", .Fill, t.dim, 12.0, FACE_REGULAR, 16.0)
+                let names = typing_names(s, s.channel)
+                if !names.is_empty() {
+                    typing_dots(mut v, t.dim, 7.0, t.motion)
+                    typing_text(names, t, mut v)
                 }
             }
             if !linked(s) { suggestions(s, t, mut v) }
@@ -26,13 +27,40 @@ pub fn composer(s: AppState, t: Chrome, mut v: ui.View<Action>) {
     }
 }
 
-fn typing_dots(mut v: ui.View<Action>, t: Chrome) {
-    let drift: ui.canvas.Drift = if t.motion { .Breathe { period_ns: 1_200_000_000, low: 0.3 } } else { .Still }
-    v.canvas("typing-dots", ui.Size { w: 24.0, h: 8.0 }) { mut canvas, _time =>
+/// Names stand out from the words around them.
+fn typing_text(names: Vec<str>, t: Chrome, mut v: ui.View<Action>) {
+    let parts = typing_parts(names)
+    v.row("typing-text", ui.Box { h: .Fixed(16.0), align: .Center }) { mut v =>
+        for i in 0..parts.len() {
+            let (text, strong) = parts[i]
+            line_text(mut v, "part-${i}", text, .Hug, if strong { t.ink } else { t.dim }, 12.0, if strong { FACE_SEMIBOLD } else { FACE_MEDIUM }, 16.0)
+        }
+    }
+}
+
+/// Words of the notice, with `true` for the ones that are names.
+pub fn typing_parts(names: Vec<str>) -> Vec<(str, bool)> {
+    let short: Vec<str> = []
+    let total: u64 = 0
+    for name in names { short.push(clip_text(name, 32)); total += name.len() }
+    if names.is_empty() { return [] }
+    if names.len() > 3 { return [("Several people", true), (" are typing...", false)] }
+    if names.len() > 1 && total > 64 { return [("Multiple people", true), (" are typing...", false)] }
+    match short.len() {
+        1 => [(short[0].clone(), true), (" is typing...", false)]
+        2 => [(short[0].clone(), true), (" and ", false), (short[1].clone(), true), (" are typing...", false)]
+        _ => [(short[0].clone(), true), (", ", false), (short[1].clone(), true), (" and ", false), (short[2].clone(), true), (" are typing...", false)]
+    }
+}
+
+/// Three dots of `dot` pixels with 2 between them.
+pub fn typing_dots(mut v: ui.View<Action>, color: ui.Color, dot: f32, motion: bool) {
+    let drift: ui.canvas.Drift = if motion { .Breathe { period_ns: 1_200_000_000, low: 0.3 } } else { .Still }
+    v.canvas("typing-dots", ui.Size { w: dot * 3.0 + 4.0, h: dot }) { mut canvas, _time =>
         for i in 0..3u64 {
-            let x = 4.0 + i.to_f32() * 8.0
-            canvas.line(ui.canvas.Pt.new(x, 4.0), ui.canvas.Pt.new(x + 0.01, 4.0),
-                ui.canvas.StrokeStyle { ink: t.dim, width: 6.0, caps: ui.CAP_ROUND, drift })
+            let x = dot / 2.0 + i.to_f32() * (dot + 2.0)
+            canvas.line(ui.canvas.Pt.new(x, dot / 2.0), ui.canvas.Pt.new(x + 0.01, dot / 2.0),
+                ui.canvas.StrokeStyle { ink: color, width: dot, caps: ui.CAP_ROUND, drift })
         }
     }
 }

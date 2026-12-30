@@ -32,6 +32,7 @@ fn keep_typed(mut s: AppState, msg: Action) {
         .Input(text) => s.input = text.clone()
         .Query(text) => s.query = text.clone()
         .MemberFilter(text) => s.member_filter = text.clone()
+        .NoteText(text) => s.note_text = text.clone()
         .PickerFilter(text) => s.picker_filter = text.clone()
         _ => {}
     }
@@ -72,7 +73,7 @@ pub fn run_local(at: bloodycord.tls_ws.Endpoints) -> u8
 
 fn run_window(commands: std.sync.Channel<bloodycord.session.Command>, notices: std.sync.Channel<bloodycord.session.Notice>,
     jobs: std.sync.Channel<bloodycord.media.Job>, done: std.sync.Channel<bloodycord.media.Done>) -> u8
-    needs { sql.Db, std.sys.Fs, std.sys.Env, std.sys.Process, ui.WindowHost, bloodycord.frame.Native, bloodycord.assets.Native } fails { sql.Error } {
+    needs { sql.Db, std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock, ui.WindowHost, bloodycord.frame.Native, bloodycord.assets.Native } fails { sql.Error } {
     let before = std.perf.now_ns()
     prepare_local()?
     let state = initial_state()?
@@ -90,6 +91,7 @@ fn run_window(commands: std.sync.Channel<bloodycord.session.Command>, notices: s
     let app = Desktop { state: move state }
     ui.dispatch(mut scene, mut app, .FlushEffects)
     let _ = commands.try_send(.Start)
+    app.state.now_ms = (std.time.wall_ns() / 1_000_000).to_u64()
     let events: [ui.engine.HostEvent; 96] = [ui.engine.HostEvent { kind: 0u32, mods: 0u32, a: 0, b: 0, t_ns: 0u64 }; 96]
     let moved_at: u64 = 0
     let pointer_x: f32 = -1.0
@@ -122,6 +124,8 @@ fn run_window(commands: std.sync.Channel<bloodycord.session.Command>, notices: s
             }
         }
         let changed = settle_tip(scene, mut app.state, pointer_x, pointer_y)
+        app.state.now_ms = (std.time.wall_ns() / 1_000_000).to_u64()
+        if expire_typing(mut app.state) { changed = true }
         let frame_now = bloodycord.frame.state()
         if frame_now != app.state.frame {
             app.state.frame = frame_now
@@ -149,6 +153,7 @@ fn run_window(commands: std.sync.Channel<bloodycord.session.Command>, notices: s
             let pending = std.mem.take(mut app.pending)
             for action in move pending {
                 if action is .Copy(value) {
+                    app.state.account = false
                     if win.clipboard_write(value) { app.state.info = "Copied to clipboard." }
                     continue
                 }

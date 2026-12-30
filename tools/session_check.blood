@@ -1,5 +1,5 @@
 /// Runs the real session worker against `tools/fake_discord.py`. It is not part of the shipped app.
-/// Usage: PORT CA_FILE (sign-in|resume|dm|older|send|upload|sticker|sign-out|untrusted|window)
+/// Usage: PORT CA_FILE (sign-in|resume|dm|older|send|upload|sticker|status|sign-out|untrusted|window)
 namespace bloodycord.session_check
 
 layer TestRoots(pem: str): std.sys.TlsRoots {
@@ -30,6 +30,8 @@ fn describe(notice: bloodycord.session.Notice) -> str {
         .DmOpened(channel) => "dm opened: ${channel.name}"
         .DmFailed(reason) => "dm failed: ${reason}"
         .Sent(message) => "sent: ${message.content}"
+        .Own(own) => "own status: ${own.status} ${own.note.line()}"
+        .OwnFailed(reason) => "status failed: ${reason}"
         .Stickers(list) => "stickers: ${list.len()}"
         .SendFailed { reason, .. } => "send failed: ${reason}"
     }
@@ -52,6 +54,7 @@ fn run(mode: str, at: bloodycord.tls_ws.Endpoints) -> u8
             let deadline = std.sys.Clock.now() + 12_000_000_000
             let good = false
             let confirmed = false
+            let seen = false
             while std.sys.Clock.now() < deadline {
                 let notice = match notices.recv_timeout(200_000_000) { .Ok(found) => found, .Err(_) => continue }
                 std.sys.Stdio.eprintln(describe(notice))
@@ -84,6 +87,26 @@ fn run(mode: str, at: bloodycord.tls_ws.Endpoints) -> u8
                     }
                     break
                 }
+                if mode == "status" {
+                    let effects = ui.Cmds.new<bloodycord.Action>()
+                    if notice is .Event(.TypingStarted(_)) { seen = true }
+                    // The saved status arrives first, then the answers to both changes.
+                    if notice is .Own(own) && own.status == "idle" {
+                        bloodycord.update(mut s, .Draft("typing"), mut effects)?
+                        bloodycord.update(mut s, .SetStatus("Do not disturb"), mut effects)?
+                        bloodycord.update(mut s, .NoteSave(":fire: busy"), mut effects)?
+                    }
+                    if notice is .OwnFailed(_) { break }
+                    if notice is .Own(own) && own.note.text == "busy" { confirmed = own.status == "dnd" && own.note.emoji == "🔥" }
+                    if notice is .Event(.MessageAdded(_)) && confirmed {
+                        let mara: i64 = 1_000_000_000_000_000_002
+                        let listed = match bloodycord.open_roster(s) { .Some(roster) => roster.rows.len() == 5, .None => false }
+                        good = seen && listed && bloodycord.member_status(s, 1) == "Do not disturb" && bloodycord.member_status(s, mara) == "Online"
+                        // Time for the second presence, which keeps its distance from the first.
+                        if good { std.time.sleep(std.time.millis(4500)) }
+                        break
+                    }
+                }
                 if mode == "older" && notice is .History { .. } {
                     // The fake history is short, so pretend it was a full page.
                     s.older_end = 0
@@ -111,7 +134,7 @@ fn run(mode: str, at: bloodycord.tls_ws.Endpoints) -> u8
                 if notice is .Event(.Ready(_)) && mode == "sign-out" { let _ = commands.send(.SignOut) }
                 if notice is .SignedOut && mode == "sign-out" { good = !bloodycord.linked(s); break }
                 if notice is .Failed(_) { good = mode == "untrusted"; break }
-                if notice is .Event(.MessageAdded(_)) && mode != "sign-out" && mode != "send" && mode != "older" && mode != "dm" && mode != "upload" && mode != "sticker" { good = s.total == 8 && !s.welcome; break }
+                if notice is .Event(.MessageAdded(_)) && mode != "sign-out" && mode != "send" && mode != "older" && mode != "dm" && mode != "upload" && mode != "sticker" && mode != "status" { good = s.total == 8 && !s.welcome; break }
                 for command in std.mem.take(mut s.outbox) { let _ = commands.send(command.clone()) }
             }
             let secrets = sql"SELECT count(*) FROM ui_preferences WHERE value LIKE '%fake.session.token%'".scalar<i64>()?

@@ -191,6 +191,10 @@ pub fn forget_account(mut s: AppState) needs { sql.Db } fails { sql.Error } {
     s.prefs = sql"SELECT key,value FROM ui_preferences ORDER BY key".query_as<Preference>()?
     s.me = 0
     s.online = false
+    s.around = Around {}
+    s.own = bloodycord.own_status.Own {}
+    s.account = false
+    s.note_open = false
     open_workspace(mut s)?
 }
 
@@ -262,6 +266,7 @@ pub fn apply_notice(mut s: AppState, notice: bloodycord.session.Notice) needs { 
         .Online => s.online = true
         .Offline => {
             s.online = false
+            forget_presence(mut s)
             if s.link.phase == .Connecting { s.link.note = "Can't reach Discord. Trying again." }
         }
         .Event(event) => apply_event(mut s, event)?
@@ -307,6 +312,8 @@ pub fn apply_notice(mut s: AppState, notice: bloodycord.session.Notice) needs { 
             select_channel(mut s, id)?
         }
         .DmFailed(reason) => s.info = reason.clone()
+        .Own(own) => s.own = own.clone()
+        .OwnFailed(reason) => s.info = reason.clone()
         .Stickers(list) => {
             s.stickers_asked = !list.is_empty()
             sql.tx_write<()>() { mut tx => store_stickers(tx, 0, list)? }?
@@ -333,6 +340,7 @@ fn apply_event(mut s: AppState, event: bloodycord.discord.Event) needs { sql.Db 
             let before = std.num.parse_i64(preference(s, "account", "0")) catch { _ => 0i64 }
             if before != 0 && before != ready.me.id { forget_account(mut s)? }
             store_ready(ready)?
+            note_ready(mut s, ready)
             save_pref(mut s, "account", "${ready.me.id}")?
             save_pref(mut s, "premium", if ready.premium { "1" } else { "0" })?
             s.link = Link {}
@@ -346,16 +354,17 @@ fn apply_event(mut s: AppState, event: bloodycord.discord.Event) needs { sql.Db 
             }
             s.welcome = false
         }
-        .ServerAdded(server) => { sql.tx_write<()>() { mut tx => store_server(tx, server)? }?; reload(mut s)? }
+        .ServerAdded(server) => { note_server(mut s, server); sql.tx_write<()>() { mut tx => store_server(tx, server)? }?; reload(mut s)? }
         .ServerRenamed { id, name, icon } => { let _ = sql"UPDATE servers SET name=$name, icon_url=$icon WHERE id=$id".exec()?; reload(mut s)? }
         .EmotesSaved { server, list } => { sql.tx_write<()>() { mut tx => store_emotes(tx, server, list)? }?; reload(mut s)? }
         .StickersSaved { server, list } => { sql.tx_write<()>() { mut tx => store_stickers(tx, server, list)? }?; reload(mut s)? }
         .ServerRemoved(id) => { sql.tx_write<()>() { mut tx => drop_server(tx, id)? }?; reload(mut s)? }
-        .ChannelSaved(channel) => { sql.tx_write<()>() { mut tx => store_channel(tx, channel)? }?; reload(mut s)? }
+        .ChannelSaved(channel) => { note_channel(mut s, channel); sql.tx_write<()>() { mut tx => store_channel(tx, channel)? }?; reload(mut s)? }
         .ChannelRemoved(id) => { sql.tx_write<()>() { mut tx => drop_channel(tx, id)? }?; reload(mut s)? }
         .MessageAdded(message) => {
             remember(mut s, message.author)?
             let channel = message.channel
+            stop_typing(mut s, channel, message.author.id)
             if channel_kind(s, channel) == "" { return }
             let at_end = s.follow
             sql.tx_write<()>() { mut tx => store_message(tx, message)? }?
@@ -383,6 +392,12 @@ fn apply_event(mut s: AppState, event: bloodycord.discord.Event) needs { sql.Db 
         .FriendSaved(entry) => { sql.tx_write<()>() { mut tx => store_friend(tx, entry)? }?; load_people(mut s)? }
         .FriendRemoved(id) => { let _ = sql"UPDATE people SET relation=0 WHERE id=$id".exec()?; load_people(mut s)? }
         .PersonSaved(who) => remember(mut s, who)?
+        .PresencesSaved(found) => note_presences(mut s, found)
+        .TypingStarted(found) => note_typing(mut s, found)
+        .MembersListed(update) => note_members(mut s, update)?
+        .RoleSaved(role) => s.around.roles.insert(role.id, role.name.clone())
+        // The session worker reads the settings again.
+        .SettingsChanged => ()
     }
 }
 
@@ -408,7 +423,7 @@ pub fn request_history(mut s: AppState, id: i64) {
     if linked(s) && bloodycord.discord.is_synced(id) && (kind == "text" || kind == "dm" || kind == "group") {
         s.outbox.push(.History(id))
         let server = server_of(s, id)
-        if bloodycord.discord.is_synced(server) { s.outbox.push(.Watch(server)) }
+        if bloodycord.discord.is_synced(server) { s.outbox.push(.Watch { server, channel: id }) }
     }
 }
 
@@ -440,6 +455,7 @@ pub fn send_to_discord(mut s: AppState) needs { sql.Db } fails { sql.Error } {
         return
     }
     let channel = s.channel
+    sent_typing(mut s)
     s.outbox.push(.Send(bloodycord.api.Outgoing { channel, content, reply: s.reply, files: std.mem.take(mut s.uploads) }))
     if s.outbox[s.outbox.len() - 1] is .Send(what) && !what.files.is_empty() { s.info = UPLOADING }
     save_pref(mut s, "draft:${channel}", "")?

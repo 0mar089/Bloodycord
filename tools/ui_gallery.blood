@@ -2,9 +2,9 @@
 /// Usage: DIRECTORY
 namespace bloodycord.ui_gallery
 
-const SECTIONS: [str; 22] = [
+const SECTIONS: [str; 26] = [
     "chat", "hover", "context-menu", "profile", "emoji", "gifs", "stickers", "settings", "accessibility", "themes", "friends",
-    "add-friend", "pending", "direct", "search", "switcher", "voice", "composer", "browse", "delete", "unread", "media",
+    "add-friend", "pending", "direct", "search", "switcher", "voice", "composer", "browse", "delete", "unread", "media", "account", "status", "around", "around-direct",
 ]
 
 fn prepare(mut s: bloodycord.AppState, section: str) needs { sql.Db, std.sys.Fs, std.sys.Env, std.sys.Process } fails { sql.Error } {
@@ -42,12 +42,47 @@ fn prepare(mut s: bloodycord.AppState, section: str) needs { sql.Db, std.sys.Fs,
             .Pref("unread_channel:2", "1"), .Pref("mentions:2", "3"), .Pref("unread_server:2", "1"), .Pref("mentions:-1", "12"),
             .Pref("mute_channel:-5", "1"), .Pref("topic:1", "Sketches, notes and small wins"), .Unread(s.rows[s.rows.len() - 4].id),
         ]
+        "account" => [.Pref("custom_status", "🌙 On the night shift"), .Account, .AccountStates]
+        "status" => [.NoteOpen, .NoteText(":coffee: Back in ten")]
         _ => []
     }
     s.press_x = if section == "profile" { 1060.0 } else { 620.0 }
     s.press_y = if section == "profile" { 200.0 } else { 420.0 }
+    if section.starts_with("around") { around(mut s)? }
+    if section == "around-direct" { bloodycord.select_channel(mut s, 4_000_000_000_000_000_001)? }
     if section == "media" { s.uploads = ["docs/capturas/chat.png", "README.md"] }
     for action in actions { bloodycord.update(mut s, action.clone(), mut cmds)? }
+}
+
+/// A made-up account, because the local demo has no member list.
+fn around(mut s: bloodycord.AppState) needs { sql.Db } fails { sql.Error } {
+    let base: i64 = 1_000_000_000_000_000_000
+    let server: i64 = 2_000_000_000_000_000_001
+    let general: i64 = 3_000_000_000_000_000_002
+    let people: Vec<bloodycord.discord.Person> = []
+    for name in ["Omar", "Mara", "Niko", "Vera", "Iris", "Rune"] { people.push(bloodycord.discord.Person { id: base + people.len().to_i64() + 1, name: name.clone() }) }
+    let direct = bloodycord.discord.DIRECT_SERVER
+    let directs: Vec<bloodycord.discord.Channel> = []
+    for i in 1..5u64 { directs.push(bloodycord.discord.Channel { id: 4 * base + i.to_i64(), server: direct, name: people[i].name.clone(), kind: "dm", position: i.to_i64(), parent: 0, people: [people[i].id] }) }
+    directs.push(bloodycord.discord.Channel { id: 4 * base + 9, server: direct, name: "Night crew", kind: "group", position: 9, parent: 0, people: [people[1].id, people[2].id] })
+    let states: [str; 5] = ["Online", "Idle", "Do not disturb", "Mobile", "Offline"]
+    let presences: Vec<bloodycord.discord.Presence> = []
+    let rows: Vec<bloodycord.discord.ListRow> = [bloodycord.discord.ListRow { group: "online" }]
+    for i in 0..5u64 {
+        if i == 4 { rows.push(bloodycord.discord.ListRow { group: "offline" }) }
+        let note = match i { 0 => "🌙 On the night shift", 2 => "Playing Chess", _ => "" }
+        presences.push(bloodycord.discord.Presence { id: people[i + 1].id, status: states[i].clone(), note: note.clone() })
+        rows.push(bloodycord.discord.ListRow { who: people[i + 1].clone(), shown: people[i + 1].name.clone(), status: states[i].clone(), note: note.clone() })
+    }
+    let ready = bloodycord.discord.Ready { me: people[0].clone(), friends: [], people: people.clone(), directs, presences, servers: [bloodycord.discord.Server { id: server, name: "Night Shift", channels: [
+        bloodycord.discord.Channel { id: general, server, name: "general", kind: "text", position: 0, parent: 0, readers: "everyone" }] }] }
+    s.welcome = false
+    bloodycord.apply_notice(mut s, .Event(.Ready(ready)))?
+    bloodycord.apply_notice(mut s, .Online)?
+    bloodycord.apply_notice(mut s, .History { channel: general, messages: [bloodycord.discord.Message { id: 5 * base, channel: general, author: people[1].clone(), content: "Is anyone around?" }] })?
+    bloodycord.apply_notice(mut s, .Event(.MembersListed(bloodycord.discord.ListUpdate { server, readers: "everyone",
+        sizes: [bloodycord.discord.GroupSize { group: "online", count: 4 }, bloodycord.discord.GroupSize { group: "offline", count: 1 }], changes: [.Sync { at: 0, rows }] })))?
+    for i in 1..3u64 { for channel in [general, 4 * base + i.to_i64()] { bloodycord.apply_notice(mut s, .Event(.TypingStarted(bloodycord.discord.Typing { channel, id: people[i].id })))? } }
 }
 
 pub fn main() -> u8 {

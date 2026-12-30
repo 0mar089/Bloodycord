@@ -17,7 +17,7 @@ test "a Discord account syncs beside the local demo and sign-out removes it" {
         assert channel_name(s, s.channel) == "general"
         assert person_name(s, 1) == "Omar" && s.friends.len() == 2
         assert s.outbox.len() == 2
-        assert match s.outbox[1] { .Watch(server) => bloodycord.discord.is_synced(server), _ => false }
+        assert match s.outbox[1] { .Watch { server, channel } => bloodycord.discord.is_synced(server) && channel == s.channel, _ => false }
 
         let general: i64 = 3_000_000_000_000_000_002
         let mara = bloodycord.discord.Person { id: 1_000_000_000_000_000_002, name: "mara" }

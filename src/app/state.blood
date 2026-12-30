@@ -104,7 +104,22 @@ pub struct AppState {
     pub mock_step: u64 = 0,
     pub theme_preview: Option<u64> = .None,
     pub theme_generation: u64 = 0,
+    /// The local demo's own typing.
     pub typing: bool = false,
+    pub around: Around = Around {},
+    /// The account's status, as Discord has it.
+    pub own: bloodycord.own_status.Own = bloodycord.own_status.Own {},
+    /// Unix milliseconds, set by the desktop loop.
+    pub now_ms: u64 = 0,
+    /// Channel where Discord was last told that the user is typing, and when.
+    pub typed_in: i64 = 0,
+    pub typed_at: u64 = 0,
+    /// The card over the user panel, its list of statuses, and the custom status dialog.
+    pub account: bool = false,
+    pub account_states: bool = false,
+    pub note_open: bool = false,
+    pub note_text: str = "",
+    pub note_clear: u64 = 0,
     pub presence: str = "Online",
     pub log: Vec<str> = [],
     pub rss: str = "Not sampled",

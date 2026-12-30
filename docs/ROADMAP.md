@@ -8,14 +8,16 @@ Sign-in, chat and profile pictures work with a real account. Still to check:
 
 1. That a large server delivers live messages.
 2. Sending files, stickers and replies, loading older messages and opening a direct message.
-3. Record the result in [QR_LOGIN.md](QR_LOGIN.md) and fix what fails.
+3. Typing notices, statuses, the member list, and changing your own status and custom status.
+4. Record the result in [QR_LOGIN.md](QR_LOGIN.md) and fix what fails.
 
 ## Discord features
 
 - Animated pictures, Lottie stickers and GIF search.
 - Paste or drop files into the chat, and save downloaded pictures on disk.
 - Edit, delete and react to messages. Threads.
-- Presence, server nicknames, the full member list and Discord's unread state.
+- Server nicknames in chat, members beyond the first 100, and Discord's unread state.
+- Microphone and headphone menus of the user panel (with calls), profile banners and badges, and switching accounts.
 - Gateway resume and compression.
 
 ## Interface

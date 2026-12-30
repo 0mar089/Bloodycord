@@ -49,6 +49,14 @@ round() (
     if [ -z "$flags" ]; then
         # The open server must have been subscribed to.
         curl -sk "https://localhost:$port/stats" | grep -q '"watched": \["2000000000000000001"'
+        # The status went to the settings and to the Gateway, and the typing notice to its channel.
+        curl -sk "https://localhost:$port/stats" | python3 -c '
+import json, sys
+s = json.load(sys.stdin)
+last = s["presence"][-1]
+assert last["status"] == "dnd" and last["activities"][0]["state"] == "busy", s["presence"]
+assert s["presence"][0]["status"] == "idle" and len(s["changes"]) == 2
+assert s["typing"] == ["3000000000000000002"], s["typing"]'
         # The server got the same bytes that are on disk.
         curl -sk "https://localhost:$port/stats" | grep -q "$(sha256sum "$work/photo.png" | cut -d' ' -f1)"
     fi
@@ -56,7 +64,7 @@ round() (
 round 18803 --captcha-refused untrusted >"$work/refused.log" 2>&1 & refused=$!
 round 18804 --bad-fingerprint untrusted >"$work/fingerprint.log" 2>&1 & fingerprint=$!
 # These use the keyring, so they go one after another.
-round 18801 "" sign-in resume dm older send upload sticker sign-out
+round 18801 "" sign-in resume dm older send upload sticker status sign-out
 [ -z "$(secret-tool lookup application bloodycord kind session || true)" ]
 round 18802 --captcha sign-in sign-out
 round 18805 --revoked untrusted
