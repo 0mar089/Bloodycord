@@ -307,6 +307,14 @@ pub fn apply_notice(mut s: AppState, notice: bloodycord.session.Notice) needs { 
             select_channel(mut s, id)?
         }
         .DmFailed(reason) => s.info = reason.clone()
+        .Gifs { query, found } => {
+            // An answer to an older search is of no use.
+            if query != s.gif_query { return }
+            s.gif_busy = false
+            s.gif_failed = found.is_none()
+            s.gifs = []
+            if found is .Some(list) { for item in list { s.gifs.push(item.clone()) } }
+        }
         .Stickers(list) => {
             s.stickers_asked = !list.is_empty()
             sql.tx_write<()>() { mut tx => store_stickers(tx, 0, list)? }?
@@ -503,6 +511,26 @@ pub fn send_sticker(mut s: AppState, id: i64) {
     s.reply_text = ""
     s.picker = .Closed
     s.follow = true
+}
+
+/// Sends the page of a GIF. Discord turns it into the GIF.
+pub fn send_gif(mut s: AppState, place: u64) {
+    if place >= s.gifs.len() || !can_chat(s, s.channel) { return }
+    if !s.online { s.info = "Offline. The GIF was not sent."; return }
+    s.outbox.push(.Send(bloodycord.api.Outgoing { channel: s.channel, content: s.gifs[place].url.clone(), reply: s.reply }))
+    s.reply = 0
+    s.reply_text = ""
+    s.picker = .Closed
+    s.follow = true
+}
+
+pub fn search_gifs(mut s: AppState, query: str) {
+    s.gif_due = 0
+    s.gif_query = query.clone()
+    s.gif_busy = s.online
+    s.gif_failed = !s.online
+    s.gifs = []
+    if s.online { s.outbox.push(.Gifs(query.clone())) }
 }
 
 /// Actions that would only change this device while looking like a Discord change.

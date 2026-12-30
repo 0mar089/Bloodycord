@@ -16,7 +16,8 @@
 - La huella que devuelve Discord se compara con la clave propia antes de mostrar el QR.
 - Las redirecciones HTTP están desactivadas.
 - Las imágenes solo se piden a los servidores de Discord (`cdn.discordapp.com`, `media.discordapp.net` e `images-ext-1` y `-2.discordapp.net`), sin el token. Una imagen de otra web solo se carga a través del proxy de Discord, para no enseñar tu IP a esa web.
-- Las imágenes se decodifican con libpng, libjpeg y libwebp del sistema, con límites de tamaño.
+- La excepción es la pestaña de GIF: sus miniaturas se piden, sin el token, a Klipy, Tenor o Giphy, que ven tu IP. Lo que buscas se envía a Discord. Solo ocurre al abrir esa pestaña.
+- Las imágenes se decodifican con libpng, libjpeg y libwebp, los stickers Lottie con rlottie y los enlaces de GIF con FFmpeg, con límites de tamaño. Se decodifican dentro del proceso de la app, sin aislamiento.
 
 ## Datos en disco
 
@@ -24,6 +25,6 @@ Los mensajes, canales y nombres sincronizados se guardan **sin cifrar** en `cach
 
 ## Cuenta
 
-La app solo escribe en Discord cuando pulsas enviar, un sticker o **Message**, y no reintenta sola. Escribir desde un cliente no oficial aumenta el riesgo de suspensión frente a solo leer.
+La app solo escribe en Discord cuando pulsas enviar, un sticker, un GIF o **Message**, y no reintenta sola. Escribir desde un cliente no oficial aumenta el riesgo de suspensión frente a solo leer.
 
 Discord no permite clientes no oficiales con cuentas de usuario y puede suspenderlas. Bloodycord se identifica como `Bloodycord` en el Gateway. Usa una cuenta secundaria para probar.

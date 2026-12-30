@@ -9,6 +9,8 @@
 - [DM Sans](https://github.com/googlefonts/dm-fonts) is embedded in the program, cut into one file per weight. License: OFL 1.1, in `packaging/licenses/DM-Sans-OFL.txt`.
 - The emoji pictures in `assets/emoji/twemoji.pack` are the 72 px images of [Twemoji](https://github.com/jdecked/twemoji), copyright Twitter, Inc. and other contributors, unmodified and packed into one file. License: [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), in `packaging/licenses/Twemoji-CC-BY-4.0.txt`.
 - The emoji names in `src/ui/emoji_data.blood` come from [Emojibase](https://github.com/milesj/emojibase), as shipped with GTK. License: MIT, in `packaging/licenses/Emojibase-MIT.txt`.
+- [rlottie](https://github.com/Samsung/rlottie) draws Lottie stickers. The program opens it at run time when it is present. The packages include Ubuntu's unmodified build. License: LGPL 2.1 or later, with parts under the FreeType, MIT, BSD and MPL 1.1 licenses. The full text travels in the packages.
+- [FFmpeg](https://ffmpeg.org) 6.1.7 plays the videos of GIF links, also opened at run time. The packages include an unmodified build with only the MP4 reader and the H.264 decoder, made by `scripts/motion-libs.sh`. License: LGPL 2.1 or later. H.264 may be covered by patents in some countries.
 
 ## Lucide license
 

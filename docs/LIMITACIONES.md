@@ -5,7 +5,8 @@
 - Un envío nunca se reintenta solo. Si falla, el texto vuelve al borrador.
 - Cada canal carga los 50 mensajes más recientes y **Load older messages** trae páginas anteriores. Al volver a abrir el canal o al reconectar, se queda otra vez con la última página.
 - Se adjuntan hasta diez archivos y 100 MB por mensaje. Discord puede poner un límite menor según la cuenta. No se pueden pegar ni arrastrar imágenes, y el diálogo de archivos necesita `zenity`.
-- Las imágenes solo se piden a los servidores de Discord y se guardan en memoria: al abrir la aplicación se descargan otra vez. Las animadas muestran el primer fotograma, los vídeos se abren en el navegador y los stickers Lottie solo muestran su nombre.
+- Las imágenes solo se piden a los servidores de Discord y se guardan en memoria: al abrir la aplicación se descargan otra vez. Los avatares e iconos animados se quedan en el primer fotograma y los vídeos se abren en el navegador. Al compilar desde el código, los stickers Lottie necesitan `librlottie0-1` y los enlaces de GIF las bibliotecas de FFmpeg 6 (`libavformat60`, `libavcodec60`): sin ellas se ve el nombre o una imagen fija. Los paquetes ya las llevan dentro.
+- La búsqueda de GIF no tiene favoritos ni sugerencias y muestra una sola página de resultados.
 - Sin Nitro solo se ofrecen los emoji fijos y los stickers del servidor abierto, además de los stickers de Discord.
 - Los mensajes directos se abren con el botón **Message** de la lista de amigos. No se crean grupos ni se envían solicitudes de amistad.
 - Quedan pendientes los hilos, la presencia, la lista completa de miembros, los apodos por servidor y los no leídos de Discord. El panel de miembros enseña a quienes han escrito hace poco en el canal.
@@ -16,7 +17,7 @@
 - Plugins QuickJS, Rich Presence, Matrix, auto-update y multi-cuenta real no están implementados.
 - La lógica de aplicación, caché SQLite, tests y modo headless es portable entre Linux, macOS y Windows. La ventana nativa se verifica en Linux; macOS y Windows están automatizados como objetivos de build/test de CI y necesitan validación manual de cada backend gráfico.
 - Las métricas RSS/CPU usan `/proc` únicamente en Linux. En macOS y Windows se muestran como no disponibles hasta añadir proveedores nativos.
-- La UI offline incluye navegación, chat y ajustes persistentes. La paridad completa con Yapfast sigue pendiente. Markdown tiene un parser acotado y representación parcial de estilos. Quedan pendientes el resaltado de sintaxis, los emoji animados y la búsqueda de GIF. Los GIF y stickers de la demo son ejemplos locales.
+- La UI offline incluye navegación, chat y ajustes persistentes. La paridad completa con Yapfast sigue pendiente. Markdown tiene un parser acotado y representación parcial de estilos. Queda pendiente el resaltado de sintaxis. Los GIF y stickers de la demo son ejemplos locales.
 - El historial carga ventanas de filas desde SQLite y se desplaza por píxel. Falta medir el objetivo de 16 ms por frame.
 - **Emoji en el campo de texto.** Blood 0.0.27 dibuja el texto con un solo canal, así que los emoji en color son imágenes y solo aparecen en los mensajes. Al elegir uno, el campo muestra su nombre (`:thumbs_up:`) y se convierte al enviarlo. Los que se escriben con el teclado del sistema pueden verse en blanco o como un cuadro hasta enviarlos.
 - **Bloqueo: cursiva.** Blood no permite elegir la variante cursiva de una familia de fuentes. El énfasis usa un peso mayor.

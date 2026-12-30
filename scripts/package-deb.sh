@@ -22,18 +22,19 @@ readelf -d "$work/program" | grep -q 'RUNPATH.*ORIGIN/../lib/bloodycord' || {
     echo "the build ignored the library path" >&2; exit 1; }
 install -m 755 "$work/program" "$pkg/usr/bin/bloodycord"
 install -m 644 "$wgpu" "$pkg/$lib/libwgpu_native.so"
+"$root/scripts/motion-libs.sh" "$pkg/$lib" "$work/motion-licenses"
 install -D -m 644 packaging/bloodycord.desktop "$pkg/usr/share/applications/bloodycord.desktop"
 install -D -m 644 assets/bloodycord-icon.svg "$pkg/usr/share/icons/hicolor/scalable/apps/bloodycord.svg"
 doc="$pkg/usr/share/doc/bloodycord"
 install -d -m 755 "$doc"
-{ cat LICENSE; printf '\n'; cat THIRD-PARTY-NOTICES.md; printf '\n## wgpu-native license\n\n'; cat packaging/wgpu-native-LICENSE; for f in packaging/licenses/*; do printf '\n## %s\n\n' "$(basename "$f" .txt)"; cat "$f"; done; } > "$doc/copyright"
+{ cat LICENSE; printf '\n'; cat THIRD-PARTY-NOTICES.md; printf '\n## wgpu-native license\n\n'; cat packaging/wgpu-native-LICENSE; for f in packaging/licenses/* "$work"/motion-licenses/*; do printf '\n## %s\n\n' "$(basename "$f" .txt)"; cat "$f"; done; } > "$doc/copyright"
 chmod 644 "$doc/copyright"
 
 # Library packages come from the binaries. secret-tool and zenity are run as programs, and
 # Vulkan is loaded at run time, so dpkg-shlibdeps cannot see them.
 mkdir "$work/debian"
 printf 'Source: bloodycord\n\nPackage: bloodycord\nArchitecture: any\n' > "$work/debian/control"
-libs=$(cd "$work" && dpkg-shlibdeps -O -l"$pkg/$lib" "$pkg/usr/bin/bloodycord" "$pkg/$lib/libwgpu_native.so" | sed -n 's/^shlibs:Depends=//p')
+libs=$(cd "$work" && dpkg-shlibdeps -O -l"$pkg/$lib" "$pkg/usr/bin/bloodycord" "$pkg/$lib/libwgpu_native.so" "$pkg/$lib/librlottie.so.0" | sed -n 's/^shlibs:Depends=//p')
 [ -n "$libs" ] || { echo "could not work out the library packages" >&2; exit 1; }
 
 base=$(sed -n 's/^ *version: "\([0-9.]*\).*/\1/p' package.blood | head -1)

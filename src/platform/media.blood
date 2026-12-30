@@ -3,7 +3,7 @@
 namespace bloodycord.media
 
 pub enum Job {
-    /// "SIDE|SOURCE" or "SIDEc|SOURCE". The second form cuts the picture to a square.
+    /// "SIDE|SOURCE". A "c" after the side cuts the picture to a square, and an "a" lets it move.
     /// SOURCE is `emoji:TEXT`, `file:PATH`, a path in the CDN or an address on a Discord host.
     Picture(str),
     /// Asks the person for files to send.
@@ -35,55 +35,101 @@ pub fn work(jobs: std.sync.Channel<Job>, done: std.sync.Channel<Done>, at: blood
 pub fn picture(key: str, at: Option<bloodycord.tls_ws.Endpoints>) -> Option<bloodycord.assets.Pixels>
     needs { http.Client, std.sys.Fs, bloodycord.assets.Native } {
     if local_picture(key) is .Some(found) { return .Some(found) }
-    let .Some((side, square, source)) = split_key(key) else { return .None }
+    let .Some((side, square, moving, source)) = split_key(key) else { return .None }
     if is_local(source) { return .None }
     let .Some(hosts) = at else { return .None }
-    let .Some(url) = address(source, side, hosts) else { return .None }
+    let .Some(url) = address(source, side, moving, hosts) else { return .None }
+    if moving && is_clip(source) {
+        if fetched(url, side, square, true) is .Some(found) { return .Some(found) }
+        // Without FFmpeg, Discord's proxy still gives the first frame.
+        return fetched("${url}${if url.contains("?") { "&" } else { "?" }}format=webp", side, square, false)
+    }
+    fetched(url, side, square, moving)
+}
+
+fn fetched(url: str, side: u32, square: bool, moving: bool) -> Option<bloodycord.assets.Pixels> needs { http.Client, bloodycord.assets.Native } {
     let r = bloodycord.api.request(.Get, url)
     r.max_response_bytes = MAX_BYTES
     let reply = http.Client.execute(r) catch { _ => return .None }
     if !reply.is_ok() { return .None }
-    decoded(reply.bytes(), side, square)
+    decoded(reply.bytes(), side, square, moving)
+}
+
+/// The path of an address, in lower case.
+fn path_of(source: str) -> str { std.text.ascii_lower_str(source.split("?")[0]) }
+
+/// The video that Discord sends for a GIF link. Its poster asks for another format.
+fn is_clip(source: str) -> bool { path_of(source).ends_with(".mp4") && !source.contains("format=") }
+
+/// Whether a source can hold more than one frame.
+pub fn is_moving(source: str) -> bool {
+    source.starts_with("emojis/a_") || source.starts_with("stickers/") || source.contains("/stickers/") || source.contains("animated=true")
+        || (!source.contains("format=") && (is_clip(source) || path_of(source).ends_with(".gif"))) || is_provider(source)
+}
+
+/// Hosts of the GIF search, which Discord's own client also loads from.
+fn is_provider(source: str) -> bool {
+    for host in ["https://static.klipy.com/", "https://media.tenor.com/", "https://media.tenor.co/", "https://c.tenor.com/", "https://media.giphy.com/", "https://i.giphy.com/"] {
+        if source.starts_with(host) { return true }
+    }
+    false
 }
 
 fn is_local(source: str) -> bool { source.starts_with("emoji:") || source.starts_with("file:") }
 
 /// Emoji and files, without the network.
 pub fn local_picture(key: str) -> Option<bloodycord.assets.Pixels> needs { std.sys.Fs, bloodycord.assets.Native } {
-    let .Some((side, square, source)) = split_key(key) else { return .None }
+    let .Some((side, square, moving, source)) = split_key(key) else { return .None }
     if source.starts_with("emoji:") { return bloodycord.assets.emoji(source[6..source.len()], side) }
     if !source.starts_with("file:") { return .None }
     let bytes = std.sys.Fs.read_regular_bounded(source[5..source.len()].clone(), MAX_BYTES) catch { _ => return .None }
-    decoded(bytes.view_of(), side, square)
+    decoded(bytes.view_of(), side, square, moving)
 }
 
-pub fn split_key(key: str) -> Option<(u32, bool, str)> {
+pub fn split_key(key: str) -> Option<(u32, bool, bool, str)> {
     let bar = key.find("|") catch { _ => return .None }
     let head = key[0..bar]
-    let square = head.ends_with("c")
-    let digits = if square { head[0..head.len() - 1] } else { head }
+    let moving = head.ends_with("a")
+    let sized = if moving { head[0..head.len() - 1] } else { head }
+    let square = sized.ends_with("c")
+    let digits = if square { sized[0..sized.len() - 1] } else { sized }
     let side = std.num.parse_u64(digits) catch { _ => return .None }
     if side == 0 || side > 4096 { return .None }
-    .Some((side.to_u32(), square, key[bar + 1..key.len()].clone()))
+    .Some((side.to_u32(), square, moving, key[bar + 1..key.len()].clone()))
 }
 
-/// The full address, or `None` when the source is not on a Discord host.
-pub fn address(source: str, side: u32, at: bloodycord.tls_ws.Endpoints) -> Option<str> {
+/// The full address, or `None` when the source is not on a Discord host or a GIF provider.
+pub fn address(source: str, side: u32, moving: bool, at: bloodycord.tls_ws.Endpoints) -> Option<str> {
     if source.starts_with("https://") {
         for host in ["https://cdn.discordapp.com/", "https://media.discordapp.net/", "https://images-ext-1.discordapp.net/", "https://images-ext-2.discordapp.net/"] {
             if source.starts_with(host) { return .Some(source.clone()) }
         }
+        if is_provider(source) { return .Some(source.clone()) }
         return if at.loopback && source.starts_with("${at.cdn}/") { .Some(source.clone()) } else { .None }
     }
     if source.is_empty() || source.contains(":") || source.contains("..") { return .None }
     // Discord only makes some sizes, powers of two among them.
     let size: u32 = 16
     while size < side { size = size * 2 }
+    if source.starts_with("emojis/a_") {
+        return .Some("${at.cdn}/emojis/${source[9..source.len()]}.webp?size=${size}${if moving { "&animated=true" } else { "" }}")
+    }
     let name = if source.contains(".") { source.clone() } else { "${source}.webp" }
     .Some("${at.cdn}/${name}?size=${size}")
 }
 
-fn decoded(bytes: [u8], side: u32, square: bool) -> Option<bloodycord.assets.Pixels> needs { bloodycord.assets.Native } {
+fn decoded(bytes: [u8], side: u32, square: bool, moving: bool) -> Option<bloodycord.assets.Pixels> needs { bloodycord.assets.Native } {
+    if moving && bloodycord.assets.motion(bytes, side) is .Some(first) {
+        let motion = first
+        let short = std.num.max(1, std.num.min(first.w, first.h))
+        let long = std.num.min(side.to_u64() * std.num.max(first.w, first.h) / short, side.to_u64() * 4)
+        if square && long > side.to_u64() && bloodycord.assets.motion(bytes, long.to_u32()) is .Some(larger) {
+            bloodycord.assets.close(first)
+            motion = larger
+        }
+        if next(motion, square) is .Some(found) { return .Some(found) }
+        bloodycord.assets.close(motion)
+    }
     if !square { return bloodycord.assets.decode(bytes, side) }
     let .Some(first) = bloodycord.assets.decode(bytes, side) else { return .None }
     let short = std.num.min(first.w, first.h)
@@ -92,6 +138,15 @@ fn decoded(bytes: [u8], side: u32, square: bool) -> Option<bloodycord.assets.Pix
     let long = std.num.min(side.to_u64() * std.num.max(first.w, first.h) / short, side.to_u64() * 4)
     let whole = if long > side.to_u64() { bloodycord.assets.decode(bytes, long.to_u32()) ?? first } else { first }
     .Some(center(whole))
+}
+
+pub fn next(motion: bloodycord.assets.Motion, square: bool) -> Option<bloodycord.assets.Pixels> needs { bloodycord.assets.Native } {
+    let .Some(whole) = bloodycord.assets.next_frame(motion) else { return .None }
+    if !square || whole.w == whole.h { return .Some(whole) }
+    let cut = center(whole)
+    cut.motion = .Some(motion)
+    cut.wait = whole.wait
+    .Some(cut)
 }
 
 /// The largest square in the middle of a picture.

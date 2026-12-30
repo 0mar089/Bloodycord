@@ -1,5 +1,5 @@
 /// Runs the real session worker against `tools/fake_discord.py`. It is not part of the shipped app.
-/// Usage: PORT CA_FILE (sign-in|resume|dm|older|send|upload|sticker|sign-out|untrusted|window)
+/// Usage: PORT CA_FILE (sign-in|resume|dm|older|send|upload|sticker|gif|sign-out|untrusted|window)
 namespace bloodycord.session_check
 
 layer TestRoots(pem: str): std.sys.TlsRoots {
@@ -31,6 +31,7 @@ fn describe(notice: bloodycord.session.Notice) -> str {
         .DmFailed(reason) => "dm failed: ${reason}"
         .Sent(message) => "sent: ${message.content}"
         .Stickers(list) => "stickers: ${list.len()}"
+        .Gifs { query, found } => "gifs '${query}': ${match found { .Some(list) => list.len().to_i64(), .None => -1i64 }}"
         .SendFailed { reason, .. } => "send failed: ${reason}"
     }
 }
@@ -71,10 +72,39 @@ fn run(mode: str, at: bloodycord.tls_ws.Endpoints) -> u8
                     bloodycord.update(mut s, .Pick(.Sticker), mut effects)?
                     bloodycord.update(mut s, .SendSticker(7_000_000_000_000_000_001), mut effects)?
                 }
+                if notice is .Event(.Ready(_)) && mode == "gif" {
+                    let effects = ui.Cmds.new<bloodycord.Action>()
+                    bloodycord.update(mut s, .Pick(.Gif), mut effects)?
+                }
+                if notice is .Gifs { query, .. } && mode == "gif" {
+                    let effects = ui.Cmds.new<bloodycord.Action>()
+                    if query.is_empty() {
+                        good = s.gifs.len() == 4 && s.gifs[1].name == "happy"
+                        bloodycord.update(mut s, .GifSearch("good night & more"), mut effects)?
+                    } else {
+                        good = good && s.gifs.len() == 12
+                        bloodycord.update(mut s, .SendGif(3), mut effects)?
+                    }
+                }
+                if notice is .Sent(message) && mode == "gif" {
+                    good = good && message.content == "https://gifs.example/3"
+                    // Each kind of moving picture goes on after its first frame.
+                    for key in ["64a|emojis/a_6000000000000000002", "320a|stickers/7000000000000000002.png", "320a|https://localhost:PORT/cdn/clip.mp4", "320a|https://localhost:PORT/cdn/moving.gif"] {
+                        let first = bloodycord.media.picture(key.replace("https://localhost:PORT/cdn", at.cdn), .Some(at.clone()))
+                        let moved = false
+                        if first is .Some(found) && found.motion is .Some(motion) {
+                            if bloodycord.media.next(motion, false) is .Some(second) { moved = second.rgba != found.rgba }
+                            bloodycord.assets.close(motion)
+                        }
+                        if !moved { std.sys.Stdio.eprintln("still: ${key}") }
+                        good = good && moved
+                    }
+                    break
+                }
                 if notice is .Sent(message) && (mode == "upload" || mode == "sticker") {
                     let shown = s.media.lookup(message.id) ?? []
                     good = shown.len() == 1 && if mode == "upload" { shown[0].kind == "image" && message.content.starts_with("A picture <:spark:6000000000000000001>") }
-                        else { shown[0].url == "stickers/7000000000000000001.png" && s.stickers.len() == 3 }
+                        else { shown[0].url == "stickers/7000000000000000001.png" && s.stickers.len() == 4 }
                     if good && mode == "upload" {
                         // The file came back through the picture host and decodes to its own size.
                         let found = bloodycord.media.picture(bloodycord.media_key(shown[0], 550.0, 350.0), .Some(at.clone()))
@@ -111,7 +141,7 @@ fn run(mode: str, at: bloodycord.tls_ws.Endpoints) -> u8
                 if notice is .Event(.Ready(_)) && mode == "sign-out" { let _ = commands.send(.SignOut) }
                 if notice is .SignedOut && mode == "sign-out" { good = !bloodycord.linked(s); break }
                 if notice is .Failed(_) { good = mode == "untrusted"; break }
-                if notice is .Event(.MessageAdded(_)) && mode != "sign-out" && mode != "send" && mode != "older" && mode != "dm" && mode != "upload" && mode != "sticker" { good = s.total == 8 && !s.welcome; break }
+                if notice is .Event(.MessageAdded(_)) && mode != "sign-out" && mode != "send" && mode != "older" && mode != "dm" && mode != "upload" && mode != "sticker" && mode != "gif" { good = s.total == 8 && !s.welcome; break }
                 for command in std.mem.take(mut s.outbox) { let _ = commands.send(command.clone()) }
             }
             let secrets = sql"SELECT count(*) FROM ui_preferences WHERE value LIKE '%fake.session.token%'".scalar<i64>()?

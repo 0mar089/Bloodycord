@@ -18,6 +18,15 @@ fn row_top(scene: ui.Scene<Action>, id: i64) -> Option<f32> {
     .Some(row.y - all.y)
 }
 
+fn row_visible(scene: ui.Scene<Action>, id: i64) -> bool {
+    let feed = history_id().child("feed")
+    let .Some(all) = scene.rect_of(feed) else { return false }
+    let .Some(row) = scene.rect_of(feed.child("message-${id}")) else { return false }
+    let .Some(range) = scene.scroll_range_of(history_id()) else { return false }
+    let top = row.y - all.y - scene.scroll_of(history_id())
+    top < range.height && top + row.h > 0.0
+}
+
 /// Runs after each frame. Returns true when it moved the timeline or loaded rows.
 fn settle_scroll(mut scene: ui.Scene<Action>, mut s: AppState, mut memo: ScrollMemo) -> bool needs { sql.Db } fails { sql.Error } {
     let id = history_id()

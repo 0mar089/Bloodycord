@@ -35,6 +35,9 @@ readelf -d "$app/bin/bloodycord" | grep -q '(RPATH).*ORIGIN/../lib' || { echo "t
 "${CC:-clang}" -std=gnu11 -O2 -Wall -Wextra packaging/portable/portal.c -o "$app/libexec/portal" $(pkg-config --cflags --libs gio-2.0)
 install -m 755 "$(command -v secret-tool)" "$app/libexec/secret-tool"
 
+# Opened by name while the program runs, so ldd does not list them.
+"$root/scripts/motion-libs.sh" "$app/lib" "$app/licenses"
+
 vulkan=$(LC_ALL=C /sbin/ldconfig -p | sed -n 's/.*libvulkan\.so\.1 (libc6,x86-64.*=> //p' | head -1)
 [ -n "$vulkan" ] || { echo "libvulkan.so.1 not found" >&2; exit 1; }
 : > "$work/packages"
@@ -47,7 +50,7 @@ note() { # The package that owns a file, whose license has to travel with it.
     # shellcheck disable=SC2016
     dpkg-query -W -f '${binary:Package} ${Version} (source ${source:Package} ${source:Version})\n' "$owner" | grep -v ':i386' >> "$work/packages"
 }
-{ for file in "$app/bin/bloodycord" "$app/libexec/portal" "$app/libexec/secret-tool" "$vulkan"; do
+{ for file in "$app/bin/bloodycord" "$app/libexec/portal" "$app/libexec/secret-tool" "$app/lib/librlottie.so.0" "$vulkan"; do
       ldd "$file"
   done | awk '/not found/ { print "missing " $1 > "/dev/stderr"; exit 1 } $2 == "=>" { print $1, $3 }'
   echo "libvulkan.so.1 $vulkan"; } | sort -u > "$work/libraries"

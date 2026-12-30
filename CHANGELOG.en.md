@@ -12,6 +12,8 @@
 - Send text messages and replies, load older messages and open a direct message from the friends list.
 - Profile pictures, server icons, images in chat, link previews, server emoji and stickers. A click opens an image at full size.
 - Send images and other files, up to ten per message, and stickers.
+- Animated emoji, stickers (Lottie too), GIF files and GIF links move while they are on screen. **Reduced motion** keeps them still.
+- GIF tab in the picker: popular searches, trending GIFs and search. A click sends the GIF.
 - If Discord asks for a CAPTCHA, the person completes it in their browser. Bloodycord never solves it.
 
 **Interface**
@@ -32,10 +34,10 @@
 
 **Verification**
 
-- `blood check`, 31 of 31 tests and `scripts/check-session.sh` against a local server, with stand-ins for the browser and `secret-tool`.
+- `blood check`, 34 of 34 tests and `scripts/check-session.sh` against a local server, with stand-ins for the browser and `secret-tool`.
 - First test with real Discord on 2026-12-30: the phone approved the QR code, and Discord then asked for a CAPTCHA. The CAPTCHA page was added afterwards.
 - Later that day the owner signed in to real Discord, chatted and saw other people's profile pictures.
-- **Not confirmed on real Discord:** sending files and stickers, and live messages in large servers.
+- **Not confirmed on real Discord:** sending files, stickers and GIFs, GIF search, animated pictures, and live messages in large servers.
 - The `.deb` was checked with a simulated installation on Ubuntu 24.04, not a real one.
 - The portable package opened its window on Ubuntu 26.04 and Debian 13 in isolated environments with software graphics. **Not tested:** Fedora, Arch, openSUSE, KDE, NVIDIA cards, or signing in to Discord from it.
 

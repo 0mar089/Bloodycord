@@ -8,6 +8,8 @@ pub enum Command {
     Send(bloodycord.api.Outgoing),
     /// Discord's own stickers.
     Stickers,
+    /// A search in the GIF tab.
+    Gifs(str),
     /// The page of messages before this one.
     Older { channel: i64, before: i64 },
     /// The id of a person to talk to.
@@ -42,6 +44,7 @@ pub enum Notice {
     /// Carries the text back so that it is not lost.
     SendFailed { what: bloodycord.api.Outgoing, reason: str },
     Stickers(Vec<bloodycord.discord.Sticker>),
+    Gifs { query: str, found: Option<Vec<bloodycord.discord.Gif>> },
 }
 
 enum Next { SignIn, SignOut, Stop }
@@ -63,7 +66,7 @@ pub fn work(commands: std.sync.Channel<Command>, notices: std.sync.Channel<Notic
                 }
                 .SignIn => token = sign_in(commands, notices, at)
                 .SignOut => { bloodycord.keyring.clear(); tell(notices, .SignedOut) }
-                .Cancel | .History(_) | .Send(_) | .Stickers | .Watch(_) | .Older { .. } | .OpenDm(_) => ()
+                .Cancel | .History(_) | .Send(_) | .Stickers | .Gifs(_) | .Watch(_) | .Older { .. } | .OpenDm(_) => ()
             }
             continue
         }
@@ -239,6 +242,7 @@ fn converse(token: str, mut conn: http.WsConn, commands: std.sync.Channel<Comman
                     if uploads.try_send(what.clone()) is .Err(_) { tell(notices, .SendFailed { what: what.clone(), reason: "Too many uploads at once." }) }
                 } else if !deliver(token, what, notices, at) { return .Rejected }
             }
+            .Ok(.Gifs(query)) => tell(notices, .Gifs { query: query.clone(), found: bloodycord.api.gifs(at, token, query) })
             .Ok(.Stickers) => tell(notices, .Stickers(bloodycord.api.sticker_packs(at)))
             _ => ()
         }

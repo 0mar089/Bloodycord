@@ -13,20 +13,21 @@ const GROUP_MARKS: [str; 8] = ["😃", "🐻", "🍔", "⚽", "🚗", "💡", "�
 
 /// Places in `EMOJI`, `AppState.emotes` and `AppState.stickers`.
 @derive(Copy)
-pub enum Cell { Unicode(u64), Emote(u64), Sticker(u64) }
+pub enum Cell { Unicode(u64), Emote(u64), Sticker(u64), Gif(u64) }
 
 struct PickerRow { section: u64, title: str = "", cells: Vec<Cell> = [], h: f32 }
 
 pub fn cell_source(s: AppState, cell: Cell) -> str {
     match cell {
         .Unicode(i) => "emoji:${EMOJI[i].text}"
-        .Emote(i) => "emojis/${s.emotes[i].id}"
+        .Emote(i) => "emojis/${if s.emotes[i].animated != 0 { "a_" } else { "" }}${s.emotes[i].id}"
+        .Gif(i) => s.gifs[i].src.clone()
         .Sticker(i) => bloodycord.discord.sticker_picture(s.stickers[i].id, s.stickers[i].format)
     }
 }
 
 fn cell_name(s: AppState, cell: Cell) -> str {
-    match cell { .Unicode(i) => EMOJI[i].name.clone(), .Emote(i) => ":${s.emotes[i].name}:", .Sticker(i) => s.stickers[i].name.clone() }
+    match cell { .Unicode(i) => EMOJI[i].name.clone(), .Emote(i) => ":${s.emotes[i].name}:", .Sticker(i) => s.stickers[i].name.clone(), .Gif(i) => s.gifs[i].name.clone() }
 }
 
 /// What the choice does. Recent emoji are saved with the same text.
@@ -35,6 +36,7 @@ fn cell_action(s: AppState, cell: Cell) -> Action {
         .Unicode(i) => .PickEmoji(EMOJI[i].text.clone())
         .Emote(i) => .PickEmoji("#${s.emotes[i].id}")
         .Sticker(i) => .SendSticker(s.stickers[i].id)
+        .Gif(i) => .SendGif(i)
     }
 }
 
@@ -62,6 +64,7 @@ fn add_rows(mut out: Vec<PickerRow>, section: u64, title: str, cells: Vec<Cell>,
 /// Section 0 is recent emoji, 1 to 8 are Unicode groups and 9 onward are servers.
 fn picker_rows(s: AppState) -> Vec<PickerRow> {
     let out: Vec<PickerRow> = []
+    if s.picker == .Gif { return out }
     let query = std.text.ascii_lower_str(s.picker_filter.trim())
     if s.picker == .Sticker {
         let section: u64 = 0
@@ -122,6 +125,10 @@ fn is_near(s: AppState, y: f32, h: f32) -> bool { y + h > s.picker_top - PICKER_
 pub fn shown_cells(s: AppState) -> Vec<(Cell, f32)> {
     let out: Vec<(Cell, f32)> = []
     if s.picker == .Closed || (!linked(s) && s.picker != .Emoji) { return out }
+    if s.picker == .Gif {
+        for tile in gif_tiles(s) { if is_near(s, tile.y, tile.h) { out.push((.Gif(tile.place), tile.y)) } }
+        return out
+    }
     let y: f32 = 0.0
     for row in picker_rows(s) {
         if is_near(s, y, row.h) { for cell in row.cells { out.push((cell, y)) } }
@@ -172,9 +179,79 @@ fn picker_cell(s: AppState, k: u64, cell: Cell, t: Chrome, mut v: ui.View<Action
             let most: f32 = if sticker { 88.0 } else { 36.0 }
             let scale = most / std.num.max(p.w, p.h)
             v.image("image", ui.Size { w: p.w * scale, h: p.h * scale }, p.id)
-        } else if sticker && source.is_empty() { line_text(mut v, "name", clip_text(name, 12), .Hug, t.dim, 12.0, FACE_MEDIUM, 16.0) }
+        } else if sticker && failed(s, sticker_key(source)) { line_text(mut v, "name", clip_text(name, 12), .Hug, t.dim, 12.0, FACE_MEDIUM, 16.0) }
     }
     if sticker { v.spacer("gap-${k}", .Fixed(8.0), .Fixed(1.0)) }
+}
+
+const GIF_W: f32 = 231.0
+const GIF_GAP: f32 = 8.0
+const GIF_TERM_H: f32 = 110.0
+
+struct GifTile { place: u64, column: u64, y: f32, h: f32 }
+
+/// Two columns. Each tile goes to the shorter one.
+fn gif_tiles(s: AppState) -> Vec<GifTile> {
+    let out: Vec<GifTile> = []
+    let ends: [f32; 2] = [GIF_GAP, GIF_GAP]
+    for i in 0..s.gifs.len() {
+        let item = s.gifs[i]
+        let h = if item.url.is_empty() { GIF_TERM_H } else if item.w <= 0 || item.h <= 0 { GIF_W } else { std.num.clamp((GIF_W * item.h.to_f32() / item.w.to_f32()).round(), 40.0, 600.0) }
+        let column: u64 = if ends[1] < ends[0] { 1 } else { 0 }
+        out.push(GifTile { place: i, column, y: ends[column], h })
+        ends[column] += h + GIF_GAP
+    }
+    out
+}
+
+/// Every result moves, whatever its address looks like.
+pub fn gif_key(source: str) -> str { "320a|${source}" }
+
+fn gif_grid(s: AppState, t: Chrome, mut v: ui.View<Action>) {
+    if s.gifs.is_empty() {
+        let text = if s.gif_busy { "Loading GIFs…" } else if s.gif_failed { "Couldn't load GIFs." } else { "No GIFs match your search." }
+        v.row("nothing", ui.Box { h: .Fixed(80.0), align: .Center, justify: .Center }) { mut v => line_text(mut v, "text", text, .Hug, t.muted, 14.0, FACE_REGULAR, 18.0) }
+        return
+    }
+    let tiles = gif_tiles(s)
+    v.row("gifs", ui.Box { gap: GIF_GAP }) { mut v =>
+        for column in 0..2u64 {
+            v.col("column-${column}", ui.Box { w: .Fixed(GIF_W) }) { mut v =>
+                let end: f32 = 0.0
+                for tile in tiles {
+                    if tile.column != column || !is_near(s, tile.y, tile.h) { continue }
+                    if tile.y > end { v.spacer("before-${tile.place}", .Fill, .Fixed(tile.y - end)) }
+                    gif_tile(s, tile, t, mut v)
+                    end = tile.y + tile.h
+                }
+                let bottom = end
+                for tile in tiles { if tile.column == column { bottom = std.num.max(bottom, tile.y + tile.h) } }
+                if bottom > end { v.spacer("after", .Fill, .Fixed(bottom - end)) }
+            }
+        }
+    }
+}
+
+fn gif_tile(s: AppState, tile: GifTile, t: Chrome, mut v: ui.View<Action>) {
+    let item = s.gifs[tile.place]
+    let term = item.url.is_empty()
+    let name = if term && item.name.is_empty() { "Trending GIFs" } else { item.name.clone() }
+    v.stack("gif-${tile.place}", ui.Box { w: .Fixed(GIF_W), h: .Fixed(tile.h) }) { mut v =>
+        let frame = v.style(ui.Style { bg: .Some(t.raised), radius: 5.0, clip_children: true })
+        v.stack("face", ui.Box { w: .Fixed(GIF_W), h: .Fixed(tile.h), style: frame }) { mut v =>
+            if picture(s, gif_key(item.src)) is .Some(p) {
+                // Fills the tile. What does not fit is cut off.
+                let scale = std.num.max(GIF_W / p.w, tile.h / p.h)
+                v.image("image", ui.Size { w: p.w * scale, h: p.h * scale }, p.id)
+            }
+        }
+        let shade = v.style(ui.Style { bg: .Some(ui.Color.from_rgb(0x000000, if term { 0.5 } else { 0.0 })), hover_bg: .Some(ui.Color.from_rgb(0x000000, if term { 0.7 } else { 0.25 })), radius: 5.0 })
+        v.row("press", ui.Box { w: .Fixed(GIF_W), h: .Fixed(tile.h), style: shade, align: .Center, justify: .Center }) { mut v =>
+            v.on_click(if !term { .SendGif(tile.place) } else if item.name.is_empty() { .GifSearch("*") } else { .GifSearch(item.name.clone()) })
+            v.describe_label(if term { name } else { "Send this GIF" })
+            if term { line_text(mut v, "name", clip_text(name, 26), .Hug, rgb(0xffffff), 16.0, FACE_SEMIBOLD, 20.0) }
+        }
+    }
 }
 
 /// Jumps to a section. Unicode groups show one of their emoji.

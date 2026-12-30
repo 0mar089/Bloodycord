@@ -15,7 +15,13 @@ const VIEWER_PX: u32 = 1600
 const PICTURE_W: f32 = 550.0
 const PICTURE_H: f32 = 350.0
 
-pub fn picture_key(source: str, side: u32, square: bool) -> str { "${side}${if square { "c" } else { "" }}|${source}" }
+/// Faces and server icons stay still.
+pub fn picture_key(source: str, side: u32, square: bool) -> str {
+    "${side}${if square { "c" } else { "" }}${if bloodycord.media.is_moving(source) { "a" } else { "" }}|${source}"
+}
+
+/// It was asked for and could not be loaded.
+pub fn failed(s: AppState, key: str) -> bool { match s.pictures.lookup(key) { .Some(found) => found.id.is_none(), .None => false } }
 
 /// `None` while it loads and when it failed.
 pub fn picture(s: AppState, key: str) -> Option<Picture> {
@@ -39,11 +45,14 @@ pub fn fit(w: i64, h: i64, most_w: f32, most_h: f32) -> (f32, f32) {
 /// Asks Discord's proxy for the size that is drawn. Files of this computer have no address to change.
 fn resized(url: str, w: f32, h: f32) -> str {
     if !url.starts_with("https://") { return url.clone() }
-    "${url}${if url.contains("?") { "&" } else { "?" }}format=webp&width=${w.to_i64()}&height=${h.to_i64()}"
+    let path = std.text.ascii_lower_str(url.split("?")[0])
+    let moving = path.ends_with(".gif") || path.ends_with(".webp")
+    "${url}${if url.contains("?") { "&" } else { "?" }}format=webp${if moving { "&animated=true" } else { "" }}&width=${w.to_i64()}&height=${h.to_i64()}"
 }
 
 /// Key of an attachment or embed picture inside `most_w` × `most_h` points.
 pub fn media_key(item: bloodycord.models.CachedMedia, most_w: f32, most_h: f32) -> str {
+    if item.kind == "gif" { return picture_key(item.url, most_w.to_u32(), false) }
     // A file of this computer has no known size until it is decoded.
     if item.w <= 0 || item.h <= 0 { return picture_key(item.url, (most_w * 2.0).to_u32(), false) }
     let (w, h) = fit(item.w, item.h, most_w * 2.0, most_h * 2.0)
@@ -59,11 +68,14 @@ pub fn tile_key(item: bloodycord.models.CachedMedia) -> str {
     picture_key(resized(item.url, (w * scale).round(), (h * scale).round()), TILE_PX, true)
 }
 
-pub fn viewer_key(item: bloodycord.models.CachedMedia) -> str { media_key(item, VIEWER_PX.to_f32() / 2.0, VIEWER_PX.to_f32() / 2.0) }
+pub fn viewer_key(item: bloodycord.models.CachedMedia) -> str {
+    if item.kind == "gif" { return media_key(item, PICTURE_W, PICTURE_H) }
+    media_key(item, VIEWER_PX.to_f32() / 2.0, VIEWER_PX.to_f32() / 2.0)
+}
 
 pub fn sticker_key(source: str) -> str { picture_key(source, STICKER_PX, false) }
 
-pub fn is_picture(item: bloodycord.models.CachedMedia) -> bool { item.kind == "image" || item.kind == "video" }
+pub fn is_picture(item: bloodycord.models.CachedMedia) -> bool { item.kind == "image" || item.kind == "video" || item.kind == "gif" }
 
 fn add_face(mut out: Vec<str>, source: str) { if !source.is_empty() { out.push(picture_key(source, FACE_PX, true)) } }
 
@@ -91,7 +103,7 @@ pub fn wanted(s: AppState) -> Vec<str> needs { bloodycord.assets.Native } {
     if s.picker != .Closed {
         for (cell, _y) in shown_cells(s) {
             let source = cell_source(s, cell)
-            if !source.is_empty() { out.push(if cell is .Sticker(_) { sticker_key(source) } else { picture_key(source, BIG_GLYPH_PX, false) }) }
+            if !source.is_empty() { out.push(if cell is .Sticker(_) { sticker_key(source) } else if cell is .Gif(_) { gif_key(source) } else { picture_key(source, BIG_GLYPH_PX, false) }) }
         }
         for mark in GROUP_MARKS { out.push(picture_key("emoji:${mark}", GLYPH_PX, false)) }
     }
@@ -109,6 +121,15 @@ pub fn wanted(s: AppState) -> Vec<str> needs { bloodycord.assets.Native } {
             // The newest messages first, because the timeline opens at its end.
             let row = s.rows[s.rows.len() - 1 - i]
             add_face(mut out, person_avatar(s, row.author_id))
+            add_row(mut out, s, row)
+        }
+        if !linked(s) { for sign in REACTIONS { out.push(picture_key("emoji:${sign}", GLYPH_PX, false)) } }
+    }
+    out
+}
+
+/// What one message shows besides its author.
+fn add_row(mut out: Vec<str>, s: AppState, row: bloodycord.models.CachedMessage) needs { bloodycord.assets.Native } {
             add_glyphs(mut out, row.content)
             let items = s.media.lookup(row.id) ?? []
             let many: u64 = 0
@@ -122,10 +143,6 @@ pub fn wanted(s: AppState) -> Vec<str> needs { bloodycord.assets.Native } {
                     _ => if many > 1 { tile_key(item) } else { media_key(item, PICTURE_W, PICTURE_H) }
                 })
             }
-        }
-        if !linked(s) { for sign in REACTIONS { out.push(picture_key("emoji:${sign}", GLYPH_PX, false)) } }
-    }
-    out
 }
 
 pub fn upload_key(path: str) -> str { picture_key("file:${path}", 172, true) }
@@ -136,6 +153,90 @@ pub struct Shelf {
     used: Map<str, u64> = Map.new(),
     turn: u64 = 0,
     pixels: u64 = 0,
+    /// Moving pictures, and when each one changes.
+    reels: Map<str, Reel> = Map.new(),
+    /// The ones on screen, and the earliest change among them.
+    playing: Vec<str> = [],
+    next: u64 = 0,
+}
+
+@derive(Copy)
+struct Reel { motion: bloodycord.assets.Motion, due: u64 }
+
+/// Decoding stops for this frame after this long, so that typing and scrolling stay smooth.
+const PLAY_BUDGET_NS: u64 = 8_000_000
+
+/// Finds the moving pictures on screen. A sticker in the picker only moves under the pointer.
+fn cast(scene: ui.Scene<Action>, s: AppState, mut shelf: Shelf, x: f32, y: f32) needs { bloodycord.assets.Native } {
+    shelf.playing = []
+    shelf.next = 0
+    if shelf.reels.is_empty() || s.welcome || enabled(s, "reduced_motion") { return }
+    let seen: Vec<str> = []
+    if s.viewing is .Some((id, place)) {
+        if s.media.lookup(id) is .Some(items) && place < items.len() {
+            seen.push(viewer_key(items[place]))
+            seen.push(media_key(items[place], PICTURE_W, PICTURE_H))
+        }
+    } else {
+        if s.picker != .Closed {
+            let area = scene.rect_of(picker_scroll_id()) ?? ui.Rect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }
+            let inside = x >= area.x && x < area.x + area.w && y >= area.y && y < area.y + area.h
+            let row: f32 = -1.0
+            let column: f32 = 0.0
+            for (cell, top) in shown_cells(s) {
+                let source = cell_source(s, cell)
+                column = if top == row { column + 1.0 } else { 0.0 }
+                row = top
+                if cell is .Sticker(_) {
+                    let left = x - area.x - 12.0 - column * 104.0
+                    let down = y - area.y + s.picker_top - top
+                    if inside && left >= 0.0 && left < 96.0 && down >= 0.0 && down < 96.0 { seen.push(sticker_key(source)) }
+                } else { seen.push(if cell is .Gif(_) { gif_key(source) } else { picture_key(source, BIG_GLYPH_PX, false) }) }
+            }
+        }
+        if s.panel != .Friends { for row in s.rows { if row_visible(scene, row.id) { add_row(mut seen, s, row) } } }
+    }
+    for key in seen {
+        if shelf.reels.lookup(key) is .Some(reel) && !shelf.playing.contains(key) {
+            shelf.playing.push(key.clone())
+            if shelf.next == 0 || reel.due < shelf.next { shelf.next = reel.due }
+        }
+    }
+}
+
+/// Shows the next frame of what is due. Returns whether the window must be drawn again.
+fn play(mut win: ui.Window, s: AppState, mut shelf: Shelf) -> bool needs { ui.WindowHost, bloodycord.assets.Native } {
+    let started = std.perf.now_ns()
+    if shelf.next == 0 || shelf.next > started { return false }
+    let changed = false
+    let next: u64 = 0
+    for key in shelf.playing {
+        let .Some(reel) = shelf.reels.lookup(key) else { continue }
+        let .Some(shown) = s.pictures.lookup(key) else { continue }
+        let due = reel.due
+        if due <= started && std.perf.now_ns() - started < PLAY_BUDGET_NS {
+            let square = match bloodycord.media.split_key(key) { .Some((_side, cut, _moving, _source)) => cut, .None => false }
+            let .Some(frame) = bloodycord.media.next(reel.motion, square) else {
+                // It stays at its last good frame.
+                bloodycord.assets.close(reel.motion)
+                let _ = shelf.reels.remove(key)
+                continue
+            }
+            let _ = win.replace_image(shown.id, frame.rgba, frame.w, frame.h)
+            // A picture that was off screen goes on from now.
+            due = std.num.max(due + frame.wait.to_u64() * 1_000_000, started)
+            shelf.reels.insert(key.clone(), Reel { motion: reel.motion, due })
+            changed = true
+        }
+        if next == 0 || due < next { next = due }
+    }
+    shelf.next = next
+    changed
+}
+
+fn close_reels(mut shelf: Shelf) needs { bloodycord.assets.Native } {
+    for (_key, reel) in shelf.reels.entries() { bloodycord.assets.close(reel.motion) }
+    shelf.reels = Map.new()
 }
 
 /// The renderer holds 1024 images, and big ones add up.
@@ -144,11 +245,15 @@ const MOST_PIXELS: u64 = 60_000_000
 /// A picture that failed is asked for again after this long.
 const RETRY_NS: u64 = 60_000_000_000
 
-pub fn shelve(mut win: ui.Window, mut s: AppState, mut shelf: Shelf, key: str, found: Option<bloodycord.assets.Pixels>) needs { ui.WindowHost } {
+pub fn shelve(mut win: ui.Window, mut s: AppState, mut shelf: Shelf, key: str, found: Option<bloodycord.assets.Pixels>) needs { ui.WindowHost, bloodycord.assets.Native } {
     let _ = shelf.asked.remove(key)
     let shown = match found {
         .Some(pixels) => {
             shelf.pixels += pixels.w * pixels.h
+            if pixels.motion is .Some(motion) {
+                if shelf.reels.lookup(key) is .Some(old) { bloodycord.assets.close(old.motion) }
+                shelf.reels.insert(key.clone(), Reel { motion, due: std.perf.now_ns() + pixels.wait.to_u64() * 1_000_000 })
+            }
             Picture { id: win.upload_image(pixels.rgba, pixels.w, pixels.h), w: pixels.w.to_f32(), h: pixels.h.to_f32() }
         }
         .None => Picture { id: ui.ImageId.none(), w: 0.0, h: 0.0 }
@@ -183,6 +288,7 @@ pub fn stock(mut win: ui.Window, mut s: AppState, mut shelf: Shelf, jobs: std.sy
             win.release_image(gone.id)
             shelf.pixels -= gone.w.to_u64() * gone.h.to_u64()
         }
+        if shelf.reels.remove(key) is .Some(reel) { bloodycord.assets.close(reel.motion) }
         let _ = shelf.used.remove(key)
     }
 }
@@ -195,4 +301,5 @@ pub fn stock_local(mut win: ui.Window, mut s: AppState) needs { ui.WindowHost, s
         let found = bloodycord.media.local_picture(key)
         shelve(mut win, mut s, mut shelf, key, found)
     }
+    close_reels(mut shelf)
 }

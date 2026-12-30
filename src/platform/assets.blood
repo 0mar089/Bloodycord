@@ -5,7 +5,18 @@ namespace bloodycord.assets
 @repr(transparent)
 priv struct ImageHandle { priv raw: u64 }
 
+/// A moving picture that decodes one frame at a time. Its owner must close it.
+@derive(Copy)
+pub struct Motion { priv handle: MotionHandle, pub w: u64, pub h: u64 }
+
+@derive(Copy)
+@repr(transparent)
+priv struct MotionHandle { priv raw: u64 }
+
 pub shareable extern service Native {
+    priv fn motion_open(data: [u8], most: u32, mut w: u32, mut h: u32) -> Option<MotionHandle> = "bloodycord_motion_open"
+    priv fn motion_next(motion: MotionHandle, mut out: [u8]) -> u32 = "bloodycord_motion_next"
+    priv fn motion_close(motion: MotionHandle) = "bloodycord_motion_close"
     priv fn image_decode(data: [u8], most: u32, mut w: u32, mut h: u32) -> Option<ImageHandle> = "bloodycord_image_decode"
     priv fn image_emoji(text: [u8], most: u32, mut w: u32, mut h: u32) -> Option<ImageHandle> = "bloodycord_image_emoji"
     priv fn image_take(image: ImageHandle, mut out: [u8]) -> i32 = "bloodycord_image_take"
@@ -17,8 +28,27 @@ pub shareable extern service Native {
 /// Seconds that local time is ahead of UTC today.
 pub fn utc_offset() -> i64 needs { Native } { Native.local_offset() }
 
-/// Straight-alpha RGBA pixels.
-pub struct Pixels { pub w: u64, pub h: u64, pub rgba: Vec<u8> }
+/// Straight-alpha RGBA pixels. A moving picture shows them for `wait` milliseconds.
+pub struct Pixels { pub w: u64, pub h: u64, pub rgba: Vec<u8>, pub motion: Option<Motion> = .None, pub wait: u32 = 0 }
+
+/// `None` when the file does not move or can't be read.
+pub fn motion(data: [u8], most: u32) -> Option<Motion> needs { Native } {
+    let w: u32 = 0
+    let h: u32 = 0
+    let .Some(handle) = Native.motion_open(data, most, mut w, mut h) else { return .None }
+    .Some(Motion { handle, w: w.to_u64(), h: h.to_u64() })
+}
+
+/// The next frame. It starts again after the last one. `None` means that it can't go on.
+pub fn next_frame(m: Motion) -> Option<Pixels> needs { Native } {
+    let size = m.w * m.h * 4
+    let rgba: Vec<u8> = Vec.filled(size, 0)
+    let wait = Native.motion_next(m.handle, mut rgba.slice_mut(0, size))
+    if wait == 0 { return .None }
+    .Some(Pixels { w: m.w, h: m.h, rgba, motion: .Some(m), wait })
+}
+
+pub fn close(m: Motion) needs { Native } { Native.motion_close(m.handle) }
 
 /// A file path the text engine can open, or an empty string.
 pub fn font_path(which: u32) -> str needs { Native } {

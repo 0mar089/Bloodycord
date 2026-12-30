@@ -21,6 +21,7 @@ GUILD, LOUNGE = "2000000000000000001", "2000000000000000002"
 GENERAL = "3000000000000000002"
 CDN = f"https://localhost:{PORT}/cdn"
 EMOJI, STICKER = "6000000000000000001", "7000000000000000001"
+MOVING_EMOJI, MOVING_STICKER = "6000000000000000002", "7000000000000000002"
 OAEP = padding.OAEP(mgf=padding.MGF1(hashes.SHA256()), algorithm=hashes.SHA256(), label=None)
 keys, state = {}, {"last": None, "beats": 0}
 
@@ -41,6 +42,15 @@ async def picture(request):
     state.setdefault("pictures", []).append(path)
     if path in state.get("files", {}):
         return web.Response(body=state["files"][path], content_type="image/png")
+    sample = {"clip.mp4": "clip.mp4", "moving.gif": "moving.gif", "picker.webp": "picker.webp"}.get(path.rsplit("/", 1)[-1])
+    if path.startswith("emojis/") and request.query.get("animated") == "true":
+        sample = "emoji.webp"
+    if path == f"stickers/{MOVING_STICKER}.png":
+        sample = "sticker.png"
+    if path.startswith("stickers/") and path.endswith(".json"):
+        sample = "lottie.json"
+    if sample and not (sample == "clip.mp4" and request.query.get("format") == "webp"):
+        return web.FileResponse(pathlib.Path(__file__).parent / "samples" / sample)
     tint = hashlib.sha256(path.encode()).digest()
     w, h = (400, 300) if path.startswith("attachments/") else (128, 128)
     return web.Response(body=png(w, h, (tint[0] | 128, tint[1] | 128, tint[2])), content_type="image/png")
@@ -49,6 +59,22 @@ async def picture(request):
 async def sticker_packs(_request):
     return web.json_response({"sticker_packs": [{"id": "1", "name": "Wumpus", "stickers": [
         {"id": "7100000000000000001", "name": "Wave", "format_type": 1}, {"id": "7100000000000000002", "name": "Moving", "format_type": 3}]}]})
+
+
+async def gifs(request):
+    assert request.headers["Authorization"] == TOKEN and request.query["media_format"] == "tinywebp"
+    what = request.match_info["what"]
+    state.setdefault("gifs", []).append(f"{what} {request.query.get('q', '')}".strip())
+    tile = {"src": f"{CDN}/picker.webp", "width": 220, "height": 140}
+    if what == "trending":
+        return web.json_response({"gifs": [tile], "categories": [{"name": n, "src": tile["src"]} for n in ("happy", "good night", "thank you")]})
+    return web.json_response([tile | {"id": str(i), "url": f"https://gifs.example/{i}", "height": 140 + 40 * (i % 3)} for i in range(12)])
+
+
+def clip_embed(page):
+    return {"type": "gifv", "url": page, "provider": {"name": "Tenor"},
+            "thumbnail": {"url": "https://gifs.example/a.png", "proxy_url": f"{CDN}/attachments/poster.png", "width": 220, "height": 140},
+            "video": {"url": "https://gifs.example/a.mp4", "proxy_url": f"{CDN}/attachments/clip.mp4", "width": 220, "height": 140}}
 
 
 def attachment(name, size, w=400, h=300, kind="image/png", folder="1"):
@@ -160,6 +186,10 @@ async def history(request):
         found.append(text_message(MARA, "", 3, 11, sticker_items=[{"id": STICKER, "name": "Drop", "format_type": 1}]))
         found.append(text_message(NIKO, "https://example.com/post", 2, 12, embeds=[{"type": "article", "url": "https://example.com/post", "title": "A post",
             "description": "What the page says about itself.", "thumbnail": {"url": "https://example.com/a.png", "proxy_url": f"{CDN}/attachments/external.png", "width": 400, "height": 300}}]))
+        found.append(text_message(NIKO, f"<a:spin:{MOVING_EMOJI}> moves in a line", 2, 14))
+        found.append(text_message(MARA, "https://gifs.example/1", 1, 15, embeds=[clip_embed("https://gifs.example/1")]))
+        found.append(text_message(NIKO, "", 1, 16, attachments=[attachment("moving.gif", 9000, 220, 140, "image/gif", "7")]))
+        found.append(text_message(MARA, "", 1, 17, sticker_items=[{"id": MOVING_STICKER, "name": "Ball", "format_type": 2}, {"id": "7100000000000000002", "name": "Moving", "format_type": 3}]))
         found.append(text_message(MARA, "\U0001f525\u2764\ufe0f\U0001f602", 1, 13))
     return web.json_response(found[::-1])
 
@@ -175,7 +205,7 @@ def ready():
     member = {"user": ME, "roles": []}
     return {"v": 9, "user": ME, "session_id": "s", "resume_gateway_url": "", "guilds": [
         {"id": GUILD, "name": "Night Shift", "icon": "night0", "owner_id": "9",
-         "emojis": [{"id": EMOJI, "name": "spark", "animated": False}], "stickers": [{"id": STICKER, "name": "Drop", "format_type": 1}], "roles": [everyone], "members": [member], "channels": channels},
+         "emojis": [{"id": EMOJI, "name": "spark", "animated": False}, {"id": MOVING_EMOJI, "name": "spin", "animated": True}], "stickers": [{"id": STICKER, "name": "Drop", "format_type": 1}, {"id": MOVING_STICKER, "name": "Ball", "format_type": 2}], "roles": [everyone], "members": [member], "channels": channels},
         {"id": LOUNGE, "name": "Lounge", "owner_id": ME["id"], "roles": [], "members": [member], "channels": [{"id": "3100000000000000001", "name": "welcome", "type": 0, "position": 0}]}],
         "private_channels": [{"id": "4000000000000000001", "type": 1, "last_message_id": snowflake(30), "recipients": [MARA]},
                              {"id": "4000000000000000002", "type": 3, "name": None, "recipients": [MARA, NIKO]}],
@@ -252,7 +282,7 @@ async def gateway(request):
 
 
 async def stats(_request):
-    return web.json_response({"beats": state["beats"], "sent": state.get("sent", 0), "pictures": state.get("pictures", []),
+    return web.json_response({"beats": state["beats"], "sent": state.get("sent", 0), "pictures": state.get("pictures", []), "gifs": state.get("gifs", []),
                               "files": {k: hashlib.sha256(v).hexdigest() for k, v in state.get("files", {}).items()}, "watched": state.get("watched", [])})
 
 
@@ -266,5 +296,5 @@ app.add_routes([web.get("/remote-auth/", remote_auth), web.post("/api/v9/users/@
                 web.get("/api/v9/channels/{channel}/messages", history),
                 web.post("/api/v9/channels/{channel}/messages", send_message),
                 web.post("/api/v9/users/@me/channels", open_dm), web.get("/gateway/", gateway), web.get("/stats", stats),
-                web.get("/cdn/{path:.+}", picture), web.get("/api/v9/sticker-packs", sticker_packs)])
+                web.get("/cdn/{path:.+}", picture), web.get("/api/v9/sticker-packs", sticker_packs), web.get("/api/v9/gifs/{what}", gifs)])
 web.run_app(app, host="127.0.0.1", port=PORT, ssl_context=context, print=None)

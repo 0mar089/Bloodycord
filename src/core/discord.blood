@@ -308,6 +308,41 @@ fn content(c: std.json.Cursor) -> str fails { std.json.Bad } {
 }
 
 /// Only Discord's proxy may serve a picture, so other sites never see the reader's address.
+/// A GIF of the picker. `url` is the page that a message sends. A search term has no page.
+@derive(Eq, Show)
+pub struct Gif { pub name: str = "", pub url: str = "", pub src: str, pub w: i64 = 0, pub h: i64 = 0 }
+
+fn gif(c: std.json.Cursor) -> Gif fails { std.json.Bad } {
+    let src = c.opt_str("src")? ?? ""
+    if src.starts_with("//") { src = "https:${src}" }
+    Gif { name: c.opt_str("name")? ?? "", url: c.opt_str("url")? ?? "", src, w: c.i64_or("width", 0)?, h: c.i64_or("height", 0)? }
+}
+
+/// Search results.
+pub fn gifs(body: [u8]) -> Vec<Gif> fails { std.json.Bad } {
+    let out: Vec<Gif> = []
+    let list = std.json.Cursor.new(body)
+    loop {
+        let .Some(item) = list.next_elem()? else { break }
+        let found = gif(item)?
+        if found.url.starts_with("https://") && !found.src.is_empty() { out.push(found) }
+    }
+    out
+}
+
+/// The start of the GIF tab: one GIF for "Trending GIFs" and one for each popular search.
+pub fn gif_terms(body: [u8]) -> Vec<Gif> fails { std.json.Bad } {
+    let out: Vec<Gif> = []
+    let c = std.json.Cursor.new(body)
+    each<std.json.Bad>(c, "gifs") { item => if out.is_empty() { out.push(Gif { src: gif(item)?.src }) } }?
+    if out.is_empty() { out.push(Gif { src: "" }) }
+    each<std.json.Bad>(c, "categories") { item => {
+        let found = gif(item)?
+        if !found.name.is_empty() { out.push(Gif { name: found.name, src: found.src }) }
+    } }?
+    out
+}
+
 fn proxied(c: std.json.Cursor) -> str fails { std.json.Bad } {
     let url = c.opt_str("proxy_url")? ?? ""
     if url.starts_with("https://") { url } else { "" }
@@ -334,6 +369,16 @@ fn embed(c: std.json.Cursor) -> Option<Media> fails { std.json.Bad } {
         found.h = view.i64_or("height", 0)?
         if large is .None && (kind == "rich" || kind == "link") { found.kind = "card" }
         if kind == "image" || kind == "gifv" { found.kind = "image"; found.name = "picture"; found.note = "" }
+        if kind == "gifv" && c.opt_field("video")? is .Some(video) {
+            let clip = proxied(video)?
+            if clip.split("?")[0].ends_with(".mp4") {
+                found.kind = "gif"
+                found.name = "GIF"
+                found.url = clip
+                found.w = video.i64_or("width", found.w)?
+                found.h = video.i64_or("height", found.h)?
+            }
+        }
     }
     if found.name.is_empty() && found.note.is_empty() && found.url.is_empty() { .None } else { .Some(found) }
 }
@@ -360,7 +405,7 @@ fn media(c: std.json.Cursor) -> Vec<Media> fails { std.json.Bad } {
 
 /// Lottie stickers are drawings that Bloodycord cannot render yet, so they have no picture.
 pub fn sticker_picture(id: i64, format: i64) -> str {
-    match format { 3 => "", 4 => "https://media.discordapp.net/stickers/${id}.gif", _ => "stickers/${id}.png" }
+    match format { 3 => "stickers/${id}.json", 4 => "https://media.discordapp.net/stickers/${id}.gif", _ => "stickers/${id}.png" }
 }
 
 pub fn message(c: std.json.Cursor) -> Message fails { std.json.Bad } {
