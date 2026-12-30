@@ -10,6 +10,9 @@ pub struct Chrome {
     pub edge: ui.Color,
     pub raised: ui.Color,
     pub rail: ui.Color,
+    pub composer: ui.Color,
+    pub danger: ui.Color,
+    pub success: ui.Color,
     pub motion: bool,
     pub size: f32,
 }
@@ -17,17 +20,26 @@ pub struct Chrome {
 pub fn chrome(s: AppState) -> Chrome {
     let p = palette(s)
     let base = ui.Color.from_rgb(p.base, 1.0)
-    let ink = ui.Color.from_rgb(if p.light { 0x251f2b } else { 0xf4ebf6 }, 1.0)
+    let ink = ui.Color.from_rgb(p.ink ?? (if p.light { 0x251f2b } else { 0xf4ebf6 }), 1.0)
     let size = std.num.parse_u64(preference(s, "font", "14")) catch { _ => 14u64 }
+    let rail = if p.rail is .Some(rgb) { ui.Color.from_rgb(rgb, 1.0) }
+        else { ui.Color.mix_srgb(base, ui.Color.from_rgb(if p.light { 0xffffff } else { 0x000000 }, 1.0), 0.36) }
+    let raised = ui.Color.mix_srgb(base, ink, 0.075)
+    let dim = if enabled(s, "contrast") { ui.Color.mix_srgb(base, ink, 0.9) }
+        else if p.dim is .Some(rgb) { ui.Color.from_rgb(rgb, 1.0) }
+        else { ui.Color.mix_srgb(base, ink, 0.66) }
     Chrome {
         base,
         panel: ui.Color.from_rgb(p.panel, 1.0),
         accent: ui.Color.from_rgb(p.accent, 1.0),
         ink,
-        dim: ui.Color.mix_srgb(base, ink, if enabled(s, "contrast") { 0.9 } else { 0.66 }),
+        dim,
         edge: ui.Color.mix_srgb(base, ink, 0.15),
-        raised: ui.Color.mix_srgb(base, ink, 0.075),
-        rail: ui.Color.mix_srgb(base, ui.Color.from_rgb(if p.light { 0xffffff } else { 0x000000 }, 1.0), 0.36),
+        raised,
+        rail,
+        composer: if p.composer is .Some(rgb) { ui.Color.from_rgb(rgb, 1.0) } else { raised },
+        danger: ui.Color.from_rgb(p.danger, 1.0),
+        success: ui.Color.from_rgb(p.success, 1.0),
         motion: !enabled(s, "reduced_motion"),
         size: std.num.clamp(size, 12u64, 24u64).to_f32(),
     }

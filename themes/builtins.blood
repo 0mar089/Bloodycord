@@ -2,7 +2,11 @@ namespace bloodycord
 
 pub const PALETTES: [Palette; 21] = [
     Palette { name: "Bloodstone", base: 0x19141e, panel: 0x221b28, accent: 0xff778e },
-    Palette { name: "Bonfire", base: 0x212329, panel: 0x191b21, accent: 0xffc167 },
+    Palette {
+        name: "Bonfire", base: 0x313338, panel: 0x2b2d31, accent: 0x5865f2,
+        rail: .Some(0x1e1f22), ink: .Some(0xf2f3f5), dim: .Some(0xb5bac1),
+        composer: .Some(0x383a40),
+    },
     Palette { name: "Catppuccin Mocha", base: 0x1e1e2e, panel: 0x181825, accent: 0xcba6f7 },
     Palette { name: "Catppuccin Macchiato", base: 0x24273a, panel: 0x1e2030, accent: 0xc6a0f6 },
     Palette { name: "Catppuccin Frappé", base: 0x303446, panel: 0x292c3c, accent: 0xc6a0f6 },

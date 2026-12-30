@@ -261,7 +261,7 @@ pub fn update(mut s: AppState, move msg: Action, mut cmds: ui.Cmds<Action>) need
             if key == "compact" { read_window(mut s, s.page, true)? }
         }
         .Theme(index) => {
-            save_pref(mut s, "previous_theme", preference(s, "theme", "0"))?
+            save_pref(mut s, "previous_theme", preference(s, "theme", DEFAULT_THEME))?
             save_pref(mut s, "theme", "${index}")?
             s.theme_preview = .None
         }
@@ -271,7 +271,7 @@ pub fn update(mut s: AppState, move msg: Action, mut cmds: ui.Cmds<Action>) need
             cmds.after(std.time.millis(30_000), .ThemeExpired(s.theme_generation))
         }
         .RestoreTheme => {
-            save_pref(mut s, "theme", "0")?
+            save_pref(mut s, "theme", DEFAULT_THEME)?
             save_pref(mut s, "custom_theme", "0")?
             s.theme_preview = .None
         }

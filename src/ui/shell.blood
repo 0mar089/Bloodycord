@@ -39,7 +39,7 @@ fn titlebar(s: AppState, t: Chrome, mut v: ui.View<Action>) {
         control(mut v, "back", "‹", .Fixed(34.0), t, false, .History(true))
         control(mut v, "next", "›", .Fixed(34.0), t, false, .History(false))
         label(mut v, "name", "Bloodycord", t.ink, 17.0, ui.FACE_SEMIBOLD)
-        caption(mut v, "local", "●  Local", t)
+        label(mut v, "local", "●  Local", t.success, 12.0, ui.FACE_REGULAR)
         v.space()
         control(mut v, "jump", "Quick switch   Ctrl K", .Hug, t, false, .Open(.Switcher))
         control(mut v, "inbox", tr(s, .Inbox), .Hug, t, false, .Open(.Inbox))

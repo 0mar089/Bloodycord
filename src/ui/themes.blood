@@ -5,10 +5,18 @@ pub struct Palette {
     pub base: u32,
     pub panel: u32,
     pub accent: u32,
+    pub rail: Option<u32> = .None,
+    pub ink: Option<u32> = .None,
+    pub dim: Option<u32> = .None,
+    pub composer: Option<u32> = .None,
+    pub danger: u32 = 0xed4245,
+    pub success: u32 = 0x23a55a,
     pub light: bool = false,
 }
+pub const DEFAULT_THEME: str = "1"
+
 pub fn palette(s: AppState) -> Palette {
-    let saved = std.num.parse_u64(preference(s, "theme", "0")) catch { _ => 0u64 }
+    let saved = std.num.parse_u64(preference(s, "theme", DEFAULT_THEME)) catch { _ => 1u64 }
     let choice = std.num.min(s.theme_preview ?? saved, PALETTES.len() - 1)
     let theme = PALETTES[choice]
     if s.theme_preview is .None && enabled(s, "custom_theme") {

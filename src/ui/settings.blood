@@ -146,7 +146,7 @@ fn themes_view(s: AppState, t: Chrome, mut v: ui.View<Action>) {
         pref_field(s, "background", "Chat background · #RRGGBB", t, mut v)
     }
     v.row("theme-actions", ui.Box { gap: 5.0 }) { mut v =>
-        control(mut v, "rollback", "Roll back", .Hug, t, false, .Pref("theme", preference(s, "previous_theme", "0")))
+        control(mut v, "rollback", "Roll back", .Hug, t, false, .Pref("theme", preference(s, "previous_theme", DEFAULT_THEME)))
         control(mut v, "reset", "Reset theme", .Hug, t, false, .RestoreTheme)
     }
     for i in 0..PALETTES.len() {
@@ -157,7 +157,7 @@ fn themes_view(s: AppState, t: Chrome, mut v: ui.View<Action>) {
             label(mut v, "name", p.name, t.ink, 14.0, ui.FACE_SEMIBOLD)
             v.space()
             control(mut v, "try", "Try 30s", .Hug, t, s.theme_preview == .Some(i), .TryTheme(i))
-            control(mut v, "apply", "Apply", .Hug, t, preference(s, "theme", "0") == "${i}", .Theme(i))
+            control(mut v, "apply", "Apply", .Hug, t, preference(s, "theme", DEFAULT_THEME) == "${i}", .Theme(i))
         }
     }
 }
