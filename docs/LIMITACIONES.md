@@ -3,7 +3,8 @@
 - El inicio de sesión por QR está probado contra un servidor local, no contra Discord. Solo funciona en Linux. [Estado](QR_LOGIN.md).
 - Con una cuenta de Discord solo se envían mensajes de texto y respuestas. No edita, borra, reacciona ni adjunta archivos, y tampoco marca mensajes como leídos en Discord.
 - Un envío nunca se reintenta solo. Si falla, el texto vuelve al borrador.
-- Cada canal muestra los 50 mensajes más recientes y los que lleguen después. No se cargan mensajes anteriores.
+- Cada canal carga los 50 mensajes más recientes y **Load older messages** trae páginas anteriores. Al volver a abrir el canal o al reconectar, se queda otra vez con la última página.
+- Los mensajes directos se abren con el botón **Message** de la lista de amigos. No se crean grupos ni se envían solicitudes de amistad.
 - Quedan pendientes los hilos, avatares, imágenes, presencia, la lista completa de miembros, los apodos por servidor y los no leídos de Discord. El panel de miembros enseña a quienes han escrito hace poco en el canal.
 - Los canales sin permiso se ocultan al conectar. Los cambios de permisos posteriores se aplican al reconectar.
 - Una conexión perdida se vuelve a identificar desde cero, sin `RESUME`. Mientras se carga el historial, el resto de eventos espera.

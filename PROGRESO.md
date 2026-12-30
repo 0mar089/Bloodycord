@@ -1,5 +1,12 @@
 # Progreso
 
+## Datos y chat · rama `feat/api-implementation` · 2026-12-30
+
+- **Completado:** enviar texto y respuestas, suscripción al servidor abierto (op 37), cargar mensajes anteriores y abrir un DM desde la lista de amigos. Se recibe por el Gateway (WebSocket) y se envía por la API REST.
+- **Verificado:** `blood check`, 24 de 24 pruebas, `scripts/check-session.sh` y build GPU. En Xvfb, escribir y pulsar Enter envió el mensaje al servidor local y apareció una sola vez.
+- **Sin verificar:** nada contra Discord real. Queda por confirmar, sobre todo, el envío y la recepción en servidores grandes.
+- **Próximo paso:** probar con una cuenta secundaria. Voz, video y llamadas quedan fuera a propósito.
+
 ## Inicio de sesión por QR y carga de datos · 2026-12-30
 
 - **Completado:** login por QR (Remote Auth v2), token en el llavero, Gateway, servidores, categorías, canales, DMs, amigos y mensajes recientes. En la rama `feat/api-implementation` también envía texto y respuestas.

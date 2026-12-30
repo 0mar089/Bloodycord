@@ -19,6 +19,9 @@ live messages. See [QR_LOGIN.md](QR_LOGIN.md). The session was read-only.
 - [x] Load older messages (`?before=`). Reopening a channel goes back to the newest 50.
 - [x] Open a DM with a friend (`POST /users/@me/channels`), from the Message button only.
 
+All four are done. What is left is the owner's test with a real secondary account:
+sign in, open a large server, send a message and a reply, load older messages, open a DM.
+
 ## Rules
 
 - `blood check` and `blood test` before each commit; `scripts/check-session.sh` for network changes.
