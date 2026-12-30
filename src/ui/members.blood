@@ -1,9 +1,11 @@
 namespace bloodycord
 
 pub fn members(s: AppState, t: Chrome, mut v: ui.View<Action>) {
-    let bg = v.style(ui.Style { bg: .Some(t.panel), pad: ui.Insets { left: 8.0, top: 8.0, right: 8.0 } })
-    v.scroll("members", ui.Box { w: .Fixed(bloodycord.tokens.MEMBERS_W), h: .Fill, style: bg }) { mut v =>
-        v.col("member-groups", ui.Box {}) { mut v =>
+    let edge = surface(mut v, t.line, 0.0, 0.0)
+    v.rect("members-edge", ui.Box { w: .Fixed(1.0), h: .Fill, style: edge })
+    let bg = v.style(ui.Style { bg: .Some(t.base), pad: ui.Insets { left: 8.0, top: 8.0, right: 8.0 } })
+    v.scroll("members", ui.Box { w: .Fixed(bloodycord.tokens.MEMBERS_W - 1.0), h: .Fill, style: bg }) { mut v =>
+        v.col("member-groups", ui.Box { gap: 2.0 }) { mut v =>
             if s.member_filter_open {
                 let spec = field_style(mut v, t, s.member_filter.is_empty())
                 v.field("filter-members", "Find a member", s.member_filter, spec, |move text| .MemberFilter(move text))
@@ -33,7 +35,7 @@ pub fn members(s: AppState, t: Chrome, mut v: ui.View<Action>) {
 fn member_group(s: AppState, name: str, people: [i64], first: bool, t: Chrome, mut v: ui.View<Action>) {
     let style = v.style(ui.Style { pad: ui.Insets { left: 8.0, top: 16.0, bottom: 4.0 } })
     v.row("role-${name}", ui.Box { h: .Fixed(40.0), style, align: .Center }) { mut v =>
-        eyebrow(mut v, "name", "${name} — ${people.len()}", t)
+        line_text(mut v, "name", "${name} — ${people.len()}", .Fill, t.muted, 14.0, FACE_MEDIUM, 18.0)
         if first { icon_button(mut v, "filter-toggle", .Search, 12.0, "Filter members", t, s.member_filter_open, .MemberFilterToggle) }
     }
     for id in people { member_row(s, id, t, mut v) }
@@ -63,8 +65,8 @@ fn member_row(s: AppState, id: i64, t: Chrome, mut v: ui.View<Action>) {
         v.on_click(.Profile(id))
         v.describe_label(name)
         v.row("who", ui.Box { style: faded, align: .Center, gap: 12.0 }) { mut v =>
-            status_avatar(mut v, "face", name, bloodycord.tokens.AVATAR_LIST, status, if hot { t.row_hover } else { t.panel }, t, id)
-            line_text(mut v, "name", name, .Fill, if hot { t.ink } else { t.dim }, 16.0, FACE_MEDIUM, 20.0)
+            status_avatar(mut v, "face", name, bloodycord.tokens.AVATAR_LIST, status, if hot { t.row_hover } else { t.base }, t, id)
+            line_text(mut v, "name", name, .Fill, if hot { t.ink } else { t.dim }, 15.0, FACE_MEDIUM, 20.0)
         }
     }
 }

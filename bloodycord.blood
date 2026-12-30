@@ -5,7 +5,7 @@ pub fn main() -> u8 {
         let args = std.os.args()
         if args.len() > 0u64 && args[0] == "--headless-render" {
             return try {
-                provide { sql.sqlite.Memory, ui.WindowHost } { headless_render(args)? }
+                provide { sql.sqlite.Memory, ui.WindowHost, bloodycord.assets.Native } { headless_render(args)? }
             } catch { error => {
                 std.sys.Stdio.eprintln("Bloodycord: could not prepare the render fixture: ${std.text.show(error)}")
                 1u8
@@ -17,13 +17,13 @@ pub fn main() -> u8 {
             if std.os.linux() {
                 provide {
                     sql.sqlite.Open(path, .{}), ui.WindowHost, std.tasks.PoolTasks,
-                    http.DnsLookup, tls.openssl.Sys, tls.openssl.Live, bloodycord.rsa.Native, bloodycord.frame.Native,
+                    http.DnsLookup, tls.openssl.Sys, tls.openssl.Live, bloodycord.rsa.Native, bloodycord.frame.Native, bloodycord.assets.Native,
                     http.ClientFetch(http.ClientFetchConfig.default()),
                 } { run_local(bloodycord.tls_ws.Endpoints {})? }
             } else {
                 provide {
                     sql.sqlite.Open(path, .{}), ui.WindowHost, std.tasks.PoolTasks,
-                    http.DnsLookup, tls.Disabled, bloodycord.rsa.Native, bloodycord.frame.Native,
+                    http.DnsLookup, tls.Disabled, bloodycord.rsa.Native, bloodycord.frame.Native, bloodycord.assets.Native,
                     http.ClientFetch(http.ClientFetchConfig.default()),
                 } { run_local(bloodycord.tls_ws.Endpoints {})? }
             }

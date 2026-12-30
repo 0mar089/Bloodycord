@@ -87,7 +87,7 @@ En Windows PowerShell:
 
 Pulsa **Entrar sin conexión** para la demo o **Mostrar código QR** en Linux. El login requiere OpenSSL 3. Para conservar sesiones necesitas `secret-tool` y un llavero Secret Service; sin él, la sesión dura hasta cerrar la app.
 
-El build de Linux también necesita `libssl-dev` y `libharfbuzz-dev`.
+El build de Linux también necesita clang 19 o posterior, `libssl-dev`, `libharfbuzz-dev`, `libpng-dev`, `libjpeg-dev` y `libwebp-dev`.
 
 ### Paquete para Debian y Ubuntu
 

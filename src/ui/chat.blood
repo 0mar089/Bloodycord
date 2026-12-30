@@ -58,11 +58,11 @@ fn unread_bar(s: AppState, t: Chrome, mut v: ui.View<Action>) {
 }
 
 pub fn workspace_header(s: AppState, t: Chrome, mut v: ui.View<Action>) {
-    let header = v.style(ui.Style { bg: .Some(t.base), pad: ui.Insets { left: 16.0, right: 8.0 } })
-    v.row("header", ui.Box { h: .Fixed(47.0), style: header, align: .Center, gap: 8.0 }) { mut v =>
+    let header = v.style(ui.Style { bg: .Some(t.base), pad: ui.Insets { left: 16.0, right: 16.0 } })
+    v.row("header", ui.Box { h: .Fixed(49.0), style: header, align: .Center, gap: 8.0 }) { mut v =>
         let kind = channel_kind(s, s.channel)
-        icon(mut v, "kind", channel_icon(s, s.channel, kind), 24.0, t.channel_read)
-        line_text(mut v, "room", clip_text(channel_name(s, s.channel), 40), .Hug, t.ink, 16.0, FACE_SEMIBOLD, 20.0)
+        icon(mut v, "kind", channel_icon(s, s.channel, kind), 22.0, t.channel_read)
+        line_text(mut v, "room", clip_text(channel_name(s, s.channel), 40), .Hug, t.channel_open, 16.0, FACE_SEMIBOLD, 20.0)
         let topic = preference(s, "topic:${s.channel}", "")
         if !topic.is_empty() {
             let line = surface(mut v, t.edge, 0.0, 0.0)
@@ -70,20 +70,31 @@ pub fn workspace_header(s: AppState, t: Chrome, mut v: ui.View<Action>) {
             line_text(mut v, "topic", clip_text(topic, 60), .Fill, t.muted, 14.0, FACE_REGULAR, 18.0)
         } else { v.space() }
         v.row("tools", ui.Box { w: .Hug, align: .Center }) { mut v =>
-            icon_button(mut v, "search", .Search, 24.0, tr(s, .Search), t, s.panel == .Search, .Open(.Search))
-            icon_button(mut v, "pins", .Pin, 24.0, "Pinned messages", t, s.panel == .Pins, .Open(.Pins))
+            icon_button(mut v, "pins", .Pin, 20.0, "Pinned messages", t, s.panel == .Pins, .Open(.Pins))
             if kind != "dm" { members_button(s, t, mut v) }
-            icon_button(mut v, "inbox", .Inbox, 24.0, tr(s, .Inbox), t, s.panel == .Inbox, .Open(.Inbox))
-            icon_button(mut v, "menu", .Help, 24.0, "Shortcuts and window", t, s.panel == .Help, .Open(.Help))
         }
+        search_box(s, t, mut v)
     }
     rule(mut v, "header-rule", t)
+}
+
+/// Looks like a field and opens the search panel, which has the real one.
+fn search_box(s: AppState, t: Chrome, mut v: ui.View<Action>) {
+    let style = v.style(ui.Style { bg: .Some(t.input), border: .Some(t.field_line), border_w: 1.0, radius: 6.0, pad: ui.Insets.xy(9.0, 0.0) })
+    let width: f32 = if v.vp().w >= 1200.0 { 244.0 } else { 160.0 }
+    v.row("search", ui.Box { w: .Fixed(width), h: .Fixed(32.0), style, align: .Center, gap: 6.0 }) { mut v =>
+        v.on_click(.Open(.Search))
+        v.describe_label(tr(s, .Search))
+        let place = if s.server == 0 { channel_name(s, s.channel) } else { server_name(s) }
+        line_text(mut v, "hint", "Search ${clip_text(place, if width > 200.0 { 22 } else { 10 })}", .Fill, t.muted, 14.0, FACE_REGULAR, 18.0)
+        icon(mut v, "mark", .Search, 16.0, t.muted)
+    }
 }
 
 /// The count overlaps the icon corner, so every header button keeps the same spacing.
 fn members_button(s: AppState, t: Chrome, mut v: ui.View<Action>) {
     v.stack("members-slot", ui.Box { w: .Fixed(32.0), h: .Fixed(32.0) }) { mut v =>
-        icon_button(mut v, "members", .Members, 24.0, tr(s, .Members), t, s.members, .Members)
+        icon_button(mut v, "members", .Members, 20.0, tr(s, .Members), t, s.members, .Members)
         // Only the demo roster has a known size.
         if !linked(s) {
             let corner = v.style(ui.Style { blocks_input: false })
@@ -107,7 +118,7 @@ pub fn clip_text(value: str, limit: u64) -> str {
 fn message_window(s: AppState, t: Chrome, mut v: ui.View<Action>) {
     v.stack("timeline", ui.Box { h: .Fill }) { mut v =>
         v.scroll("history", ui.Box { h: .Fill }) { mut v =>
-            v.col("feed", ui.Box { justify: .End, min_h: std.num.max(0.0, v.vp().h - 130.0 - TITLE_BAR_H) }) { mut v =>
+            v.col("feed", ui.Box { justify: .End, min_h: std.num.max(0.0, v.vp().h - 132.0 - TITLE_BAR_H) }) { mut v =>
                 feed_rows(s, t, mut v)
             }
         }
@@ -146,11 +157,11 @@ fn feed_rows(s: AppState, t: Chrome, mut v: ui.View<Action>) {
     for i in 0..s.rows.len() {
         let row = s.rows[i]
         if enabled(s, "ignore:${row.author_id}") { continue }
-        let new_day = i == 0 || utc_day(s.rows[i - 1].timestamp) != utc_day(row.timestamp)
-        if new_day { date_divider(mut v, t, row.id, utc_day(row.timestamp)) }
+        let new_day = i == 0 || local_day(s, s.rows[i - 1].timestamp) != local_day(s, row.timestamp)
+        if new_day { date_divider(mut v, t, row.id, local_day(s, row.timestamp)) }
         if s.unread == row.id { unread_divider(mut v, t) }
         let first = new_day || s.unread == row.id || starts_group(s.rows[i - 1], row)
-        let last = i + 1 == s.rows.len() || utc_day(s.rows[i + 1].timestamp) != utc_day(row.timestamp) || s.unread == s.rows[i + 1].id || starts_group(row, s.rows[i + 1])
+        let last = i + 1 == s.rows.len() || local_day(s, s.rows[i + 1].timestamp) != local_day(s, row.timestamp) || s.unread == s.rows[i + 1].id || starts_group(row, s.rows[i + 1])
         message_row(s, row, first, last, t, mut v)
     }
     v.spacer("end", .Fill, .Fixed(16.0))
@@ -161,29 +172,45 @@ fn starts_group(before: bloodycord.models.CachedMessage, row: bloodycord.models.
     before.author_id != row.author_id || row.timestamp - before.timestamp > 420 || row.timestamp < before.timestamp
 }
 
-fn utc_day(timestamp: i64) -> i64 {
+fn local_day(s: AppState, at: i64) -> i64 {
+    let timestamp = at + s.utc_offset
     let days = timestamp / 86400
     if timestamp < 0 && timestamp % 86400 != 0 { days - 1 } else { days }
 }
 
 fn date_divider(mut v: ui.View<Action>, t: Chrome, id: i64, day: i64) {
-    let date = std.time.format_date(std.time.civil_from_days(day))
-    divider_row(mut v, "date-${id}", date, t.edge, t.muted)
+    let iso = std.time.format_date(std.time.civil_from_days(day))
+    let parts = iso.split("-")
+    let months: [str; 12] = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]
+    let month = std.num.parse_u64(parts[1]) catch { _ => 1u64 }
+    let number = std.num.parse_u64(parts[2]) catch { _ => 1u64 }
+    let date = "${number} ${months[month - 1]} ${parts[0]}"
+    divider_row(mut v, "date-${id}", date, t.line, t.muted)
 }
 
-fn unread_divider(mut v: ui.View<Action>, t: Chrome) { divider_row(mut v, "unread-line", "NEW", t.danger, t.danger) }
+fn unread_divider(mut v: ui.View<Action>, t: Chrome) {
+    let line = surface(mut v, t.danger, 0.0, 0.0)
+    let pad = v.style(ui.Style { pad: ui.Insets { left: 15.0, right: 14.0, bottom: 6.0 } })
+    v.row("unread-line", ui.Box { h: .Fixed(26.0), style: pad, align: .Center }) { mut v =>
+        v.rect("left", ui.Box { w: .Fill, h: .Fixed(1.0), style: line })
+        let pill = v.style(ui.Style { bg: .Some(t.danger), radius: 4.0, pad: ui.Insets.xy(4.0, 0.0) })
+        v.row("pill", ui.Box { w: .Hug, h: .Fixed(13.0), style: pill, align: .Center }) { mut v =>
+            line_text(mut v, "text", "NEW", .Hug, rgb(0xffffff), 10.0, FACE_BOLD, 13.0)
+        }
+    }
+ }
 
 fn divider_row(mut v: ui.View<Action>, key: str, text: str, line_color: ui.Color, color: ui.Color) {
     let line = surface(mut v, line_color, 0.0, 0.0)
-    let pad = v.style(ui.Style { pad: ui.Insets.xy(16.0, 0.0) })
-    v.row(key, ui.Box { h: .Fixed(32.0), style: pad, align: .Center, gap: 4.0 }) { mut v =>
+    let pad = v.style(ui.Style { pad: ui.Insets { left: 16.0, right: 16.0, top: 12.0, bottom: 6.0 } })
+    v.row(key, ui.Box { h: .Fixed(38.0), style: pad, align: .Center, gap: 10.0 }) { mut v =>
         v.rect("left", ui.Box { w: .Fill, h: .Fixed(1.0), style: line })
         line_text(mut v, "text", text, .Hug, color, 12.0, FACE_SEMIBOLD, 16.0)
         v.rect("right", ui.Box { w: .Fill, h: .Fixed(1.0), style: line })
     }
 }
 
-/// A group has 8 px above its first row and below its last, so groups sit 16 px apart.
+/// Groups sit 18 px apart, and the messages inside one 1 px apart.
 pub fn message_row(s: AppState, msg: bloodycord.models.CachedMessage, first: bool, last: bool, t: Chrome, mut v: ui.View<Action>) {
     let id = msg.id
     let mentioned = msg.content.contains("@${person_name(s, 1)}")
@@ -191,7 +218,7 @@ pub fn message_row(s: AppState, msg: bloodycord.models.CachedMessage, first: boo
     let hot = s.hovered_message == id
     let line = v.style(ui.Style {
         bg: .Some(bg), hover_bg: .Some(if mentioned { t.mention } else { t.message_hover }),
-        pad: ui.Insets { left: 16.0, top: if first { 8.0 } else { 0.0 }, right: 48.0, bottom: if last { 8.0 } else { 0.0 } },
+        pad: ui.Insets { left: 16.0, top: if first { 9.0 } else { 0.5 }, right: 48.0, bottom: if last { 9.0 } else { 0.5 } },
     })
     let hide_avatars = enabled(s, "hide_avatars")
     v.stack("message-${id}", ui.Box {}) { mut v =>
@@ -200,8 +227,8 @@ pub fn message_row(s: AppState, msg: bloodycord.models.CachedMessage, first: boo
             if !hide_avatars {
                 if first { avatar(mut v, "avatar", person_name(s, msg.author_id), bloodycord.tokens.AVATAR_CHAT, t, msg.author_id) }
                 else {
-                    v.row("gutter", ui.Box { w: .Fixed(40.0), h: .Fixed(22.0), align: .Center, justify: .Center }) { mut v =>
-                        if hot { line_text(mut v, "time", clock_text(s, msg.timestamp).replace(" UTC", ""), .Hug, t.muted, 10.0, FACE_REGULAR, 22.0) }
+                    v.row("gutter", ui.Box { w: .Fixed(40.0), h: .Fixed(19.5), align: .Center, justify: .Center }) { mut v =>
+                        if hot { line_text(mut v, "time", clock_text(s, msg.timestamp), .Hug, t.muted, 10.0, FACE_REGULAR, 19.5) }
                     }
                 }
             }
@@ -223,17 +250,17 @@ fn message_body(s: AppState, msg: bloodycord.models.CachedMessage, first: bool, 
     let reply = std.num.parse_i64(preference(s, "reply:${id}", "0")) catch { _ => 0i64 }
     if reply != 0 {
         let quiet = v.style(ui.Style { bg: .Some(ui.Color.clear()) })
-        v.row("reply", ui.Box { h: .Fixed(20.0), style: quiet, align: .Center, gap: 4.0 }) { mut v =>
+        v.row("reply", ui.Box { h: .Fixed(22.0), style: quiet, align: .Center, gap: 4.0 }) { mut v =>
             v.on_click(.Jump(reply))
             v.describe_label("Jump to the original message")
-            icon(mut v, "mark", .Reply, 16.0, t.muted)
-            line_text(mut v, "source", "Replying to ${reply_source(s, reply)}", .Fill, t.dim, 14.0, FACE_REGULAR, 18.0)
+            reply_spine(t, mut v)
+            line_text(mut v, "source", reply_source(s, reply), .Fill, t.dim, 14.0, FACE_REGULAR, 18.0)
         }
     }
     if first {
-        v.row("byline", ui.Box { h: .Fixed(22.0), align: .Center, gap: 8.0 }) { mut v =>
-            line_text(mut v, "author", person_name(s, msg.author_id), .Hug, t.ink, 16.0, FACE_SEMIBOLD, 22.0)
-            line_text(mut v, "timestamp", clock_text(s, msg.timestamp), .Hug, t.muted, 12.0, FACE_REGULAR, 22.0)
+        v.row("byline", ui.Box { h: .Fixed(bloodycord.tokens.LINE_LIST + 2.0), align: .Center, gap: 8.0 }) { mut v =>
+            line_text(mut v, "author", person_name(s, msg.author_id), .Hug, t.ink, t.size, FACE_SEMIBOLD, 20.0)
+            line_text(mut v, "timestamp", clock_text(s, msg.timestamp), .Hug, t.muted, 12.0, FACE_REGULAR, 20.0)
             if enabled(s, "pin:${id}") { icon(mut v, "pin", .Pin, 12.0, t.muted) }
         }
     }
@@ -243,7 +270,7 @@ fn message_body(s: AppState, msg: bloodycord.models.CachedMessage, first: bool, 
     if msg.content.starts_with("[poll] ") { poll_card(s, msg, t, mut v) }
     else {
         // The avatar column, padding and side panels leave this width for text.
-        let side = (if s.sidebar_folded && !s.sidebar_open { 34.0 } else { 240.0 }) + (if roster_open(s, v.vp().w) { 240.0 } else { 0.0 })
+        let side = (if s.sidebar_folded && !s.sidebar_open { 34.0 } else { bloodycord.tokens.SIDEBAR_W }) + (if roster_open(s, v.vp().w) { bloodycord.tokens.MEMBERS_W } else { 0.0 })
         let width = std.num.max(160.0, v.vp().w - 72.0 - side - 48.0 - (if enabled(s, "hide_avatars") { 16.0 } else { 72.0 }))
         let (text, files) = split_files(msg.content)
         if !text.is_empty() { markdown_view(text, id, s.reveal == id, width, t, mut v) }
@@ -253,6 +280,14 @@ fn message_body(s: AppState, msg: bloodycord.models.CachedMessage, first: bool, 
     let thread = std.num.parse_i64(preference(s, "thread:${id}", "0")) catch { _ => 0i64 }
     if thread != 0 { control(mut v, "thread", channel_name(s, thread), .Hug, t, false, .Channel(thread)) }
     reactions(s, id, t, mut v)
+}
+
+/// The elbow that runs from the avatar to the message being answered.
+fn reply_spine(t: Chrome, mut v: ui.View<Action>) {
+    v.stack("spine", ui.Box { w: .Fixed(0.0), h: .Fixed(22.0) }) { mut v =>
+        let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(-36.0, 10.0, 32.0, 2.0), fill: t.spine, radius: 1.0 })
+        let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(-36.0, 10.0, 2.0, 12.0), fill: t.spine, radius: 1.0 })
+    }
 }
 
 fn reply_source(s: AppState, id: i64) -> str {
@@ -283,9 +318,9 @@ pub fn split_files(content: str) -> (str, Vec<str>) {
 fn file_card(mut v: ui.View<Action>, key: str, name: str, t: Chrome) {
     let card = v.style(ui.Style { bg: .Some(t.panel), border: .Some(t.edge), border_w: 1.0, radius: 8.0, pad: ui.Insets.all(12.0) })
     v.spacer("${key}-gap", .Fill, .Fixed(4.0))
-    v.row(key, ui.Box { w: .Fixed(400.0), h: .Fixed(56.0), style: card, align: .Center, gap: 12.0 }) { mut v =>
-        icon(mut v, "mark", .File, 32.0, t.dim)
-        line_text(mut v, "name", clip_text(name, 44), .Fill, t.ink, 16.0, FACE_REGULAR, 20.0)
+    v.row(key, ui.Box { w: .Fixed(432.0), h: .Fixed(58.0), style: card, align: .Center, gap: 12.0 }) { mut v =>
+        icon(mut v, "mark", .File, 30.0, t.dim)
+        line_text(mut v, "name", clip_text(name, 48), .Fill, t.link, 14.0, FACE_REGULAR, 20.0)
     }
 }
 
@@ -314,10 +349,10 @@ fn hover_bar(s: AppState, id: i64, t: Chrome, mut v: ui.View<Action>) {
     let layer = v.style(ui.Style { pad: ui.Insets { right: 16.0 }, blocks_input: false })
     v.row("bar-layer", ui.Box { h: .Fixed(0.0), style: layer, justify: .End, align: .Center }) { mut v =>
         let card = v.style(ui.Style {
-            overlay: true, bg: .Some(t.panel), border: .Some(t.line), border_w: 1.0, radius: 8.0, pad: ui.Insets.all(1.0),
+            overlay: true, bg: .Some(t.panel), border: .Some(t.line), border_w: 1.0, radius: 8.0, pad: ui.Insets.all(2.0),
             shadow_blur: 8.0, shadow_dy: 2.0, shadow_alpha: 0.24,
         })
-        v.row("bar", ui.Box { w: .Hug, h: .Fixed(30.0), style: card, align: .Center }) { mut v =>
+        v.row("bar", ui.Box { w: .Hug, h: .Fixed(38.0), style: card, align: .Center }) { mut v =>
             if !linked(s) {
                 icon_button(mut v, "react", .React, 20.0, "Add reaction", t, false, .Menu(id))
                 icon_button(mut v, "reply", .Reply, 20.0, "Reply", t, false, .Reply(id))

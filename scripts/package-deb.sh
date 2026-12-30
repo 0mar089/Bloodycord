@@ -26,7 +26,7 @@ install -D -m 644 packaging/bloodycord.desktop "$pkg/usr/share/applications/bloo
 install -D -m 644 assets/bloodycord-icon.svg "$pkg/usr/share/icons/hicolor/scalable/apps/bloodycord.svg"
 doc="$pkg/usr/share/doc/bloodycord"
 install -d -m 755 "$doc"
-{ cat LICENSE; printf '\n'; cat THIRD-PARTY-NOTICES.md; printf '\n## wgpu-native license\n\n'; cat packaging/wgpu-native-LICENSE; } > "$doc/copyright"
+{ cat LICENSE; printf '\n'; cat THIRD-PARTY-NOTICES.md; printf '\n## wgpu-native license\n\n'; cat packaging/wgpu-native-LICENSE; for f in packaging/licenses/*; do printf '\n## %s\n\n' "$(basename "$f" .txt)"; cat "$f"; done; } > "$doc/copyright"
 chmod 644 "$doc/copyright"
 
 # Library packages come from the binaries. secret-tool is run as a program, and

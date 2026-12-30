@@ -1,6 +1,6 @@
 namespace bloodycord
 
-pub fn headless_render(args: [str]) -> u8 needs { sql.Db, std.sys.Stdio, ui.WindowHost } fails { sql.Error } {
+pub fn headless_render(args: [str]) -> u8 needs { sql.Db, std.sys.Stdio, ui.WindowHost, bloodycord.assets.Native } fails { sql.Error } {
     let welcome = args.len >= 3u64 && args[args.len - 1] == "--welcome"
     let count = if welcome { args.len - 1 } else { args.len }
     if count != 2u64 && count != 4u64 {

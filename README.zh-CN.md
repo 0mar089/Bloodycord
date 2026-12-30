@@ -87,7 +87,7 @@ Windows PowerShell：
 
 选择 **Continue offline** 打开本地演示，或在 Linux 上选择 **Show QR code**。登录需要 OpenSSL 3。保存会话还需要 `secret-tool` 和运行中的 Secret Service 密钥环；否则会话仅持续到应用关闭。
 
-Linux 构建还需要 `libssl-dev` 和 `libharfbuzz-dev`。
+Linux 构建还需要 clang 19 或更高版本、`libssl-dev`、`libharfbuzz-dev`、`libpng-dev`、`libjpeg-dev` 和 `libwebp-dev`。
 
 ### Debian 和 Ubuntu 软件包
 

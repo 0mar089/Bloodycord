@@ -19,7 +19,7 @@ pub fn settings_modal(s: AppState, t: Chrome, mut v: ui.View<Action>) {
     v.stack("overlay", ui.Box { h: .Fill, style: layer }) { mut v =>
         v.key(.Escape, ui.Mods {}, .Close)
         backdrop(mut v, 0.7, .Close)
-        let place = v.style(ui.Style { blocks_input: false, pad: ui.Insets.all(24.0) })
+        let place = v.style(ui.Style { blocks_input: false, pad: ui.Insets { left: 24.0, right: 24.0, top: TITLE_BAR_H + 16.0, bottom: 24.0 } })
         v.col("place", ui.Box { h: .Fill, style: place, align: .Center, justify: .Center }) { mut v =>
             let card = card_style(mut v, t.base, t, 8.0, 0.0)
             v.row("dialog", ui.Box { w: .Fill, h: .Fill, max_w: 1040.0, max_h: 760.0, style: card }) { mut v =>

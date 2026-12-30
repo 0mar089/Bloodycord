@@ -1,17 +1,17 @@
-/// Message text: wraps mixed styles word by word on a 22 px line.
+/// Message text: wraps mixed styles word by word.
 namespace bloodycord
 
 fn clock_text(s: AppState, timestamp: i64) -> str {
-    let stamp = if timestamp < 0 { 0i64 } else { timestamp }
+    let stamp = std.num.max(0i64, timestamp + s.utc_offset)
     let hour = (stamp / 3600) % 24
     let minute = (stamp / 60) % 60
     let sec = stamp % 60
     let mm = if minute < 10 { "0${minute}" } else { "${minute}" }
     let ss = if !enabled(s, "seconds") { "" } else if sec < 10 { ":0${sec}" } else { ":${sec}" }
     if enabled(s, "twelve_hour") {
-        "${if hour % 12 == 0 { 12i64 } else { hour % 12 }}:${mm}${ss} ${if hour < 12 { "AM" } else { "PM" }} UTC"
+        "${if hour % 12 == 0 { 12i64 } else { hour % 12 }}:${mm}${ss} ${if hour < 12 { "AM" } else { "PM" }}"
     } else {
-        "${if hour < 10 { "0${hour}" } else { "${hour}" }}:${mm}${ss} UTC"
+        "${if hour < 10 { "0${hour}" } else { "${hour}" }}:${mm}${ss}"
     }
 }
 
@@ -20,8 +20,8 @@ struct Span { text: str, mark: Mark, width: f32 }
 fn mark_font(mark: Mark, size: f32) -> ui.Font {
     match mark {
         .Bold => ui.Font.sized(size, FACE_BOLD)
-        // The toolkit can't select an italic face by family, so emphasis uses the medium weight.
-        .Emphasis | .Mention => ui.Font.sized(size, FACE_MEDIUM)
+        .Emphasis => ui.Font.sized(size, FACE_ITALIC)
+        .Mention => ui.Font.sized(size, FACE_MEDIUM)
         .Code | .CodeBlock => ui.Font.sized(size * 0.875, ui.FACE_MONO)
         _ => ui.Font.sized(size, FACE_REGULAR)
     }
@@ -33,7 +33,7 @@ fn mark_pad(mark: Mark) -> f32 {
 
 pub fn markdown_view(content: str, id: i64, revealed: bool, width: f32, t: Chrome, mut v: ui.View<Action>) {
     let parts = markdown(content)
-    let line_h = std.num.max(bloodycord.tokens.LINE_MESSAGE, t.size * 1.375)
+    let line_h = std.num.max(bloodycord.tokens.LINE_MESSAGE, (t.size * 1.3).round())
     if parts.len() == 1 && parts[0].mark == .Text {
         let font = ui.Font.sized(t.size, FACE_REGULAR)
         font.line_height = line_h

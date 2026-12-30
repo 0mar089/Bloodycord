@@ -2,53 +2,59 @@ namespace bloodycord
 
 fn server_rail(s: AppState, t: Chrome, mut v: ui.View<Action>) {
     let bg = surface(mut v, t.rail, 0.0, 0.0)
-    v.scroll("rail", ui.Box { w: .Fixed(bloodycord.tokens.RAIL_W), h: .Fill, style: bg }) { mut v =>
+    v.scroll("rail", ui.Box { w: .Fixed(bloodycord.tokens.RAIL_W), h: .Fill, style: bg, pad: ui.Insets { bottom: ACCOUNT_ROOM } }) { mut v =>
         v.col("icons", ui.Box { gap: 8.0 }) { mut v =>
-            v.spacer("top", .Fill, .Fixed(4.0))
-            rail_tile(mut v, "home", tr(s, .Home), t, s.server == 0, false, server_mentions(s, -1), t.accent, true, .Home) { mut v =>
-                icon(mut v, "mark", .Message, 24.0, rgb(0xffffff))
+            // Direct messages stand beside the sidebar's header, and the servers below it.
+            v.spacer("top", .Fill, .Fixed(0.0))
+            rail_tile(mut v, "home", tr(s, .Home), t, s.server == 0, false, server_mentions(s, -1), t.accent, false, .Home) { mut v =>
+                icon(mut v, "mark", .Message, 22.0, if s.server == 0 { t.on_accent } else { t.ink })
             }
-            v.row("rail-rule", ui.Box { h: .Fixed(2.0), justify: .Center }) { mut v =>
-                let line = surface(mut v, t.edge, 0.0, 1.0)
-                v.rect("line", ui.Box { w: .Fixed(32.0), h: .Fixed(2.0), style: line })
+            v.row("rail-rule", ui.Box { h: .Fixed(1.0), justify: .Center }) { mut v =>
+                let line = surface(mut v, t.outline, 0.0, 0.0)
+                v.rect("line", ui.Box { w: .Fixed(32.0), h: .Fixed(1.0), style: line })
             }
             rail_servers(s, t, mut v)
             if !linked(s) {
-                rail_tile(mut v, "add", "Add a server", t, false, false, 0, t.success, false, .Create("server")) { mut v =>
-                    icon(mut v, "mark", .Plus, 24.0, t.ink)
-                }
+                rail_tile(mut v, "add", "Add a server", t, false, false, 0, t.raised, false, .Create("server")) { mut v => add_disc(t, mut v) }
             }
-            rail_tile(mut v, "discover", "Discover", t, false, false, 0, t.success, false, .Open(.Discovery)) { mut v =>
-                icon(mut v, "mark", .Compass, 24.0, t.ink)
+            rail_tile(mut v, "discover", "Discover", t, false, false, 0, t.accent, false, .Open(.Discovery)) { mut v =>
+                icon(mut v, "mark", .Compass, 20.0, t.ink)
             }
             v.spacer("bottom", .Fill, .Fixed(4.0))
         }
     }
 }
 
-/// One 48 px tile centered in the 72 px rail. The pill at the left edge shows unread, hover and open.
+/// A plus cut out of an 18 px disc.
+fn add_disc(t: Chrome, mut v: ui.View<Action>) {
+    let disc = v.style(ui.Style { bg: .Some(t.ink), radius: 9.0 })
+    v.row("disc", ui.Box { w: .Fixed(18.0), h: .Fixed(18.0), style: disc, align: .Center, justify: .Center }) { mut v =>
+        icon(mut v, "mark", .Plus, 14.0, t.rail)
+    }
+}
+
+/// One 40 px tile centered in the 72 px rail. The pill at the left edge shows unread, hover and open.
 fn rail_tile(
     mut v: ui.View<Action>, key: str, name: str, t: Chrome, active: bool, unread: bool, mentions: i64,
     fill: ui.Color, filled: bool, move action: Action, face: |mut ui.View<Action>| -> (),
 ) {
     let hot = v.hover_within(v.scope_id().child("tile-${key}"))
-    v.row("tile-${key}", ui.Box { h: .Fixed(48.0), align: .Center }) { mut v =>
+    v.row("tile-${key}", ui.Box { h: .Fixed(bloodycord.tokens.RAIL_TILE), align: .Center }) { mut v =>
         let height: f32 = if active { 40.0 } else if hot { 20.0 } else if unread || mentions > 0 { 8.0 } else { 0.0 }
-        let pill = v.style(ui.Style { bg: .Some(if height > 0.0 { rgb(0xffffff) } else { t.rail }), radius: 2.0 })
+        let pill = v.style(ui.Style { bg: .Some(if height > 0.0 { t.channel_open } else { t.rail }), radii: .Some(ui.CornerRadii { tl: 0.0, tr: 4.0, br: 4.0, bl: 0.0 }) })
         v.rect("indicator", ui.Box { w: .Fixed(4.0), h: .Fixed(std.num.max(height, 1.0)), style: pill })
-        v.spacer("gap", .Fixed(8.0), .Fixed(1.0))
+        v.spacer("gap", .Fixed(12.0), .Fixed(1.0))
         let round = v.style(ui.Style {
-            bg: .Some(if filled || active || hot { fill } else { t.base }),
-            radius: if hot { bloodycord.tokens.RADIUS_ROUND } else { bloodycord.tokens.RADIUS_TILE },
+            bg: .Some(if filled || active || hot { fill } else { t.raised }), radius: bloodycord.tokens.RADIUS_TILE,
         })
-        v.stack("frame", ui.Box { w: .Fixed(48.0), h: .Fixed(48.0) }) { mut v =>
-            v.row("button", ui.Box { w: .Fixed(48.0), h: .Fixed(48.0), style: round, align: .Center, justify: .Center }) { mut v =>
+        v.stack("frame", ui.Box { w: .Fixed(40.0), h: .Fixed(40.0) }) { mut v =>
+            v.row("button", ui.Box { w: .Fixed(40.0), h: .Fixed(40.0), style: round, align: .Center, justify: .Center }) { mut v =>
                 v.on_click(move action)
                 v.describe_label(if mentions > 0 { "${name}, ${mentions} mentions" } else { name.clone() })
                 face(mut v)
             }
             if mentions > 0 {
-                v.col("corner", ui.Box { w: .Fixed(48.0), h: .Fixed(48.0), align: .End, justify: .End }) { mut v =>
+                v.col("corner", ui.Box { w: .Fixed(40.0), h: .Fixed(40.0), align: .End, justify: .End }) { mut v =>
                     let ring = v.style(ui.Style { bg: .Some(t.rail), radius: 12.0, pad: ui.Insets.all(3.0) })
                     v.row("ring", ui.Box { w: .Hug, h: .Hug, style: ring }) { mut v => count_badge(mut v, "mentions", mentions, t) }
                 }
@@ -59,7 +65,7 @@ fn rail_tile(
 
 pub fn rail_button(s: AppState, t: Chrome, mut v: ui.View<Action>, id: i64, name: str, move action: Action) {
     rail_tile(mut v, "${id}", name, t, s.server == id, enabled(s, "unread_server:${id}"), server_mentions(s, id), t.accent, false, move action) { mut v =>
-        line_text(mut v, "mark", short_name(name), .Hug, t.ink, 16.0, FACE_MEDIUM, 20.0)
+        line_text(mut v, "mark", short_name(name), .Hug, if s.server == id { t.on_accent } else { t.ink }, 15.0, FACE_MEDIUM, 20.0)
     }
     v.on_right_click(.RailMenu(id))
     v.on_input_masked(ui.InputMask.of(.Down), |move ev| {
@@ -98,7 +104,7 @@ pub fn rail_servers(s: AppState, t: Chrome, mut v: ui.View<Action>) {
     if !folder.is_empty() {
         let tint = ui.Color.from_rgb(parse_hex(preference(s, "folder-color", "")) ?? palette(s).accent, 1.0)
         rail_tile(mut v, "folder", folder, t, false, false, 0, ui.Color.mix_srgb(t.rail, tint, 0.4), true, .ToggleFolder) { mut v =>
-            icon(mut v, "mark", .Folder, 24.0, tint)
+            icon(mut v, "mark", .Folder, 22.0, tint)
         }
         v.on_right_click(.RailMenu(0))
         if s.folder_open {

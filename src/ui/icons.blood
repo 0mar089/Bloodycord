@@ -1,21 +1,13 @@
-/// Icons are Lucide paths drawn as strokes. The 24-unit square and the stroke scale together,
-/// so 16, 20 and 24 px versions keep the same proportions. Path data is static, and
-/// `canvas_static` lets the scene reuse the drawing between frames.
+/// Icons are glyphs of the embedded icon font, so any size and color stays sharp.
+/// `scripts/build-fonts.py` draws them in a 24-unit square.
 namespace bloodycord
 
 pub fn icon(mut v: ui.View<Action>, key: str, which: Icon, size: f32, color: ui.Color) {
-    let k = size / 24.0
-    let stroke = ui.canvas.StrokeStyle { ink: color, width: 2.0 * k, caps: ui.CAP_ROUND }
-    let (from, to) = icon_span(which)
-    v.canvas_static(key, ui.Size { w: size, h: size }) { mut canvas =>
-        for i in from..to {
-            let s = ICON_SEGMENTS[i]
-            let a = ui.canvas.Pt.new(s.x0 * k, s.y0 * k)
-            let b = ui.canvas.Pt.new(s.x1 * k, s.y1 * k)
-            if s.curve { canvas.quad_bezier(a, ui.canvas.Pt.new(s.cx * k, s.cy * k), b, stroke) }
-            else { canvas.line(a, b, stroke) }
-        }
-    }
+    let font = ui.Font.sized(size, FACE_ICONS)
+    font.line_height = size
+    font.trim_line_height = false
+    let style = v.style(ui.Style { color: .Some(color), font })
+    v.text_box(key, icon_glyph(which), .Fixed(size), .Fixed(size), style)
 }
 
 /// Square button with 4 px of padding around the icon.

@@ -28,7 +28,7 @@ The layout follows Discord's desktop measurements. [UI_PARITY.md](UI_PARITY.md) 
 | File | Contents |
 | --- | --- |
 | `src/ui/tokens.blood` | Colors, sizes, radii and type scale |
-| `src/ui/icons.blood`, `icons_data.blood` | Lucide icons drawn as vector strokes. `scripts/generate-icons.py` writes the data file |
+| `src/ui/icons.blood`, `icons_data.blood` | Glyphs of the embedded icon font. `scripts/build-fonts.py` writes the font and the data file |
 | `src/ui/components/` | Shared text, buttons, fields, avatars, badges and switches |
 | `src/ui/rail.blood`, `shell.blood`, `chat.blood`, `members.blood`, `composer.blood` | Main window areas |
 | `src/ui/popovers.blood`, `modals.blood`, `profiles.blood`, `context_menus.blood` | Overlays |

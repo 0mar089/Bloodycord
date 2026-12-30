@@ -1,15 +1,15 @@
 namespace bloodycord
 
 test "theme catalogue and strict color parsing" {
-    assert PALETTES.len() == 22
+    assert PALETTES.len() == 23
     assert PALETTES[21].name == "Ember"
     let s = AppState { servers: [], channels: [] }
     let base = palette(s)
     assert base.name == "Bonfire"
-    assert base.base == 0x313338 && base.accent == 0x5865f2
+    assert base.base == 0x1a1a1e && base.accent == 0x5865f2
     let t = chrome(s)
-    assert t.channel_read == ui.Color.from_rgb(0x80848e, 1.0) && t.channel_open == ui.Color.from_rgb(0xffffff, 1.0)
-    assert t.selected == ui.Color.from_rgb(0x404249, 1.0) && t.danger == ui.Color.from_rgb(0xda373c, 1.0)
+    assert t.channel_read == ui.Color.from_rgb(0x81828a, 1.0) && t.channel_open == ui.Color.from_rgb(0xfbfbfb, 1.0)
+    assert t.selected == ui.Color.from_rgb(0x2c2c30, 1.0) && t.danger == ui.Color.from_rgb(0xd22d39, 1.0)
     assert parse_hex("#FF778e") == .Some(0xff778eu32)
     assert parse_hex("black").is_none()
     assert parse_hex("#ff008x").is_none()

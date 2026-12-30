@@ -88,7 +88,7 @@ fn rail_names(s: AppState) -> Vec<(str, str)> {
 fn settle_tip(scene: ui.Scene<Action>, mut s: AppState, x: f32, y: f32) -> bool {
     let found = ""
     let top: f32 = 0.0
-    if x >= 12.0 && x < 60.0 && (s.panel == .Chat || s.panel == .Friends) {
+    if x >= 16.0 && x < 56.0 && (s.panel == .Chat || s.panel == .Friends) {
         let icons = ui.key("root").child("body").child("rail").child("icons")
         for entry in rail_names(s) {
             let (key, name) = entry

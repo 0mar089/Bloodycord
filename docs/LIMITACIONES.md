@@ -17,7 +17,6 @@
 - El historial carga ventanas de filas desde SQLite y se desplaza por píxel. Falta medir el objetivo de 16 ms por frame.
 - **Bloqueo: emoji en color.** Blood 0.0.27 dibuja el texto con un atlas de un solo canal. Los emoji salen en blanco y se han quitado los que la fuente no tiene. Hace falta soporte de glifos en color en el motor.
 - **Bloqueo: cursiva.** Blood no permite elegir la variante cursiva de una familia de fuentes. El énfasis usa un peso mayor.
-- DM Sans no se distribuye con la aplicación. Si no está instalada se usa Inter o la fuente del sistema, y el ancho de los textos cambia.
 - La interfaz sigue medidas escritas de Discord y no se ha comparado con capturas del cliente oficial. [Detalle](UI_PARITY.md).
 - Foros e hilos se representan como canales de demostración. Las fichas de foro con etiquetas/imagen, los formularios completos de roles y permisos y los efectos de perfil siguen pendientes. Los ajustes de dispositivos, permisos avanzados y apps conectadas son locales o de demostración.
 - El catálogo de 12 idiomas traduce controles de navegación. Las vistas secundarias y parte del texto descriptivo siguen en inglés. Los atajos configurables cubren las acciones enumeradas en [KEYBINDS.md](KEYBINDS.md).

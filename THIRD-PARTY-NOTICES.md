@@ -2,9 +2,11 @@
 
 - Bloodycord uses the Blood compiler and first-party packages pinned in `package.lock`. Blood's upstream license is MIT. [Blood 0.0.27 license](https://github.com/anomalyco/blood/blob/v0.0.27/LICENSE)
 - The optional Linux GPU build links a system-installed `wgpu-native` v29 library. The repository does not vendor that binary or its headers. The `.deb` built by `scripts/package-deb.sh` does include the library, with its MIT license from `packaging/wgpu-native-LICENSE`. Consult the license and notices accompanying the chosen upstream distribution. [wgpu-native v29.0.1.1](https://github.com/gfx-rs/wgpu-native/tree/v29.0.1.1)
-- Yapfast served as a visual and organizational reference. Bloodycord does not include Yapfast source or assets. [Yapfast project and license](https://github.com/yapfast/yapfast)
-- The interface icons in `src/ui/icons_data.blood` are generated from [Lucide](https://lucide.dev) 1.97.0. The license is below.
-- DM Sans is used when it is installed on the system. The repository does not include the font. [DM Sans license (OFL 1.1)](https://github.com/googlefonts/dm-fonts)
+- Yapfast served as a visual and organizational reference. Bloodycord does not include Yapfast source code or its own artwork. [Yapfast project and license](https://github.com/yapfast/yapfast)
+- The outlined icons in `assets/fonts/BloodycordIcons.ttf` come from [Lucide](https://lucide.dev) 1.97.0. The license is below. The filled ones were drawn for Bloodycord.
+- [DM Sans](https://github.com/googlefonts/dm-fonts) is embedded in the program, cut into one file per weight. License: OFL 1.1, in `packaging/licenses/DM-Sans-OFL.txt`.
+- The emoji pictures in `assets/emoji/twemoji.pack` are the 72 px images of [Twemoji](https://github.com/jdecked/twemoji), copyright Twitter, Inc. and other contributors, unmodified and packed into one file. License: [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), in `packaging/licenses/Twemoji-CC-BY-4.0.txt`.
+- The emoji names in `src/ui/emoji_data.blood` come from [Emojibase](https://github.com/milesj/emojibase), as shipped with GTK. License: MIT, in `packaging/licenses/Emojibase-MIT.txt`.
 
 ## Lucide license
 

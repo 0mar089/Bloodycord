@@ -11,7 +11,7 @@ fn context_menu(s: AppState, height: f32, t: Chrome, mut v: ui.View<Action>, bod
         let place = v.style(ui.Style { blocks_input: false, pad: ui.Insets { left, top } })
         v.col("menu-place", ui.Box { h: .Fill, style: place }) { mut v =>
             let card = v.style(ui.Style {
-                overlay: true, bg: .Some(t.popover), radius: 4.0, pad: ui.Insets.all(8.0),
+                overlay: true, bg: .Some(t.menu), border: .Some(t.edge), border_w: 1.0, radius: 8.0, pad: ui.Insets.all(8.0),
                 shadow_blur: 16.0, shadow_dy: 8.0, shadow_alpha: 0.24,
             })
             v.col("menu", ui.Box { w: .Fixed(188.0), style: card }) { mut v => body(mut v) }
@@ -35,7 +35,7 @@ fn menu_item(mut v: ui.View<Action>, key: str, name: str, which: Icon, danger: b
 }
 
 fn menu_line(mut v: ui.View<Action>, key: str, t: Chrome) {
-    let line = surface(mut v, t.panel, 0.0, 0.0)
+    let line = surface(mut v, t.edge, 0.0, 0.0)
     v.row(key, ui.Box { h: .Fixed(9.0), align: .Center }) { mut v =>
         v.rect("line", ui.Box { h: .Fixed(1.0), style: line })
     }

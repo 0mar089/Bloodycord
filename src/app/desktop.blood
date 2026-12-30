@@ -38,7 +38,7 @@ fn keep_typed(mut s: AppState, msg: Action) {
 }
 
 pub fn run_local(at: bloodycord.tls_ws.Endpoints) -> u8
-    needs { sql.Db, std.sys.Fs, std.sys.Env, std.sys.Process, ui.WindowHost, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup, http.Client, tls.Tls, bloodycord.rsa.Native, bloodycord.frame.Native, std.tasks.Tasks }
+    needs { sql.Db, std.sys.Fs, std.sys.Env, std.sys.Process, ui.WindowHost, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup, http.Client, tls.Tls, bloodycord.rsa.Native, bloodycord.frame.Native, bloodycord.assets.Native, std.tasks.Tasks }
     fails { sql.Error } {
     let commands = std.sync.Channel.new<bloodycord.session.Command>(64)
     let notices = std.sync.Channel.new<bloodycord.session.Notice>(256)
@@ -57,11 +57,12 @@ pub fn run_local(at: bloodycord.tls_ws.Endpoints) -> u8
 }
 
 fn run_window(commands: std.sync.Channel<bloodycord.session.Command>, notices: std.sync.Channel<bloodycord.session.Notice>) -> u8
-    needs { sql.Db, std.sys.Fs, std.sys.Env, std.sys.Process, ui.WindowHost, bloodycord.frame.Native } fails { sql.Error } {
+    needs { sql.Db, std.sys.Fs, std.sys.Env, std.sys.Process, ui.WindowHost, bloodycord.frame.Native, bloodycord.assets.Native } fails { sql.Error } {
     let before = std.perf.now_ns()
     prepare_local()?
     let state = initial_state()?
     state.welcome = true
+    state.utc_offset = bloodycord.assets.utc_offset()
     state.startup_ms = (std.perf.now_ns() - before) / 1_000_000
     let win = ui.Window.open(1280.0, 800.0, "Bloodycord", .Dark, .Standard {})
     if !win.is_open() { return 2u8 }

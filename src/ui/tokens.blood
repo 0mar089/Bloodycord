@@ -1,41 +1,10 @@
-/// Design tokens. Every color, size and radius in the interface starts here.
-/// The default Bonfire palette uses these exact values. Other palettes derive the same roles.
+/// Sizes, radii and the few colors that no theme changes. Theme colors are in themes/builtins.blood.
 namespace bloodycord.tokens
 
-pub const MAIN: u32 = 0x313338
-pub const SIDEBAR: u32 = 0x2b2d31
-pub const RAIL: u32 = 0x1e1f22
-pub const RAISED: u32 = 0x383a40
-pub const SELECTED: u32 = 0x404249
-pub const POPOVER: u32 = 0x111214
-pub const INPUT: u32 = 0x1e1f22
-pub const COMPOSER: u32 = 0x383a40
-pub const USER_PANEL: u32 = 0x232428
-pub const ROW_HOVER: u32 = 0x35373c
-pub const MESSAGE_HOVER: u32 = 0x2e3035
-pub const LINE: u32 = 0x1f2023
-pub const CARD_LINE: u32 = 0x3f4147
-
-pub const TEXT: u32 = 0xf2f3f5
-pub const TEXT_SOFT: u32 = 0xb5bac1
-pub const TEXT_MUTED: u32 = 0x949ba4
-pub const TEXT_LINK: u32 = 0x00a8fc
-pub const CHANNEL_ACTIVE: u32 = 0xffffff
-pub const CHANNEL_READ: u32 = 0x80848e
-pub const CHANNEL_UNREAD: u32 = 0xf2f3f5
-pub const CHANNEL_MUTED: u32 = 0x4e5058
-pub const PLACEHOLDER: u32 = 0x6d6f78
-
-pub const BUTTON: u32 = 0x4e5058
-pub const BUTTON_HOVER: u32 = 0x6d6f78
-pub const BUTTON_ACTIVE: u32 = 0x80848e
-pub const BRAND: u32 = 0x5865f2
-pub const BRAND_HOVER: u32 = 0x4752c4
-pub const DANGER: u32 = 0xda373c
-pub const DANGER_HOVER: u32 = 0xa12d2f
+pub const TEXT_LINK: u32 = 0x4d96ee
+pub const DANGER: u32 = 0xd22d39
+pub const DANGER_HOVER: u32 = 0xa9232e
 pub const SUCCESS: u32 = 0x248046
-pub const WARNING: u32 = 0xf0b232
-pub const MENTION_TEXT: u32 = 0xc9cdfb
 pub const MENTION_ALPHA: f32 = 0.3
 /// Tint behind a message that mentions the reader.
 pub const MENTIONED_ROW: u32 = 0xea9800
@@ -59,14 +28,23 @@ pub const S12: f32 = 48.0
 
 pub const RADIUS_S: f32 = 4.0
 pub const RADIUS_M: f32 = 8.0
-pub const RADIUS_TILE: f32 = 16.0
-pub const RADIUS_ROUND: f32 = 24.0
+pub const RADIUS_ROW: f32 = 6.0
+pub const RADIUS_TILE: f32 = 12.0
 
 pub const RAIL_W: f32 = 72.0
-pub const SIDEBAR_W: f32 = 240.0
-pub const MEMBERS_W: f32 = 240.0
-pub const HEADER_H: f32 = 48.0
-pub const USER_PANEL_H: f32 = 52.0
+pub const RAIL_TILE: f32 = 40.0
+pub const SIDEBAR_W: f32 = 304.0
+pub const MEMBERS_W: f32 = 265.0
+pub const HEADER_H: f32 = 50.0
+pub const USER_PANEL_H: f32 = 58.0
+/// Space between the account card and the edges of the rail and sidebar.
+pub const USER_PANEL_INSET: f32 = 6.0
+pub const DM_ROW_H: f32 = 42.0
+pub const NAV_ROW_H: f32 = 38.0
+pub const HEADING_H: f32 = 38.0
+pub const COMPOSER_H: f32 = 58.0
+/// Above the composer, where typing people are named.
+pub const TYPING_H: f32 = 16.0
 pub const ROW_H: f32 = 32.0
 pub const MEMBER_H: f32 = 42.0
 pub const FRIEND_H: f32 = 64.0
@@ -75,5 +53,5 @@ pub const AVATAR_LIST: f32 = 32.0
 pub const AVATAR_PROFILE: f32 = 80.0
 pub const STATUS_DOT: f32 = 12.0
 
-pub const LINE_MESSAGE: f32 = 22.0
+pub const LINE_MESSAGE: f32 = 19.5
 pub const LINE_LIST: f32 = 20.0

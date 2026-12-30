@@ -87,7 +87,7 @@ On Windows PowerShell:
 
 Choose **Continue offline** for the demo, or **Show QR code** on Linux. Sign-in requires OpenSSL 3. Persistent sessions need `secret-tool` and a Secret Service keyring; otherwise the session lasts until the app closes.
 
-The Linux build also needs `libssl-dev` and `libharfbuzz-dev`.
+The Linux build also needs clang 19 or newer, `libssl-dev`, `libharfbuzz-dev`, `libpng-dev`, `libjpeg-dev` and `libwebp-dev`.
 
 ### Debian and Ubuntu package
 

@@ -1,12 +1,27 @@
 namespace bloodycord
 
-pub const PALETTES: [Palette; 22] = [
+/// The default theme.
+const BONFIRE: Roles = Roles {
+    rail: 0x121214, sidebar: 0x121214, panel: 0x202024, chat: 0x1a1a1e, raised: 0x242429, field: 0x202024,
+    sunken: 0x121214, hover: 0x222225, active: 0x2c2c30, row_hover: 0x242428, line: 0x38383f, outline: 0x222225,
+    outline_chat: 0x29292d, outline_field: 0x27282b, edge: 0x303036, text: 0xefeff1, secondary: 0xabacb2, muted: 0x96979e,
+    faint: 0x6c6f7c, accent: 0x5865f2, accent_hover: 0x4452bb, on_accent: 0xffffff, danger: 0xd22d39, danger_hover: 0xa9232e,
+    live: 0x23a55a, loud: 0xf0b232, link: 0x4d96ee, button_default: 0x323237, button_default_hover: 0x36363c, reply_spine: 0x474851,
+    tooltip: 0x242429, channel_read: 0x81828a, channel_white: 0xfbfbfb, nav_read: 0x96979e,
+}
+
+const YAP: Roles = Roles {
+    rail: 0x111215, sidebar: 0x17181c, panel: 0x121316, chat: 0x1e1f24, raised: 0x26272e, field: 0x2a2b32,
+    sunken: 0x0e0f12, hover: 0x222329, active: 0x2c2d35, row_hover: 0x1a1b20, line: 0x2c2d34, outline: 0x2c2d34,
+    outline_chat: 0x2c2d34, outline_field: 0x2c2d34, edge: 0x0c0d0f, text: 0xeef0f4, secondary: 0xb5b8c1, muted: 0x8e929d,
+    faint: 0x5c606a, accent: 0xffbf47, accent_hover: 0xffcd70, on_accent: 0x1d1607, danger: 0xf0545e, danger_hover: 0xf46f77,
+    live: 0x3ecf7e, loud: 0xff8c42, link: 0x64adf6, button_default: 0x33343c, button_default_hover: 0x3c3d46, reply_spine: 0x4a4c56,
+    tooltip: 0x0b0c0e, channel_read: 0x8e929d, channel_white: 0xeef0f4, nav_read: 0x8e929d,
+}
+
+pub const PALETTES: [Palette; 23] = [
     Palette { name: "Bloodstone", base: 0x19141e, panel: 0x221b28, accent: 0xff778e },
-    Palette {
-        name: "Bonfire", base: 0x313338, panel: 0x2b2d31, accent: 0x5865f2,
-        rail: .Some(0x1e1f22), ink: .Some(0xf2f3f5), dim: .Some(0xb5bac1),
-        composer: .Some(0x383a40), exact: true,
-    },
+    Palette { name: "Bonfire", base: 0x1a1a1e, panel: 0x121214, accent: 0x5865f2, roles: .Some(BONFIRE) },
     Palette { name: "Catppuccin Mocha", base: 0x1e1e2e, panel: 0x181825, accent: 0xcba6f7 },
     Palette { name: "Catppuccin Macchiato", base: 0x24273a, panel: 0x1e2030, accent: 0xc6a0f6 },
     Palette { name: "Catppuccin Frappé", base: 0x303446, panel: 0x292c3c, accent: 0xc6a0f6 },
@@ -31,4 +46,5 @@ pub const PALETTES: [Palette; 22] = [
         rail: .Some(0x121317), ink: .Some(0xf0f0f3), dim: .Some(0xa6a7b3),
         composer: .Some(0x2b2c33),
     },
+    Palette { name: "Yap", base: 0x1e1f24, panel: 0x17181c, accent: 0xffbf47, roles: .Some(YAP) },
 ]

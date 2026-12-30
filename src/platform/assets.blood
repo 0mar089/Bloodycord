@@ -1,0 +1,55 @@
+/// Fonts, emoji pictures and picture decoding, from `assets.c` and `image.c`.
+namespace bloodycord.assets
+
+@derive(Copy)
+@repr(transparent)
+priv struct ImageHandle { priv raw: u64 }
+
+pub shareable extern service Native {
+    priv fn image_decode(data: [u8], most: u32, mut w: u32, mut h: u32) -> Option<ImageHandle> = "bloodycord_image_decode"
+    priv fn image_emoji(text: [u8], most: u32, mut w: u32, mut h: u32) -> Option<ImageHandle> = "bloodycord_image_emoji"
+    priv fn image_take(image: ImageHandle, mut out: [u8]) -> i32 = "bloodycord_image_take"
+    priv fn emoji_length(text: [u8]) -> u32 = "bloodycord_emoji_length"
+    priv fn local_offset() -> i64 = "bloodycord_utc_offset"
+    priv fn font_path(which: u32, mut out: [u8]) -> u32 = "bloodycord_font_path"
+}
+
+/// Seconds that local time is ahead of UTC today.
+pub fn utc_offset() -> i64 needs { Native } { Native.local_offset() }
+
+/// Straight-alpha RGBA pixels.
+pub struct Pixels { pub w: u64, pub h: u64, pub rgba: Vec<u8> }
+
+/// A file path the text engine can open, or an empty string.
+pub fn font_path(which: u32) -> str needs { Native } {
+    let out: Vec<u8> = Vec.filled(64, 0)
+    let n = Native.font_path(which, mut out.slice_mut(0, 64))
+    out.truncate(n.to_u64())
+    std.text.from_utf8(out) catch { _ => "" }
+}
+
+fn take(found: Option<ImageHandle>, w: u32, h: u32) -> Option<Pixels> needs { Native } {
+    let .Some(image) = found else { return .None }
+    let size = w.to_u64() * h.to_u64() * 4
+    let rgba: Vec<u8> = Vec.filled(size, 0)
+    if Native.image_take(image, mut rgba.slice_mut(0, size)) != 0 { return .None }
+    .Some(Pixels { w: w.to_u64(), h: h.to_u64(), rgba })
+}
+
+/// Decodes PNG, JPEG, WebP or the first frame of a GIF, with no side longer than `most`.
+pub fn decode(data: [u8], most: u32) -> Option<Pixels> needs { Native } {
+    let w: u32 = 0
+    let h: u32 = 0
+    let found = Native.image_decode(data, most, mut w, mut h)
+    take(found, w, h)
+}
+
+pub fn emoji(text: str, most: u32) -> Option<Pixels> needs { Native } {
+    let w: u32 = 0
+    let h: u32 = 0
+    let found = Native.image_emoji(std.bytes.of_str(text), most, mut w, mut h)
+    take(found, w, h)
+}
+
+/// Bytes of the emoji that `text` starts with, or 0.
+pub fn emoji_length(text: str) -> u64 needs { Native } { Native.emoji_length(std.bytes.of_str(text)).to_u64() }

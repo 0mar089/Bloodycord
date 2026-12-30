@@ -15,6 +15,7 @@ pub fn shell(s: AppState, mut v: ui.View<Action>) {
                 chat(s, t, mut v)
             }
         }
+        account_card(s, t, mut v)
         if s.picker != .Closed && s.channel != 0 { picker_popout(s, t, mut v) }
         if s.panel == .Profile { profile_popout(s, t, mut v) }
         else if s.panel != .Chat && s.panel != .Friends { overlay(s, t, mut v) }
@@ -24,11 +25,14 @@ pub fn shell(s: AppState, mut v: ui.View<Action>) {
     }
 }
 
+/// What the account card and its margins take from the bottom of the rail and sidebar.
+const ACCOUNT_ROOM: f32 = 70.0
+
 /// Drawn above everything because the rail clips its own children.
 fn rail_tip(s: AppState, t: Chrome, mut v: ui.View<Action>) {
     let layer = v.style(ui.Style { overlay: true, blocks_input: false, pad: ui.Insets { left: 76.0, top: s.tip_y } })
     v.col("tip-layer", ui.Box { h: .Fill, style: layer, align: .Start }) { mut v =>
-        v.row("tip-line", ui.Box { w: .Hug, h: .Fixed(48.0), align: .Center }) { mut v =>
+        v.row("tip-line", ui.Box { w: .Hug, h: .Fixed(40.0), align: .Center }) { mut v =>
             tip(mut v, "tip", clip_text(s.tip, 44), t)
         }
     }
@@ -51,7 +55,7 @@ fn toast(s: AppState, t: Chrome, mut v: ui.View<Action>) {
 
 fn channel_sidebar(s: AppState, t: Chrome, mut v: ui.View<Action>) {
     let sliver = s.sidebar_folded && !s.sidebar_open
-    let bg = surface(mut v, t.panel, 0.0, 0.0)
+    let bg = surface(mut v, t.sidebar, 0.0, 0.0)
     v.col("sidebar-frame", ui.Box { w: .Fixed(if sliver { 34.0 } else { bloodycord.tokens.SIDEBAR_W }), h: .Fill, style: bg }) { mut v =>
         if sliver {
             v.row("sliver", ui.Box { h: .Fixed(bloodycord.tokens.HEADER_H), align: .Center, justify: .Center }) { mut v =>
@@ -75,7 +79,8 @@ fn channel_sidebar(s: AppState, t: Chrome, mut v: ui.View<Action>) {
 fn sidebar(s: AppState, t: Chrome, mut v: ui.View<Action>) {
     v.col("sidebar", ui.Box { h: .Fill }) { mut v =>
         sidebar_header(s, t, mut v)
-        rule(mut v, "sidebar-rule", t)
+        let line = surface(mut v, t.outline, 0.0, 0.0)
+        v.rect("sidebar-rule", ui.Box { h: .Fixed(1.0), style: line })
         let list = v.style(ui.Style { pad: ui.Insets.xy(8.0, 0.0) })
         v.scroll("channel-list", ui.Box { h: .Fill, style: list }) { mut v =>
             v.col("groups", ui.Box { gap: 2.0 }) { mut v =>
@@ -94,28 +99,24 @@ fn sidebar(s: AppState, t: Chrome, mut v: ui.View<Action>) {
             }
         }
         if s.voice != 0 { voice_panel(s, t, mut v) }
-        user_panel(s, t, mut v)
+        v.spacer("account-room", .Fill, .Fixed(ACCOUNT_ROOM))
     }
 }
 
 fn sidebar_header(s: AppState, t: Chrome, mut v: ui.View<Action>) {
     let is_dm = s.server == 0
     let header = v.style(ui.Style {
-        bg: .Some(t.panel), hover_bg: .Some(if is_dm { t.panel } else { t.row_hover }), pad: ui.Insets { left: 16.0, right: 12.0 },
+        bg: .Some(t.sidebar), hover_bg: .Some(if is_dm { t.sidebar } else { t.row_hover }), pad: ui.Insets { left: 16.0, right: 8.0 },
     })
-    v.row("sidebar-top", ui.Box { h: .Fixed(47.0), style: header, align: .Center, gap: 8.0 }) { mut v =>
+    v.row("sidebar-top", ui.Box { h: .Fixed(49.0), style: header, align: .Center, gap: 8.0 }) { mut v =>
         if is_dm {
-            let find = v.style(ui.Style { bg: .Some(t.input), radius: 4.0, pad: ui.Insets.xy(8.0, 0.0) })
-            v.row("switch", ui.Box { h: .Fixed(28.0), style: find, align: .Center }) { mut v =>
-                v.on_click(.Open(.Switcher))
-                v.describe_label("Find a conversation")
-                line_text(mut v, "hint", "Find a conversation", .Fill, t.muted, 14.0, FACE_REGULAR, 20.0)
-            }
+            line_text(mut v, "title", tr(s, .Dms), .Fill, t.ink, 16.0, FACE_BOLD, 20.0)
+            if !linked(s) { icon_button(mut v, "new-group", .Edit, 20.0, "New group", t, false, .Create("group")) }
         } else {
             v.on_click(.Open(.ServerSettings))
             v.describe_label("${server_name(s)}: server settings")
-            line_text(mut v, "server", server_name(s), .Fill, t.ink, 16.0, FACE_SEMIBOLD, 20.0)
-            icon(mut v, "open", .ChevronDown, 20.0, t.ink)
+            line_text(mut v, "server", server_name(s), .Hug, t.ink, 15.0, FACE_BOLD, 20.0)
+            icon(mut v, "open", .ChevronDown, 14.0, t.ink)
         }
     }
 }
@@ -151,13 +152,13 @@ fn category(s: AppState, name: str, kinds: [str], t: Chrome, mut v: ui.View<Acti
 fn category_header(mut v: ui.View<Action>, id: str, name: str, collapsed: bool, t: Chrome) {
     let key = "category-${id}"
     let hot = v.hover_within(v.scope_id().child(key))
-    let style = v.style(ui.Style { bg: .Some(ui.Color.clear()) })
-    v.row(key, ui.Box { h: .Fixed(32.0), style, align: .Center, gap: 4.0 }) { mut v =>
+    let style = v.style(ui.Style { bg: .Some(ui.Color.clear()), pad: ui.Insets { left: 8.0, right: 8.0 } })
+    v.row(key, ui.Box { h: .Fixed(bloodycord.tokens.HEADING_H), style, align: .End, gap: 4.0 }) { mut v =>
         v.on_click(.Category(id.clone()))
         v.describe_label("${name}: ${if collapsed { "collapsed" } else { "expanded" }}")
-        let color = if hot { t.ink } else { t.muted }
+        let color = if hot { t.ink } else { t.nav_read }
+        line_text(mut v, "name", name, .Hug, color, 14.0, FACE_MEDIUM, 21.0)
         icon(mut v, "chevron", if collapsed { .ChevronRight } else { .ChevronDown }, 12.0, color)
-        line_text(mut v, "name", capitals(name), .Fill, color, 12.0, FACE_SEMIBOLD, 16.0)
     }
 }
 
@@ -210,30 +211,37 @@ fn sidebar_item(mut v: ui.View<Action>, key: str, which: Icon, name: str, t: Chr
     v.row(key, ui.Box { h: .Fixed(bloodycord.tokens.ROW_H), style, align: .Center, gap: 8.0 }) { mut v =>
         v.on_click(move action)
         v.describe_label(if marks_unread && tone == .Unread { "${name}, unread" } else { name.clone() })
-        icon(mut v, "kind", which, 20.0, if tone == .Open { t.channel_read } else { tone_color(tone, t) })
-        line_text(mut v, "name", name, .Fill, tone_color(tone, t), 16.0, FACE_MEDIUM, 20.0)
+        icon(mut v, "kind", which, 20.0, if tone == .Muted { t.channel_muted } else { t.channel_read })
+        line_text(mut v, "name", name, .Fill, tone_color(tone, t), 15.0, FACE_MEDIUM, 20.0)
         if mentions > 0 { count_badge(mut v, "mentions", mentions, t) }
     }
 }
 
 fn direct_messages(s: AppState, t: Chrome, mut v: ui.View<Action>) {
-    let style = list_row_style(mut v, t, s.panel == .Friends)
-    v.row("friends", ui.Box { h: .Fixed(42.0), style, align: .Center, gap: 12.0 }) { mut v =>
-        v.on_click(.Home)
-        v.describe_label(tr(s, .Friends))
-        let color = if s.panel == .Friends { t.channel_open } else { t.channel_read }
-        v.row("slot", ui.Box { w: .Fixed(32.0), h: .Fixed(24.0), align: .Center, justify: .Center }) { mut v =>
-            icon(mut v, "kind", .UserCheck, 24.0, color)
-        }
-        line_text(mut v, "name", tr(s, .Friends), .Fill, color, 16.0, FACE_MEDIUM, 20.0)
+    let find = v.style(ui.Style { bg: .Some(t.composer), radius: 6.0, pad: ui.Insets.xy(10.0, 0.0) })
+    v.row("switch", ui.Box { h: .Fixed(32.0), style: find, align: .Center }) { mut v =>
+        v.on_click(.Open(.Switcher))
+        v.describe_label("Find or start a conversation")
+        line_text(mut v, "hint", "Find or start a conversation", .Fill, t.muted, 13.0, FACE_REGULAR, 18.0)
     }
-    let title = v.style(ui.Style { pad: ui.Insets { left: 8.0, right: 4.0 } })
-    v.row("dm-title", ui.Box { h: .Fixed(32.0), style: title, align: .Center }) { mut v =>
-        eyebrow(mut v, "dms", tr(s, .Dms), t)
-        if !linked(s) { icon_button(mut v, "new-group", .Plus, 16.0, "New group", t, false, .Create("group")) }
-    }
+    v.spacer("switch-gap", .Fill, .Fixed(6.0))
+    nav_row(mut v, "friends", .Members, tr(s, .Friends), s.panel == .Friends, t, .Home)
+    if !linked(s) { nav_row(mut v, "requests", .Inbox, "Requests", false, t, .FriendTab(2)) }
+    v.spacer("nav-gap", .Fill, .Fixed(6.0))
     for channel in s.channels {
         if channel.server_id < 0 { channel_button(s, channel, t, mut v) }
+    }
+}
+
+/// Friends and Requests, taller than a channel.
+fn nav_row(mut v: ui.View<Action>, key: str, which: Icon, name: str, active: bool, t: Chrome, move action: Action) {
+    let style = list_row_style(mut v, t, active)
+    v.row(key, ui.Box { h: .Fixed(bloodycord.tokens.NAV_ROW_H), style, align: .Center, gap: 12.0 }) { mut v =>
+        v.on_click(move action)
+        v.describe_label(name)
+        let color = if active { t.channel_open } else { t.nav_read }
+        v.row("slot", ui.Box { w: .Fixed(32.0), h: .Fixed(24.0), align: .Center, justify: .Center }) { mut v => icon(mut v, "kind", which, 20.0, color) }
+        line_text(mut v, "name", name, .Fill, color, 15.0, FACE_MEDIUM, 20.0)
     }
 }
 
@@ -244,11 +252,11 @@ fn direct_row(s: AppState, channel: bloodycord.models.CachedChannel, tone: Tone,
     let key = "channel-${id}"
     let hot = v.hover_within(v.scope_id().child(key))
     let style = list_row_style(mut v, t, tone == .Open)
-    v.row(key, ui.Box { h: .Fixed(44.0), style, align: .Center, gap: 12.0 }) { mut v =>
+    v.row(key, ui.Box { h: .Fixed(bloodycord.tokens.DM_ROW_H), style, align: .Center, gap: 12.0 }) { mut v =>
         v.on_click(.Channel(id))
         v.describe_label(channel.name)
         if kind == "dm" {
-            let ring = if tone == .Open { t.selected } else if hot { t.row_hover } else { t.panel }
+            let ring = if tone == .Open { t.selected } else if hot { t.row_hover } else { t.sidebar }
             plain_avatar(mut v, "face", channel.name, 32.0, member_status(s, person), ring, t, person)
         } else {
             let round = v.style(ui.Style { bg: .Some(t.button), radius: 16.0 })
@@ -257,9 +265,9 @@ fn direct_row(s: AppState, channel: bloodycord.models.CachedChannel, tone: Tone,
             }
         }
         v.col("texts", ui.Box {}) { mut v =>
-            line_text(mut v, "name", clip_text(channel.name, 20), .Fill, tone_color(tone, t), 16.0, FACE_MEDIUM, 20.0)
+            line_text(mut v, "name", clip_text(channel.name, 28), .Fill, tone_color(tone, t), 15.0, FACE_MEDIUM, 19.0)
             let preview = s.previews.lookup(id) ?? ""
-            if !preview.is_empty() { line_text(mut v, "preview", clip_text(preview, 24), .Fill, t.muted, 12.0, FACE_REGULAR, 16.0) }
+            if !preview.is_empty() { line_text(mut v, "preview", clip_text(preview, 34), .Fill, t.muted, 12.0, FACE_REGULAR, 15.0) }
         }
         if channel_mentions(s, id) > 0 { count_badge(mut v, "mentions", channel_mentions(s, id), t) }
     }
@@ -277,19 +285,29 @@ fn voice_panel(s: AppState, t: Chrome, mut v: ui.View<Action>) {
     rule(mut v, "voice-rule", t)
 }
 
-fn user_panel(s: AppState, t: Chrome, mut v: ui.View<Action>) {
-    let style = v.style(ui.Style { bg: .Some(t.user_panel), pad: ui.Insets.xy(8.0, 0.0) })
+/// Floats over the bottom of the rail and the sidebar.
+fn account_card(s: AppState, t: Chrome, mut v: ui.View<Action>) {
+    let inset = bloodycord.tokens.USER_PANEL_INSET
+    let sliver = s.sidebar_folded && !s.sidebar_open
+    let place = v.style(ui.Style { blocks_input: false, pad: ui.Insets { left: inset, bottom: inset } })
+    let width = bloodycord.tokens.RAIL_W + (if sliver { 34.0 } else { bloodycord.tokens.SIDEBAR_W }) - inset * 2.0
+    v.col("account-place", ui.Box { w: .Fixed(width + inset), h: .Fill, style: place, justify: .End }) { mut v => user_panel(s, sliver, t, mut v) }
+}
+
+fn user_panel(s: AppState, sliver: bool, t: Chrome, mut v: ui.View<Action>) {
+    let style = v.style(ui.Style { overlay: true, bg: .Some(t.user_panel), border: .Some(t.outline), border_w: 1.0, radius: 8.0, pad: ui.Insets.xy(8.0, 0.0) })
     v.row("account", ui.Box { h: .Fixed(bloodycord.tokens.USER_PANEL_H), style, align: .Center, gap: 8.0 }) { mut v =>
         let me = person_name(s, 1)
         let status = if linked(s) { if s.online { "Online" } else { "Offline" } } else { preference(s, "presence", "Online") }
-        status_avatar(mut v, "my-profile", me, 32.0, status, t.user_panel, t, 1)
+        status_avatar(mut v, "my-profile", me, 40.0, status, t.user_panel, t, 1)
+        if sliver { return }
         v.col("identity", ui.Box {}) { mut v =>
-            line_text(mut v, "me", me, .Fill, t.ink, 14.0, FACE_MEDIUM, 18.0)
+            line_text(mut v, "me", me, .Fill, t.ink, 15.0, FACE_BOLD, 19.0)
             let detail = if linked(s) { if s.online { "Connected" } else { "Offline" } } else {
                 let custom = preference(s, "custom_status", "")
                 if custom.is_empty() { status.clone() } else { custom }
             }
-            line_text(mut v, "presence", clip_text(detail, 14), .Fill, t.dim, 12.0, FACE_REGULAR, 14.0)
+            line_text(mut v, "presence", clip_text(detail, 22), .Fill, t.muted, 13.0, FACE_REGULAR, 17.0)
         }
         let muted = enabled(s, "muted")
         let deafened = enabled(s, "deafened")
@@ -323,7 +341,7 @@ fn list_row_style(mut v: ui.View<Action>, t: Chrome, active: bool) -> ui.StyleId
     v.style(ui.Style {
         bg: .Some(if active { t.selected } else { ui.Color.clear() }),
         hover_bg: .Some(if active { t.selected } else { t.row_hover }),
-        pressed_bg: .Some(t.selected), pad: ui.Insets.xy(8.0, 0.0), radius: 4.0,
+        pressed_bg: .Some(t.selected), pad: ui.Insets.xy(8.0, 0.0), radius: bloodycord.tokens.RADIUS_ROW,
     })
 }
 

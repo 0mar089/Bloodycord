@@ -16,6 +16,8 @@ pub struct AppState {
     /// Signed-in Discord user id, or 0 for the local demo.
     pub me: i64 = 0,
     pub online: bool = false,
+    /// Seconds that local time is ahead of UTC.
+    pub utc_offset: i64 = 0,
     pub link: Link = Link {},
     pub names: Map<i64, str> = Map.new(),
     pub friends: Vec<CachedPerson> = [],

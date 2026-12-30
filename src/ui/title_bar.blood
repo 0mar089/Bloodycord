@@ -25,8 +25,8 @@ pub fn title_bar(s: AppState, t: Chrome, mut v: ui.View<Action>) {
         v.row("buttons", ui.Box { h: .Fixed(TITLE_BAR_H), style: sides, align: .Center }) { mut v =>
             if !s.welcome {
                 v.row("history", ui.Box { w: .Hug, h: .Fixed(TITLE_BAR_H), align: .Center, gap: 8.0 }) { mut v =>
-                    bar_button(mut v, "back", .ChevronLeft, 24.0, 16.0, "Back", s.history_pos > 0, t, .History(true))
-                    bar_button(mut v, "forward", .ChevronRight, 24.0, 16.0, "Forward", s.history_pos + 1 < s.history.len(), t, .History(false))
+                    bar_button(mut v, "back", .ArrowLeft, 24.0, 16.0, "Back", s.history_pos > 0, t, .History(true))
+                    bar_button(mut v, "forward", .ArrowRight, 24.0, 16.0, "Forward", s.history_pos + 1 < s.history.len(), t, .History(false))
                 }
             }
             v.space()

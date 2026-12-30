@@ -36,8 +36,8 @@ fn picker_popout(s: AppState, t: Chrome, mut v: ui.View<Action>) {
     v.stack("picker-layer", ui.Box { h: .Fill, style: layer }) { mut v =>
         v.key(.Escape, ui.Mods {}, .Close)
         backdrop(mut v, 0.0, .Close)
-        let right: f32 = if roster_open(s, v.vp().w) { 256.0 } else { 16.0 }
-        let place = v.style(ui.Style { blocks_input: false, pad: ui.Insets { right, bottom: 76.0 } })
+        let right: f32 = if roster_open(s, v.vp().w) { bloodycord.tokens.MEMBERS_W + 8.0 } else { 8.0 }
+        let place = v.style(ui.Style { blocks_input: false, pad: ui.Insets { right, bottom: 74.0 } })
         v.col("picker-place", ui.Box { h: .Fill, style: place, align: .End, justify: .End }) { mut v =>
             let card = card_style(mut v, t.panel, t, 8.0, 0.0)
             v.col("picker", ui.Box { w: .Fixed(424.0), h: .Fixed(470.0), style: card }) { mut v =>

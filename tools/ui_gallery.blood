@@ -51,7 +51,7 @@ pub fn main() -> u8 {
         if args.len() != 1 { std.sys.Stdio.eprintln("Usage: DIRECTORY"); return 2u8 }
         for section in SECTIONS {
             let ok = try {
-                provide { sql.sqlite.Memory, ui.WindowHost } {
+                provide { sql.sqlite.Memory, ui.WindowHost, bloodycord.assets.Native } {
                     bloodycord.prepare_local()?
                     let s = bloodycord.initial_state()?
                     prepare(mut s, section)?

@@ -2,7 +2,7 @@
 
 Las medidas y los colores salen de la especificación del encargo. El entorno no tenía acceso a Discord, así que **no se ha comparado con capturas del cliente oficial**. Lo comprobado es que Bloodycord cumple esos valores.
 
-Bloodycord conserva su marca. Los iconos son de [Lucide](https://lucide.dev), no los de Discord.
+Bloodycord conserva su marca. Los iconos de contorno son de [Lucide](https://lucide.dev) y los rellenos están dibujados para Bloodycord. Ninguno es de Discord ni de Yapfast.
 
 ## Cómo se ha comprobado
 
@@ -43,7 +43,7 @@ Los valores exactos están en `src/ui/tokens.blood`. Solo Bonfire usa todos; los
 
 - **Emoji en color.** El motor de texto de Blood 0.0.27 usa un atlas de un solo canal, así que los emoji salen en blanco. Los que la fuente no tiene, como 👍 y 🔥, se han quitado del selector y de las reacciones rápidas.
 - **Cursiva.** Blood no permite elegir la variante cursiva de una familia. El énfasis usa un peso mayor.
-- **Fuente.** Se usa DM Sans si está instalada; si no, Inter o la del sistema. No se distribuye con la aplicación.
+- **Fuente.** DM Sans va dentro del ejecutable, como en Yapfast.
 - **Imágenes.** No hay avatares, iconos de servidor, adjuntos ni embeds. Se ven iniciales y fichas de archivo.
 - **GIF y stickers.** Son ejemplos locales, sin proveedor conectado.
 - **Datos de Discord.** Con una cuenta conectada no hay presencia, roles ni lista completa de miembros. El panel muestra a quienes han escrito hace poco.

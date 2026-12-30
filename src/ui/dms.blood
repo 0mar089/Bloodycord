@@ -2,8 +2,8 @@ namespace bloodycord
 
 pub fn friends(s: AppState, t: Chrome, mut v: ui.View<Action>) {
     let header = v.style(ui.Style { bg: .Some(t.base), pad: ui.Insets { left: 16.0, right: 8.0 } })
-    v.row("friends-header", ui.Box { h: .Fixed(47.0), style: header, align: .Center, gap: 8.0 }) { mut v =>
-        icon(mut v, "mark", .UserCheck, 24.0, t.channel_read)
+    v.row("friends-header", ui.Box { h: .Fixed(49.0), style: header, align: .Center, gap: 8.0 }) { mut v =>
+        icon(mut v, "mark", .Members, 22.0, t.channel_read)
         line_text(mut v, "friends-title", tr(s, .Friends), .Hug, t.ink, 16.0, FACE_SEMIBOLD, 20.0)
         let line = surface(mut v, t.edge, 0.0, 0.0)
         v.rect("divider", ui.Box { w: .Fixed(1.0), h: .Fixed(24.0), style: line })
@@ -15,8 +15,6 @@ pub fn friends(s: AppState, t: Chrome, mut v: ui.View<Action>) {
         }
         if !linked(s) { friend_tab(mut v, "Add Friend", s.friend_tab == 4, true, t, .FriendTab(4)) }
         v.space()
-        icon_button(mut v, "inbox", .Inbox, 24.0, tr(s, .Inbox), t, false, .Open(.Inbox))
-        icon_button(mut v, "menu", .Help, 24.0, "Shortcuts and window", t, false, .Open(.Help))
     }
     rule(mut v, "friends-rule", t)
     if s.friend_tab == 4 && !linked(s) { add_friend(s, t, mut v); return }
