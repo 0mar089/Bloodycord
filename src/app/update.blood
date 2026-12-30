@@ -351,6 +351,12 @@ pub fn update(mut s: AppState, move msg: Action, mut cmds: ui.Cmds<Action>) need
             if inside { s.hovered_message = id }
             else if s.hovered_message == id { s.hovered_message = 0 }
         }
+        .EnterLocalPreview => {
+            if s.welcome {
+                s.welcome = false
+                if enabled(s, "mock") { cmds.after(std.time.millis(2500), .Tick(s.mock_generation)) }
+            }
+        }
         .FlushEffects | .Quit => {}
         .Copy(_) => {}
         .ReadServer(id) => {

@@ -1,0 +1,70 @@
+namespace bloodycord
+
+pub fn desktop_view(s: AppState, mut v: ui.View<Action>) {
+    if s.welcome { welcome_view(s, mut v) }
+    else { shell(s, mut v) }
+}
+
+fn welcome_view(s: AppState, mut v: ui.View<Action>) {
+    let t = chrome(s)
+    let es = preference(s, "language", "0") == "1"
+    let window = surface(mut v, t.rail, 0.0, 0.0)
+    let card = v.style(ui.Style {
+        bg: .Some(t.base), border: .Some(t.edge), border_w: 1.0,
+        radius: 16.0, pad: ui.Insets.all(26.0), shadow_blur: 24.0, shadow_alpha: 0.22,
+    })
+    let wide = v.vp().w >= 780.0
+    v.col("welcome", ui.Box { h: .Fill, style: window }) { mut v =>
+        v.key(.Char { ch: 113 }, ui.Mods { cmd: true }, .Quit)
+        let brand = v.style(ui.Style { pad: ui.Insets.xy(26.0, 0.0) })
+        v.row("welcome-header", ui.Box { h: .Fixed(72.0), style: brand, align: .Center, gap: 9.0 }) { mut v =>
+            label(mut v, "mark", "◆", ui.Color.from_rgb(0xe36579, 1.0), 22.0, ui.FACE_BOLD)
+            label(mut v, "brand", "Bloodycord", t.ink, 21.0, ui.FACE_BOLD)
+            v.space()
+            toolbar_button(mut v, "quit", "⏻", if es { "Salir" } else { "Quit Bloodycord" }, t, false, .Quit)
+        }
+        let margin = v.style(ui.Style { pad: ui.Insets.xy(20.0, 18.0) })
+        v.col("welcome-center", ui.Box { h: .Fill, align: .Center, justify: .Center, style: margin }) { mut v =>
+            if wide {
+                v.row("welcome-card", ui.Box { max_w: 740.0, style: card, align: .Center, gap: 24.0 }) { mut v =>
+                    discord_welcome(t, es, mut v)
+                    let edge = surface(mut v, t.edge, 0.0, 0.0)
+                    v.rect("divider", ui.Box { w: .Fixed(1.0), h: .Fixed(152.0), style: edge })
+                    local_welcome(t, es, mut v)
+                }
+            } else {
+                v.col("welcome-card", ui.Box { max_w: 460.0, style: card, gap: 16.0 }) { mut v =>
+                    discord_welcome(t, es, mut v)
+                    rule(mut v, "divider", t)
+                    local_welcome(t, es, mut v)
+                }
+            }
+        }
+    }
+}
+
+fn discord_welcome(t: Chrome, es: bool, mut v: ui.View<Action>) {
+    v.col("discord-link", ui.Box { gap: 9.0 }) { mut v =>
+        label(mut v, "method", if es { "CÓDIGO QR" } else { "QR CODE" }, t.accent, 12.0, ui.FACE_BOLD)
+        heading(mut v, "discord-title", if es { "Inicia sesión con Discord" } else { "Sign in with Discord" }, t)
+        label(mut v, "availability", if es { "Enlace por QR pendiente" } else { "QR sign-in unavailable" },
+            t.ink, 15.0, ui.FACE_SEMIBOLD)
+        label(mut v, "discord-status", if es { "Esta versión todavía no puede vincular tu cuenta de Discord." }
+            else { "This build cannot link a Discord account yet." }, t.dim, 14.0, ui.FACE_REGULAR)
+    }
+}
+
+fn local_welcome(t: Chrome, es: bool, mut v: ui.View<Action>) {
+    v.col("local-preview", ui.Box { gap: 9.0 }) { mut v =>
+        heading(mut v, "preview-title", if es { "Vista local" } else { "Local preview" }, t)
+        label(mut v, "preview-details", if es { "Abre el chat de ejemplo sin conexión." }
+            else { "Open the sample chat offline." }, t.dim, 14.0, ui.FACE_REGULAR)
+        let style = v.style(ui.Style {
+            bg: .Some(t.accent), hover_bg: .Some(ui.Color.mix_srgb(t.accent, t.ink, 0.16)),
+            color: .Some(ui.Color.from_rgb(0x16161b, 1.0)), radius: 8.0,
+            text_align: .Some(.Center), font: ui.Font.sized(15.0, ui.FACE_BOLD),
+        })
+        v.button_box("preview", if es { "Entrar sin conexión" } else { "Continue offline" },
+            .Fill, .Fixed(42.0), style, .EnterLocalPreview)
+    }
+}

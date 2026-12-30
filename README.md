@@ -74,7 +74,7 @@ blood test --show-output
 ./bloodycord
 ```
 
-The first run creates the local cache and seeds it when it is empty. The app does not contact Discord.
+The window opens on the Discord linking screen. Choose **Continue offline** to open the local workspace. QR account linking is pending.
 
 #### Linux GPU build
 
@@ -168,7 +168,7 @@ blood test --show-output
 ./bloodycord
 ```
 
-La primera ejecución crea la caché local y la rellena si está vacía. La aplicación no contacta con Discord.
+La ventana abre en la pantalla de enlace con Discord. Pulsa **Entrar sin conexión** para abrir el espacio local. El enlace por QR está pendiente.
 
 #### Build con GPU en Linux
 

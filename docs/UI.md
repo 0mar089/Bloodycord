@@ -15,6 +15,12 @@ Open Home for the people views. Choose **workbench** for a sample poll and a for
 
 Settings → Advanced starts the simulated event stream and displays the process RSS, CPU sample, database file size, loaded message count and time to initialize the cache. See [Limitations](LIMITACIONES.md) for scope.
 
+## Startup
+
+The native window opens on a Discord account linking screen. It shows the current QR availability and offers **Continue offline** to open the existing SQLite workspace. The startup screen is available in English and Spanish. `--headless-render PATH --frames 2 --welcome` captures the startup screen, while `--headless-render PATH --frames 2` captures the workspace.
+
+The startup and preview layout is based on [Yapfast's v0.5.1 sign-in screen](https://github.com/yapfast/yapfast/blob/v0.5.1/crates/yapfast-iced/src/signin.rs). The QR shown by the official Discord clients signs in a Discord session. Discord documents [desktop QR login](https://support.discord.com/hc/en-us/articles/360039213771-QR-Code-Login-FAQ) and a separate [OAuth device authorization flow for the Social SDK](https://docs.discord.com/developers/discord-social-sdk/development-guides/account-linking-on-consoles). Bloodycord has no live QR link or Discord session backend.
+
 ## Conversation layout reference
 
 This revision follows the main desktop conversation from Yapfast v0.5.1. The source walkthrough covered window composition, the channel header, sidebar rows, server rail, account strip, timeline grouping, member roster, composer, and theme settings. [Yapfast desktop source at v0.5.1](https://github.com/yapfast/yapfast/tree/v0.5.1/crates/yapfast-iced/src)
@@ -31,4 +37,4 @@ The implementation is written in Blood using the app's existing state and action
 
 ### Verification on Linux
 
-With Blood 0.0.27 and wgpu-native v29, the desktop window opens at 1280 × 800 under Xvfb. The X11 close event and Ctrl+Q return exit code 0. `blood check` and all 12 tests passed. The GPU build and the two-frame offscreen render produced a 2560 × 1600 RGBA PNG. The GNOME Wayland decoration close button still needs separate verification.
+With Blood 0.0.27 and wgpu-native v29, the desktop window opens at 1280 × 800 under Xvfb. The X11 close event and Ctrl+Q return exit code 0. `blood check` and all 13 tests passed. The GPU build and the two-frame offscreen render produced a 2560 × 1600 RGBA PNG. The GNOME Wayland decoration close button still needs separate verification.

@@ -40,3 +40,24 @@ test "channel sidebar ignores obsolete hover timers" {
         assert !s.sidebar_open
     }
 }
+
+test "welcome shows before opening the same local workspace" {
+    provide { std.sys.Host, sql.sqlite.Memory } {
+        prepare_local()?
+        let s = initial_state()?
+        let channel = s.channel
+        s.welcome = true
+        let scene = ui.Scene.new<Action>(1280.0, 800.0)
+        let host = ui.FakeShell {}
+        let _ = scene.step_outline_with(s, mut host, ui.OutlineText {}, desktop_view)
+        let welcome_nodes = scene.node_count()
+        assert welcome_nodes > 8
+
+        let effects = ui.Cmds.new<Action>()
+        update(mut s, .EnterLocalPreview, mut effects)?
+        scene.invalidate()
+        let _ = scene.step_outline_with(s, mut host, ui.OutlineText {}, desktop_view)
+        assert !s.welcome && s.channel == channel
+        assert scene.node_count() > welcome_nodes
+    }
+}

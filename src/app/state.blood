@@ -11,6 +11,7 @@ pub struct AppState {
     pub prefs: Vec<Preference> = [],
     pub server: i64 = 0,
     pub channel: i64 = 0,
+    pub welcome: bool = false,
     pub panel: Panel = .Chat,
     pub settings: u64 = 0,
     pub members: bool = true,

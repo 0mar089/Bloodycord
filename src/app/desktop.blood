@@ -7,7 +7,7 @@ struct Desktop {
 }
 
 impl ui.App<Action> for Desktop {
-    fn draw(s: Desktop, mut v: ui.View<Action>) { shell(s.state, mut v) }
+    fn draw(s: Desktop, mut v: ui.View<Action>) { desktop_view(s.state, mut v) }
     fn on(mut s: Desktop, msg: Action, mut cmds: ui.Cmds<Action>) {
         if msg is .FlushEffects {
             s.effects.drain() { move effect => cmds.push(move effect) }
@@ -23,13 +23,13 @@ fn run_local() -> u8 needs { sql.Db, std.sys.Fs, std.sys.Env, std.sys.Process, u
     let before = std.perf.now_ns()
     prepare_local()?
     let state = initial_state()?
+    state.welcome = true
     state.startup_ms = (std.perf.now_ns() - before) / 1_000_000
     let win = ui.Window.open(1280.0, 800.0, "Bloodycord", .Dark, .Standard {})
     if !win.is_open() { return 2u8 }
     defer win.close()
     let scene = ui.Scene.new<Action>(1280.0, 800.0)
     let app = Desktop { state: move state }
-    if enabled(app.state, "mock") { app.effects.after(std.time.millis(2500), .Tick(0)) }
     ui.dispatch(mut scene, mut app, .FlushEffects)
     let events: [ui.engine.HostEvent; 96] = [ui.engine.HostEvent { kind: 0u32, mods: 0u32, a: 0, b: 0, t_ns: 0u64 }; 96]
     loop {
