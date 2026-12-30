@@ -6,6 +6,7 @@ pub struct Endpoints {
     pub remote_auth: str = "wss://remote-auth-gateway.discord.gg/?v=2",
     pub gateway: str = "wss://gateway.discord.gg/?v=9&encoding=json",
     pub api: str = "https://discord.com/api/v9",
+    pub cdn: str = "https://cdn.discordapp.com",
     /// Only the local test program sets this, for its loopback server.
     pub loopback: bool = false,
 }

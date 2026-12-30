@@ -1,5 +1,12 @@
 # Progreso
 
+## Imágenes, stickers y emoji · 2026-12-30
+
+- **Completado:** fotos de perfil, iconos de servidor, imágenes, vistas previas de enlaces, stickers y emoji del servidor. Se envían archivos (diálogo de `zenity`) y stickers. Los emoji se dibujan en color con Twemoji. El código está en `src/platform/media.blood` (descarga y decodificación), `src/app/pictures.blood` (qué se pide y qué se libera), `src/ui/attachments.blood`, `src/ui/picker.blood` y `src/ui/glyphs.blood`.
+- **Verificado:** `blood check`, 31 de 31 pruebas, `scripts/check-session.sh` (sube una imagen, comprueba que llegan los mismos bytes y envía un sticker), 22 secciones de la galería y una ventana real en un GNOME Wayland aislado contra el servidor local.
+- **Sin verificar:** nada contra Discord real. Tampoco el diálogo real de `zenity` (se usó un sustituto), X11 ni KDE.
+- **Pendiente:** stickers Lottie, imágenes animadas, pegar o arrastrar archivos y búsqueda de GIF. [Limitaciones](docs/LIMITACIONES.md).
+
 ## CAPTCHA en el navegador · 2026-12-30
 
 - **Completado:** si Discord pide un CAPTCHA al iniciar sesión, se abre una página local, el usuario lo completa y el login continúa. Bloodycord no lo resuelve. [Detalle](docs/QR_LOGIN.md#captcha).

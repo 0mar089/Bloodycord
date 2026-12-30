@@ -1,0 +1,198 @@
+/// Decides which pictures the screen needs, asks the media workers for them and keeps them in GPU
+/// memory. Drawing code only looks them up in `AppState.pictures`.
+namespace bloodycord
+
+/// Decoded sides in pixels, twice the size on screen so that they stay sharp at 200 %.
+const FACE_PX: u32 = 80
+const PROFILE_PX: u32 = 160
+const GLYPH_PX: u32 = 44
+const BIG_GLYPH_PX: u32 = 72
+const TILE_PX: u32 = 546
+const STICKER_PX: u32 = 320
+const VIEWER_PX: u32 = 1600
+
+/// The largest box of a single picture in the timeline.
+const PICTURE_W: f32 = 550.0
+const PICTURE_H: f32 = 350.0
+
+pub fn picture_key(source: str, side: u32, square: bool) -> str { "${side}${if square { "c" } else { "" }}|${source}" }
+
+/// `None` while it loads and when it failed.
+pub fn picture(s: AppState, key: str) -> Option<Picture> {
+    let .Some(found) = s.pictures.lookup(key) else { return .None }
+    if found.id.is_none() { .None } else { .Some(found) }
+}
+
+pub fn face_picture(s: AppState, source: str, side: u32) -> Option<Picture> {
+    if source.is_empty() { .None } else { picture(s, picture_key(source, side, true)) }
+}
+
+/// Size that keeps the shape inside a box and never enlarges.
+pub fn fit(w: i64, h: i64, most_w: f32, most_h: f32) -> (f32, f32) {
+    if w <= 0 || h <= 0 { return (std.num.min(most_w, 300.0), std.num.min(most_h, 200.0)) }
+    let wide = w.to_f32()
+    let high = h.to_f32()
+    let scale = std.num.min(1.0, std.num.min(most_w / wide, most_h / high))
+    (std.num.max(1.0, (wide * scale).round()), std.num.max(1.0, (high * scale).round()))
+}
+
+/// Asks Discord's proxy for the size that is drawn. Files of this computer have no address to change.
+fn resized(url: str, w: f32, h: f32) -> str {
+    if !url.starts_with("https://") { return url.clone() }
+    "${url}${if url.contains("?") { "&" } else { "?" }}format=webp&width=${w.to_i64()}&height=${h.to_i64()}"
+}
+
+/// Key of an attachment or embed picture inside `most_w` × `most_h` points.
+pub fn media_key(item: bloodycord.models.CachedMedia, most_w: f32, most_h: f32) -> str {
+    // A file of this computer has no known size until it is decoded.
+    if item.w <= 0 || item.h <= 0 { return picture_key(item.url, (most_w * 2.0).to_u32(), false) }
+    let (w, h) = fit(item.w, item.h, most_w * 2.0, most_h * 2.0)
+    picture_key(resized(item.url, w, h), std.num.max(w, h).to_u32(), false)
+}
+
+/// Key of a square tile, for messages with several pictures.
+pub fn tile_key(item: bloodycord.models.CachedMedia) -> str {
+    let side = TILE_PX.to_f32()
+    let w = std.num.max(1.0, item.w.to_f32())
+    let h = std.num.max(1.0, item.h.to_f32())
+    let scale = std.num.min(1.0, side / std.num.min(w, h))
+    picture_key(resized(item.url, (w * scale).round(), (h * scale).round()), TILE_PX, true)
+}
+
+pub fn viewer_key(item: bloodycord.models.CachedMedia) -> str { media_key(item, VIEWER_PX.to_f32() / 2.0, VIEWER_PX.to_f32() / 2.0) }
+
+pub fn sticker_key(source: str) -> str { picture_key(source, STICKER_PX, false) }
+
+pub fn is_picture(item: bloodycord.models.CachedMedia) -> bool { item.kind == "image" || item.kind == "video" }
+
+fn add_face(mut out: Vec<str>, source: str) { if !source.is_empty() { out.push(picture_key(source, FACE_PX, true)) } }
+
+fn add_glyphs(mut out: Vec<str>, text: str) needs { bloodycord.assets.Native } {
+    if !has_glyphs(text) { return }
+    let (plain, emotes) = lift_emotes(text)
+    let found: Vec<str> = []
+    for piece in pieces(plain, emotes) {
+        if piece.source.is_empty() { continue }
+        // Many scripts look like a possible emoji until the picture set is asked.
+        if piece.source.starts_with("emoji:") && bloodycord.assets.emoji_length(piece.text) != piece.text.len() { continue }
+        found.push(piece.source.clone())
+    }
+    let side = if only_glyphs(plain, emotes) { BIG_GLYPH_PX } else { GLYPH_PX }
+    for source in found { out.push(picture_key(source, side, false)) }
+}
+
+/// Everything on screen that is a picture, the most important first.
+pub fn wanted(s: AppState) -> Vec<str> needs { bloodycord.assets.Native } {
+    let out: Vec<str> = []
+    if s.welcome { return out }
+    if s.viewing is .Some((id, place)) {
+        if s.media.lookup(id) is .Some(items) && place < items.len() { out.push(viewer_key(items[place])) }
+    }
+    if s.picker != .Closed {
+        for (cell, _y) in shown_cells(s) {
+            let source = cell_source(s, cell)
+            if !source.is_empty() { out.push(if cell is .Sticker(_) { sticker_key(source) } else { picture_key(source, BIG_GLYPH_PX, false) }) }
+        }
+        for mark in GROUP_MARKS { out.push(picture_key("emoji:${mark}", GLYPH_PX, false)) }
+    }
+    for path in s.uploads { out.push(upload_key(path)) }
+    add_face(mut out, person_avatar(s, 1))
+    for server in s.servers { add_face(mut out, server.icon_url) }
+    if s.server == 0 { for channel in s.channels { if channel.server_id < 0 { add_face(mut out, channel.icon) } } }
+    if s.panel == .Friends { for friend in s.friends { add_face(mut out, person_avatar(s, friend.id)) } }
+    if s.panel == .Profile {
+        let source = person_avatar(s, s.profile)
+        if !source.is_empty() { out.push(picture_key(source, PROFILE_PX, true)) }
+    }
+    if s.panel != .Friends {
+        for i in 0..s.rows.len() {
+            // The newest messages first, because the timeline opens at its end.
+            let row = s.rows[s.rows.len() - 1 - i]
+            add_face(mut out, person_avatar(s, row.author_id))
+            add_glyphs(mut out, row.content)
+            let items = s.media.lookup(row.id) ?? []
+            let many: u64 = 0
+            for item in items { if is_picture(item) { many += 1 } }
+            for item in items {
+                if item.url.is_empty() || (item.note == "spoiler" && s.reveal != row.id) { continue }
+                out.push(match item.kind {
+                    "sticker" => sticker_key(item.url)
+                    "embed" => media_key(item, EMBED_PICTURE_W, 300.0)
+                    "card" => media_key(item, 80.0, 80.0)
+                    _ => if many > 1 { tile_key(item) } else { media_key(item, PICTURE_W, PICTURE_H) }
+                })
+            }
+        }
+        if !linked(s) { for sign in REACTIONS { out.push(picture_key("emoji:${sign}", GLYPH_PX, false)) } }
+    }
+    out
+}
+
+pub fn upload_key(path: str) -> str { picture_key("file:${path}", 172, true) }
+
+/// What the window keeps about the pictures it asked for.
+pub struct Shelf {
+    asked: Set<str> = Set.new(),
+    used: Map<str, u64> = Map.new(),
+    turn: u64 = 0,
+    pixels: u64 = 0,
+}
+
+/// The renderer holds 1024 images, and big ones add up.
+const MOST_PICTURES: u64 = 800
+const MOST_PIXELS: u64 = 60_000_000
+/// A picture that failed is asked for again after this long.
+const RETRY_NS: u64 = 60_000_000_000
+
+pub fn shelve(mut win: ui.Window, mut s: AppState, mut shelf: Shelf, key: str, found: Option<bloodycord.assets.Pixels>) needs { ui.WindowHost } {
+    let _ = shelf.asked.remove(key)
+    let shown = match found {
+        .Some(pixels) => {
+            shelf.pixels += pixels.w * pixels.h
+            Picture { id: win.upload_image(pixels.rgba, pixels.w, pixels.h), w: pixels.w.to_f32(), h: pixels.h.to_f32() }
+        }
+        .None => Picture { id: ui.ImageId.none(), w: 0.0, h: 0.0 }
+    }
+    if shown.id.is_none() { shelf.used.insert(key.clone(), std.perf.now_ns()) } else { shelf.used.insert(key.clone(), shelf.turn) }
+    s.pictures.insert(key.clone(), shown)
+}
+
+/// Asks for what is missing and drops what has not been drawn for longest.
+pub fn stock(mut win: ui.Window, mut s: AppState, mut shelf: Shelf, jobs: std.sync.Channel<bloodycord.media.Job>)
+    needs { ui.WindowHost, bloodycord.assets.Native } {
+    shelf.turn += 1
+    for key in wanted(s) {
+        if s.pictures.lookup(key) is .Some(known) {
+            if !known.id.is_none() { shelf.used.insert(key.clone(), shelf.turn); continue }
+            if std.perf.now_ns() - (shelf.used.lookup(key) ?? 0) < RETRY_NS { continue }
+            let _ = s.pictures.remove(key)
+        }
+        if shelf.asked.contains(key) { continue }
+        if jobs.try_send(.Picture(key.clone())) is .Ok(_) { let _ = shelf.asked.insert(key.clone()) }
+    }
+    if s.pictures.len() <= MOST_PICTURES && shelf.pixels <= MOST_PIXELS { return }
+    let old: Vec<(u64, str)> = []
+    for (key, known) in s.pictures.entries() {
+        let used = shelf.used.lookup(key) ?? 0
+        if known.id.is_none() || used < shelf.turn { old.push((if known.id.is_none() { 0 } else { used }, key.clone())) }
+    }
+    old.sort_by() { a, b => if a.0 < b.0 { .Less } else if a.0 > b.0 { .Greater } else { .Equal } }
+    for (_used, key) in old {
+        if s.pictures.len() <= MOST_PICTURES * 3 / 4 && shelf.pixels <= MOST_PIXELS * 3 / 4 { break }
+        if s.pictures.remove(key) is .Some(gone) && !gone.id.is_none() {
+            win.release_image(gone.id)
+            shelf.pixels -= gone.w.to_u64() * gone.h.to_u64()
+        }
+        let _ = shelf.used.remove(key)
+    }
+}
+
+/// Loads emoji and local files at once, for pictures drawn without a window loop.
+pub fn stock_local(mut win: ui.Window, mut s: AppState) needs { ui.WindowHost, std.sys.Fs, bloodycord.assets.Native } {
+    let shelf = Shelf {}
+    for key in wanted(s) {
+        if s.pictures.contains(key) { continue }
+        let found = bloodycord.media.local_picture(key)
+        shelve(mut win, mut s, mut shelf, key, found)
+    }
+}

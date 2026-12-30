@@ -1,0 +1,118 @@
+/// Downloads and decodes pictures away from the window thread. It never has the token, and it only
+/// contacts Discord's own picture hosts.
+namespace bloodycord.media
+
+pub enum Job {
+    /// "SIDE|SOURCE" or "SIDEc|SOURCE". The second form cuts the picture to a square.
+    /// SOURCE is `emoji:TEXT`, `file:PATH`, a path in the CDN or an address on a Discord host.
+    Picture(str),
+    /// Asks the person for files to send.
+    Choose,
+}
+
+pub enum Done {
+    Picture { key: str, pixels: Option<bloodycord.assets.Pixels> },
+    Chosen(Vec<str>),
+    ChooseFailed,
+}
+
+const MAX_BYTES: u64 = 33_554_432
+
+/// Several of these run at the same time.
+pub fn work(jobs: std.sync.Channel<Job>, done: std.sync.Channel<Done>, at: bloodycord.tls_ws.Endpoints)
+    needs { http.Client, std.sys.Fs, std.sys.Process, bloodycord.assets.Native } {
+    loop {
+        let job = jobs.recv() catch { _ => return }
+        let answer: Done = match job {
+            .Picture(key) => .Picture { key: key.clone(), pixels: picture(key, .Some(at.clone())) }
+            .Choose => match choose() { .Some(files) => .Chosen(files), .None => .ChooseFailed }
+        }
+        let _ = done.send(move answer)
+    }
+}
+
+/// `None` as the address keeps the network out, for pictures that are already on this computer.
+pub fn picture(key: str, at: Option<bloodycord.tls_ws.Endpoints>) -> Option<bloodycord.assets.Pixels>
+    needs { http.Client, std.sys.Fs, bloodycord.assets.Native } {
+    if local_picture(key) is .Some(found) { return .Some(found) }
+    let .Some((side, square, source)) = split_key(key) else { return .None }
+    if is_local(source) { return .None }
+    let .Some(hosts) = at else { return .None }
+    let .Some(url) = address(source, side, hosts) else { return .None }
+    let r = bloodycord.api.request(.Get, url)
+    r.max_response_bytes = MAX_BYTES
+    let reply = http.Client.execute(r) catch { _ => return .None }
+    if !reply.is_ok() { return .None }
+    decoded(reply.bytes(), side, square)
+}
+
+fn is_local(source: str) -> bool { source.starts_with("emoji:") || source.starts_with("file:") }
+
+/// Emoji and files, without the network.
+pub fn local_picture(key: str) -> Option<bloodycord.assets.Pixels> needs { std.sys.Fs, bloodycord.assets.Native } {
+    let .Some((side, square, source)) = split_key(key) else { return .None }
+    if source.starts_with("emoji:") { return bloodycord.assets.emoji(source[6..source.len()], side) }
+    if !source.starts_with("file:") { return .None }
+    let bytes = std.sys.Fs.read_regular_bounded(source[5..source.len()].clone(), MAX_BYTES) catch { _ => return .None }
+    decoded(bytes.view_of(), side, square)
+}
+
+pub fn split_key(key: str) -> Option<(u32, bool, str)> {
+    let bar = key.find("|") catch { _ => return .None }
+    let head = key[0..bar]
+    let square = head.ends_with("c")
+    let digits = if square { head[0..head.len() - 1] } else { head }
+    let side = std.num.parse_u64(digits) catch { _ => return .None }
+    if side == 0 || side > 4096 { return .None }
+    .Some((side.to_u32(), square, key[bar + 1..key.len()].clone()))
+}
+
+/// The full address, or `None` when the source is not on a Discord host.
+pub fn address(source: str, side: u32, at: bloodycord.tls_ws.Endpoints) -> Option<str> {
+    if source.starts_with("https://") {
+        for host in ["https://cdn.discordapp.com/", "https://media.discordapp.net/", "https://images-ext-1.discordapp.net/", "https://images-ext-2.discordapp.net/"] {
+            if source.starts_with(host) { return .Some(source.clone()) }
+        }
+        return if at.loopback && source.starts_with("${at.cdn}/") { .Some(source.clone()) } else { .None }
+    }
+    if source.is_empty() || source.contains(":") || source.contains("..") { return .None }
+    // Discord only makes some sizes, powers of two among them.
+    let size: u32 = 16
+    while size < side { size = size * 2 }
+    let name = if source.contains(".") { source.clone() } else { "${source}.webp" }
+    .Some("${at.cdn}/${name}?size=${size}")
+}
+
+fn decoded(bytes: [u8], side: u32, square: bool) -> Option<bloodycord.assets.Pixels> needs { bloodycord.assets.Native } {
+    if !square { return bloodycord.assets.decode(bytes, side) }
+    let .Some(first) = bloodycord.assets.decode(bytes, side) else { return .None }
+    let short = std.num.min(first.w, first.h)
+    if short == 0 { return .None }
+    // The first pass fits the long side, so ask again until the short side fills the square.
+    let long = std.num.min(side.to_u64() * std.num.max(first.w, first.h) / short, side.to_u64() * 4)
+    let whole = if long > side.to_u64() { bloodycord.assets.decode(bytes, long.to_u32()) ?? first } else { first }
+    .Some(center(whole))
+}
+
+/// The largest square in the middle of a picture.
+pub fn center(whole: bloodycord.assets.Pixels) -> bloodycord.assets.Pixels {
+    let side = std.num.min(whole.w, whole.h)
+    let left = (whole.w - side) / 2
+    let top = (whole.h - side) / 2
+    let rgba: Vec<u8> = Vec.with_capacity(side * side * 4)
+    for y in 0..side {
+        let from = ((top + y) * whole.w + left) * 4
+        rgba.push_bytes(whole.rgba[from..from + side * 4])
+    }
+    bloodycord.assets.Pixels { w: side, h: side, rgba }
+}
+
+/// The desktop's file dialog. `None` means that it could not open.
+fn choose() -> Option<Vec<str>> needs { std.sys.Process } {
+    let command = std.sys.argv_command(["zenity", "--file-selection", "--multiple", "--separator=\n", "--title=Bloodycord"])
+    command.stdout = .Capture
+    let result = std.sys.Process.run_status(command) catch { _ => return .None }
+    let files: Vec<str> = []
+    for line in result.stdout.split("\n") { if line.starts_with("/") { files.push(line.clone()) } }
+    .Some(files)
+}

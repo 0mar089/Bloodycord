@@ -226,7 +226,18 @@ pub fn composer_field(mut v: ui.View<Action>, t: Chrome, empty: bool) -> ui.Fiel
     ui.FieldSpec { style, h: .Fixed(bloodycord.tokens.COMPOSER_H) }
 }
 
-pub fn avatar(mut v: ui.View<Action>, key: str, name: str, size: f32, t: Chrome, id: i64) {
+/// The person's picture, or their initials until it loads.
+pub fn avatar(s: AppState, mut v: ui.View<Action>, key: str, name: str, size: f32, t: Chrome, id: i64) {
+    let side = if size > 40.0 { PROFILE_PX } else { FACE_PX }
+    if face_picture(s, person_avatar(s, id), side) is .Some(found) {
+        let round = v.style(ui.Style { bg: .Some(ui.Color.clear()), radius: size / 2.0, clip_children: true })
+        v.stack(key, ui.Box { w: .Fixed(size), h: .Fixed(size), style: round }) { mut v =>
+            v.on_click(.Profile(id))
+            v.describe_label("Profile: ${name}")
+            v.image("image", ui.Size { w: size, h: size }, found.id)
+        }
+        return
+    }
     let (mark, style) = avatar_badge(mut v, name, size, t, id)
     v.button_box(key, mark, .Fixed(size), .Fixed(size), style, .Profile(id))
     v.describe_label("Profile: ${name}")
@@ -234,9 +245,9 @@ pub fn avatar(mut v: ui.View<Action>, key: str, name: str, size: f32, t: Chrome,
 
 /// Avatar with a 12 px status dot in its lower right corner. `ring` is the surface behind it.
 /// An empty status draws no dot.
-pub fn status_avatar(mut v: ui.View<Action>, key: str, name: str, size: f32, status: str, ring: ui.Color, t: Chrome, id: i64) {
+pub fn status_avatar(s: AppState, mut v: ui.View<Action>, key: str, name: str, size: f32, status: str, ring: ui.Color, t: Chrome, id: i64) {
     v.stack(key, ui.Box { w: .Fixed(size), h: .Fixed(size) }) { mut v =>
-        avatar(mut v, "face", name, size, t, id)
+        avatar(s, mut v, "face", name, size, t, id)
         if !status.is_empty() {
             status_corner(mut v, size, status, ring)
         }
@@ -252,12 +263,13 @@ fn status_corner(mut v: ui.View<Action>, size: f32, status: str, ring: ui.Color)
 }
 
 /// Avatar without its own click, for rows that already open something.
-pub fn plain_avatar(mut v: ui.View<Action>, key: str, name: str, size: f32, status: str, ring: ui.Color, t: Chrome, id: i64) {
+pub fn plain_avatar(mut v: ui.View<Action>, key: str, name: str, found: Option<Picture>, size: f32, status: str, ring: ui.Color, t: Chrome, id: i64) {
     let (mark, badge) = avatar_badge(mut v, name, size, t, id)
     v.stack(key, ui.Box { w: .Fixed(size), h: .Fixed(size) }) { mut v =>
-        v.row("face", ui.Box { w: .Fixed(size), h: .Fixed(size), style: badge, align: .Center, justify: .Center }) { mut v =>
+        if found is .Some(_) { picture_box(mut v, "face", found, size, size, size / 2.0, t.raised) }
+        else { v.row("face", ui.Box { w: .Fixed(size), h: .Fixed(size), style: badge, align: .Center, justify: .Center }) { mut v =>
             line_text(mut v, "mark", mark, .Hug, rgb(0xffffff), size * 0.42, FACE_SEMIBOLD, size * 0.6)
-        }
+        } }
         if !status.is_empty() { status_corner(mut v, size, status, ring) }
     }
 }

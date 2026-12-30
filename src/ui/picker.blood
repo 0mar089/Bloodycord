@@ -1,0 +1,239 @@
+/// Emoji and sticker picker. Only the rows near the visible part are built.
+namespace bloodycord
+
+const PICKER_W: f32 = 498.0
+const PICKER_H: f32 = 486.0
+const PICKER_RAIL_W: f32 = 48.0
+const HEADING: f32 = 28.0
+/// Extra height that is built above and below the visible part.
+const PICKER_SPARE: f32 = 168.0
+
+const GROUP_NAMES: [str; 8] = ["Smileys & People", "Animals & Nature", "Food & Drink", "Activities", "Travel & Places", "Objects", "Symbols", "Flags"]
+const GROUP_MARKS: [str; 8] = ["😃", "🐻", "🍔", "⚽", "🚗", "💡", "💟", "🏁"]
+
+/// Places in `EMOJI`, `AppState.emotes` and `AppState.stickers`.
+@derive(Copy)
+pub enum Cell { Unicode(u64), Emote(u64), Sticker(u64) }
+
+struct PickerRow { section: u64, title: str = "", cells: Vec<Cell> = [], h: f32 }
+
+pub fn cell_source(s: AppState, cell: Cell) -> str {
+    match cell {
+        .Unicode(i) => "emoji:${EMOJI[i].text}"
+        .Emote(i) => "emojis/${s.emotes[i].id}"
+        .Sticker(i) => bloodycord.discord.sticker_picture(s.stickers[i].id, s.stickers[i].format)
+    }
+}
+
+fn cell_name(s: AppState, cell: Cell) -> str {
+    match cell { .Unicode(i) => EMOJI[i].name.clone(), .Emote(i) => ":${s.emotes[i].name}:", .Sticker(i) => s.stickers[i].name.clone() }
+}
+
+/// What the choice does. Recent emoji are saved with the same text.
+fn cell_action(s: AppState, cell: Cell) -> Action {
+    match cell {
+        .Unicode(i) => .PickEmoji(EMOJI[i].text.clone())
+        .Emote(i) => .PickEmoji("#${s.emotes[i].id}")
+        .Sticker(i) => .SendSticker(s.stickers[i].id)
+    }
+}
+
+fn can_use(s: AppState, emote: bloodycord.models.CachedEmote) -> bool {
+    enabled(s, "premium") || (emote.server_id == s.server && emote.animated == 0)
+}
+
+fn server_title(s: AppState, id: i64) -> str {
+    for server in s.servers { if server.id == id { return server.name.clone() } }
+    "Discord"
+}
+
+fn add_rows(mut out: Vec<PickerRow>, section: u64, title: str, cells: Vec<Cell>, across: u64, h: f32) {
+    if cells.is_empty() { return }
+    out.push(PickerRow { section, title: title.clone(), h: HEADING })
+    let i: u64 = 0
+    while i < cells.len() {
+        let row: Vec<Cell> = []
+        for k in i..std.num.min(i + across, cells.len()) { row.push(cells[k]) }
+        out.push(PickerRow { section, cells: row, h })
+        i += across
+    }
+}
+
+/// Section 0 is recent emoji, 1 to 8 are Unicode groups and 9 onward are servers.
+fn picker_rows(s: AppState) -> Vec<PickerRow> {
+    let out: Vec<PickerRow> = []
+    let query = std.text.ascii_lower_str(s.picker_filter.trim())
+    if s.picker == .Sticker {
+        let section: u64 = 0
+        let owner: i64 = -1
+        let cells: Vec<Cell> = []
+        // The open server first, then Discord's own.
+        for pass in 0..3u64 {
+            for i in 0..s.stickers.len() {
+                let item = s.stickers[i]
+                let turn: u64 = if item.server_id == s.server && item.server_id != 0 { 0 } else if item.server_id == 0 { 1 } else { 2 }
+                if turn != pass || (turn == 2 && !enabled(s, "premium")) { continue }
+                if !query.is_empty() && !std.text.ascii_lower_str(item.name).contains(query) { continue }
+                if item.server_id != owner {
+                    add_rows(mut out, section, server_title(s, owner), cells, 4, 104.0)
+                    cells = []
+                    section += 1
+                    owner = item.server_id
+                }
+                cells.push(.Sticker(i))
+            }
+        }
+        add_rows(mut out, section, server_title(s, owner), cells, 4, 104.0)
+        return out
+    }
+    if !query.is_empty() {
+        let cells: Vec<Cell> = []
+        for i in 0..s.emotes.len() { if can_use(s, s.emotes[i]) && std.text.ascii_lower_str(s.emotes[i].name).contains(query) { cells.push(.Emote(i)) } }
+        for i in 0..EMOJI.len() { if EMOJI[i].name.contains(query) || EMOJI[i].words.contains(query) { cells.push(.Unicode(i)) } }
+        add_rows(mut out, 0, "Results", cells, 7, 56.0)
+        return out
+    }
+    let recent: Vec<Cell> = []
+    for token in preference(s, "recent_emoji", "").split(" ") {
+        if token.is_empty() { continue }
+        if token.starts_with("#") {
+            for i in 0..s.emotes.len() { if token == "#${s.emotes[i].id}" && can_use(s, s.emotes[i]) { recent.push(.Emote(i)) } }
+        } else { for i in 0..EMOJI.len() { if EMOJI[i].text == token { recent.push(.Unicode(i)); break } } }
+    }
+    add_rows(mut out, 0, "Frequently Used", recent, 7, 56.0)
+    let section: u64 = 9
+    for server in s.servers {
+        let cells: Vec<Cell> = []
+        for i in 0..s.emotes.len() { if s.emotes[i].server_id == server.id && can_use(s, s.emotes[i]) { cells.push(.Emote(i)) } }
+        if cells.is_empty() { continue }
+        add_rows(mut out, section, server.name, cells, 7, 56.0)
+        section += 1
+    }
+    let groups: Vec<Vec<Cell>> = []
+    for _g in 0..8 { groups.push([]) }
+    for i in 0..EMOJI.len() { groups[EMOJI[i].group.to_u64()].push(.Unicode(i)) }
+    for g in 0..8u64 { add_rows(mut out, g + 1, GROUP_NAMES[g], groups[g], 7, 56.0) }
+    out
+}
+
+fn is_near(s: AppState, y: f32, h: f32) -> bool { y + h > s.picker_top - PICKER_SPARE && y < s.picker_top + PICKER_H + PICKER_SPARE }
+
+/// Cells that are built now, with the top of their row.
+pub fn shown_cells(s: AppState) -> Vec<(Cell, f32)> {
+    let out: Vec<(Cell, f32)> = []
+    if s.picker == .Closed || (!linked(s) && s.picker != .Emoji) { return out }
+    let y: f32 = 0.0
+    for row in picker_rows(s) {
+        if is_near(s, y, row.h) { for cell in row.cells { out.push((cell, y)) } }
+        y += row.h
+    }
+    out
+}
+
+fn picker_grid(s: AppState, t: Chrome, mut v: ui.View<Action>) {
+    let rows = picker_rows(s)
+    if rows.is_empty() {
+        let text = if s.picker == .Sticker && s.picker_filter.is_empty() { "This server has no stickers." } else { "Nothing matches your search." }
+        v.row("nothing", ui.Box { h: .Fixed(80.0), align: .Center, justify: .Center }) { mut v => line_text(mut v, "text", text, .Hug, t.muted, 14.0, FACE_REGULAR, 18.0) }
+        return
+    }
+    let y: f32 = 0.0
+    let above: f32 = 0.0
+    let below: f32 = 0.0
+    let first = true
+    for i in 0..rows.len() {
+        let row = rows[i]
+        let near = is_near(s, y, row.h)
+        y += row.h
+        if !near { if first { above += row.h } else { below += row.h }; continue }
+        if first { v.spacer("above", .Fill, .Fixed(above)); first = false }
+        if !row.title.is_empty() {
+            v.row("title-${i}", ui.Box { h: .Fixed(HEADING), align: .Center }) { mut v => line_text(mut v, "name", row.title, .Fill, t.dim, 12.0, FACE_SEMIBOLD, 16.0) }
+            continue
+        }
+        v.row("row-${i}", ui.Box { h: .Fixed(row.h) }) { mut v =>
+            for k in 0..row.cells.len() { picker_cell(s, k, row.cells[k], t, mut v) }
+        }
+    }
+    v.spacer("below", .Fill, .Fixed(below))
+}
+
+fn picker_cell(s: AppState, k: u64, cell: Cell, t: Chrome, mut v: ui.View<Action>) {
+    let sticker = cell is .Sticker(_)
+    let side: f32 = if sticker { 96.0 } else { 56.0 }
+    let name = cell_name(s, cell)
+    let style = v.style(ui.Style { bg: .Some(ui.Color.clear()), hover_bg: .Some(t.selected), radius: 6.0 })
+    v.row("cell-${k}", ui.Box { w: .Fixed(side), h: .Fixed(side), style, align: .Center, justify: .Center }) { mut v =>
+        v.on_click(cell_action(s, cell))
+        v.describe_label(name)
+        let source = cell_source(s, cell)
+        let found = if sticker { picture(s, sticker_key(source)) } else { picture(s, picture_key(source, BIG_GLYPH_PX, false)) }
+        if found is .Some(p) {
+            let most: f32 = if sticker { 88.0 } else { 36.0 }
+            let scale = most / std.num.max(p.w, p.h)
+            v.image("image", ui.Size { w: p.w * scale, h: p.h * scale }, p.id)
+        } else if sticker && source.is_empty() { line_text(mut v, "name", clip_text(name, 12), .Hug, t.dim, 12.0, FACE_MEDIUM, 16.0) }
+    }
+    if sticker { v.spacer("gap-${k}", .Fixed(8.0), .Fixed(1.0)) }
+}
+
+/// Jumps to a section. Unicode groups show one of their emoji.
+fn picker_rail(s: AppState, t: Chrome, mut v: ui.View<Action>) {
+    let bg = v.style(ui.Style { bg: .Some(t.sidebar), pad: ui.Insets.all(6.0) })
+    v.scroll("picker-rail", ui.Box { w: .Fixed(PICKER_RAIL_W), h: .Fill, style: bg }) { mut v =>
+        v.col("buttons", ui.Box { gap: 4.0 }) { mut v =>
+            let seen: u64 = std.u64.MAX
+            for row in picker_rows(s) {
+                if row.section == seen || row.title.is_empty() { continue }
+                seen = row.section
+                let style = v.style(ui.Style { bg: .Some(ui.Color.clear()), hover_bg: .Some(t.selected), radius: 6.0 })
+                v.row("to-${row.section}", ui.Box { w: .Fixed(36.0), h: .Fixed(36.0), style, align: .Center, justify: .Center }) { mut v =>
+                    v.on_click(.PickerJump(row.section))
+                    v.describe_label(row.title)
+                    if s.picker == .Emoji && row.section >= 1 && row.section <= 8 {
+                        if picture(s, picture_key("emoji:${GROUP_MARKS[row.section - 1]}", GLYPH_PX, false)) is .Some(p) { v.image("mark", ui.Size { w: 22.0, h: 22.0 }, p.id) }
+                    } else if s.picker == .Emoji && row.section == 0 { icon(mut v, "mark", .Clock, 20.0, t.dim) }
+                    else {
+                        let shown = false
+                        for server in s.servers {
+                            if server.name != row.title || shown { continue }
+                            shown = true
+                            if face_picture(s, server.icon_url, FACE_PX) is .Some(p) { picture_box(mut v, "mark", .Some(p), 24.0, 24.0, 7.0, t.raised) }
+                            else { line_text(mut v, "mark", short_name(server.name), .Hug, t.ink, 11.0, FACE_SEMIBOLD, 14.0) }
+                        }
+                        if !shown { icon(mut v, "mark", .Sticker, 20.0, t.dim) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn picker_scroll_id() -> ui.Id {
+    ui.key("root").child("picker-layer").child("picker-place").child("picker").child("picker-main").child("picker-body")
+}
+
+/// Runs after each frame. Returns true when other rows must be built.
+fn settle_picker(mut scene: ui.Scene<Action>, mut s: AppState) -> bool {
+    if s.picker == .Closed { s.picker_top = 0.0; return false }
+    let id = picker_scroll_id()
+    let .Some(range) = scene.scroll_range_of(id) else { return false }
+    let offset = scene.scroll_of(id)
+    if s.picker_jump is .Some(section) {
+        s.picker_jump = .None
+        let y: f32 = 0.0
+        for row in picker_rows(s) {
+            if row.section == section { break }
+            y += row.h
+        }
+        let to = std.num.clamp(y, 0.0, range.most)
+        let now = scene.now_ns
+        let _ = scene.eph.scroll_by(id, to - offset, range.most, now)
+        scene.invalidate()
+        s.picker_top = to
+        return true
+    }
+    if (offset - s.picker_top).abs() < 56.0 { return false }
+    s.picker_top = offset
+    true
+}

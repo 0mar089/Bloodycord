@@ -3,6 +3,9 @@ namespace bloodycord
 @derive(sql.Row)
 pub struct Preference { pub key: str, pub value: str }
 
+@derive(Copy)
+pub struct Picture { pub id: ui.ImageId, pub w: f32, pub h: f32 }
+
 pub struct AppState {
     pub servers: Vec<bloodycord.models.CachedServer>,
     pub channels: Vec<bloodycord.models.CachedChannel>,
@@ -20,6 +23,24 @@ pub struct AppState {
     pub utc_offset: i64 = 0,
     pub link: Link = Link {},
     pub names: Map<i64, str> = Map.new(),
+    /// Avatar paths in Discord's CDN, by person.
+    pub avatars: Map<i64, str> = Map.new(),
+    /// Pictures and files of the loaded rows, by message.
+    pub media: Map<i64, Vec<bloodycord.models.CachedMedia>> = Map.new(),
+    pub emotes: Vec<bloodycord.models.CachedEmote> = [],
+    pub stickers: Vec<bloodycord.models.CachedSticker> = [],
+    pub stickers_asked: bool = false,
+    /// Files waiting beside the draft.
+    pub uploads: Vec<str> = [],
+    /// Pictures in GPU memory, by `picture_key`. An empty id is one that could not be loaded.
+    pub pictures: Map<str, Picture> = Map.new(),
+    /// Open picture: message and place in its media.
+    pub viewing: Option<(i64, u64)> = .None,
+    /// Set while the file dialog should open.
+    pub choose: bool = false,
+    /// Scroll offset of the picker, and the section to go to.
+    pub picker_top: f32 = 0.0,
+    pub picker_jump: Option<u64> = .None,
     pub friends: Vec<CachedPerson> = [],
     /// Requests for the session worker, sent by the desktop loop.
     pub outbox: Vec<bloodycord.session.Command> = [],
@@ -139,6 +160,14 @@ pub fn person_name(s: AppState, id: i64) -> str {
         _ => "Guest ${id}"
     }
     preference(s, "nickname:${id}", name)
+}
+
+/// Path of the person's picture, or an empty string in the local demo.
+pub fn person_avatar(s: AppState, id: i64) -> str {
+    let real = if id == 1 && linked(s) { s.me } else { id }
+    if !linked(s) || !bloodycord.discord.is_synced(real) { return "" }
+    let found = s.avatars.lookup(real) ?? ""
+    if found.is_empty() { bloodycord.discord.default_face(real) } else { found }
 }
 
 pub fn visible_count(s: AppState) -> i64 { if enabled(s, "compact") { 14 } else { 9 } }

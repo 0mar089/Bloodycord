@@ -31,43 +31,111 @@ pub enum SendError {
     Refused(u16),
     NoAccess,
     RateLimited,
+    TooLarge,
+    /// A file that could not be read.
+    Unreadable(str),
     SignedOut,
     Unavailable,
 }
+
+/// What the person asked to send.
+@derive(Eq, Show)
+pub struct Outgoing { pub channel: i64, pub content: str = "", pub reply: i64 = 0, pub files: Vec<str> = [], pub sticker: i64 = 0 }
 
 pub fn SendError.text(e: SendError) -> str {
     match e {
         .Refused(status) => "Discord rejected the message (HTTP ${status}). Messages are limited to 2000 characters."
         .NoAccess => "You don't have permission to send messages here."
         .RateLimited => "Discord is rate limiting you. Wait a few seconds."
+        .TooLarge => "That is too large. Discord accepts 10 MB without Nitro."
+        .Unreadable(name) => "Couldn't read ${name}."
         .SignedOut => "Discord ended this session."
         .Unavailable => "Couldn't confirm the message was sent. Check the channel before sending again."
     }
 }
 
-fn send_body(content: str, reply: i64) -> str {
+fn send_body(what: Outgoing) -> str {
     let out = std.bytes.Bytes.new()
     out.push_str("{\"content\":")
-    std.json.push_str(mut out, content)
+    std.json.push_str(mut out, what.content)
     out.push_str(",\"tts\":false")
-    if reply != 0 { out.push_str(",\"message_reference\":{\"message_id\":\"${reply}\"}") }
+    if what.reply != 0 { out.push_str(",\"message_reference\":{\"message_id\":\"${what.reply}\"}") }
+    if what.sticker != 0 { out.push_str(",\"sticker_ids\":[\"${what.sticker}\"]") }
+    if !what.files.is_empty() {
+        out.push_str(",\"attachments\":[")
+        for i in 0..what.files.len() {
+            out.push_str("${if i > 0 { "," } else { "" }}{\"id\":\"${i}\",\"filename\":")
+            std.json.push_str(mut out, file_name(what.files[i]))
+            out.push_str("}")
+        }
+        out.push_str("]")
+    }
     out.push_str("}")
     out.to_str() catch { _ => "" }
 }
 
-/// Sends one message the user typed. It is never retried automatically.
-pub fn send(at: bloodycord.tls_ws.Endpoints, token: str, channel: i64, content: str, reply: i64) -> bloodycord.discord.Message
-    needs { http.Client } fails { SendError } {
-    let r = request(.Post, "${at.api}/channels/${channel}/messages")
+pub fn file_name(path: str) -> str { std.path.file_name(path) catch { _ => "file" } }
+
+/// The type that the name suggests. Discord checks the contents itself.
+pub fn file_type(name: str) -> str {
+    let low = std.text.ascii_lower_str(name)
+    if low.ends_with(".png") { "image/png" }
+    else if low.ends_with(".jpg") || low.ends_with(".jpeg") { "image/jpeg" }
+    else if low.ends_with(".webp") { "image/webp" }
+    else if low.ends_with(".gif") { "image/gif" }
+    else { "application/octet-stream" }
+}
+
+const MAX_UPLOAD: u64 = 104_857_600
+
+/// The parts of a message with files, as `multipart/form-data`.
+fn send_form(what: Outgoing, mark: str) -> Vec<u8> needs { std.sys.Fs } fails { SendError } {
+    let out: Vec<u8> = []
+    out.push_bytes(std.bytes.of_str("--${mark}\r\nContent-Disposition: form-data; name=\"payload_json\"\r\nContent-Type: application/json\r\n\r\n${send_body(what)}\r\n"))
+    let total: u64 = 0
+    for i in 0..what.files.len() {
+        let name = file_name(what.files[i])
+        let bytes = std.sys.Fs.read_regular_bounded(what.files[i], MAX_UPLOAD) catch { _ => fail .Unreadable(name) }
+        total += bytes.len()
+        if total > MAX_UPLOAD { fail .TooLarge }
+        let safe = name.replace("\\", "_").replace("\"", "_").replace("\r", "_").replace("\n", "_")
+        out.push_bytes(std.bytes.of_str("--${mark}\r\nContent-Disposition: form-data; name=\"files[${i}]\"; filename=\"${safe}\"\r\nContent-Type: ${file_type(name)}\r\n\r\n"))
+        out.push_bytes(bytes.view_of())
+        out.push_bytes(std.bytes.of_str("\r\n"))
+    }
+    out.push_bytes(std.bytes.of_str("--${mark}--\r\n"))
+    out
+}
+
+/// Sends one message the user wrote. It is never retried automatically.
+pub fn send(at: bloodycord.tls_ws.Endpoints, token: str, what: Outgoing) -> bloodycord.discord.Message
+    needs { http.Client, std.sys.Fs, std.sys.Clock } fails { SendError } {
+    let r = request(.Post, "${at.api}/channels/${what.channel}/messages")
     r.headers.set("Authorization", token) catch { _ => fail .Unavailable }
-    r.headers.set("Content-Type", "application/json") catch { _ => fail .Unavailable }
-    r.body = .Json { data: send_body(content, reply) }
+    if what.files.is_empty() {
+        r.headers.set("Content-Type", "application/json") catch { _ => fail .Unavailable }
+        r.body = .Json { data: send_body(what) }
+    } else {
+        let mark = "bloodycord-form-${std.sys.Clock.now()}"
+        r.headers.set("Content-Type", "multipart/form-data; boundary=${mark}") catch { _ => fail .Unavailable }
+        r.body = .Bytes { data: send_form(what, mark)? }
+        r.timeout.total_ms = 600_000
+        r.timeout.headers_ms = 600_000
+    }
     let answer = http.Client.execute(r) catch { _ => fail .Unavailable }
     if answer.status == 401 { fail .SignedOut }
     if answer.status == 403 || answer.status == 404 { fail .NoAccess }
+    if answer.status == 413 { fail .TooLarge }
     if answer.status == 429 { fail .RateLimited }
     if !answer.is_ok() { fail .Refused(answer.status) }
     bloodycord.discord.message(std.json.Cursor.new(answer.bytes())) catch { _ => fail .Unavailable }
+}
+
+/// The stickers that Discord gives to everyone. An empty list means that they could not be loaded.
+pub fn sticker_packs(at: bloodycord.tls_ws.Endpoints) -> Vec<bloodycord.discord.Sticker> needs { http.Client } {
+    let answer = http.Client.execute(request(.Get, "${at.api}/sticker-packs")) catch { _ => return [] }
+    if !answer.is_ok() { return [] }
+    bloodycord.discord.sticker_packs(answer.bytes()) catch { _ => [] }
 }
 
 /// Gets or creates the direct message with one person. Only a click may call this.

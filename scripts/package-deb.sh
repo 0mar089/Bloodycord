@@ -29,8 +29,8 @@ install -d -m 755 "$doc"
 { cat LICENSE; printf '\n'; cat THIRD-PARTY-NOTICES.md; printf '\n## wgpu-native license\n\n'; cat packaging/wgpu-native-LICENSE; for f in packaging/licenses/*; do printf '\n## %s\n\n' "$(basename "$f" .txt)"; cat "$f"; done; } > "$doc/copyright"
 chmod 644 "$doc/copyright"
 
-# Library packages come from the binaries. secret-tool is run as a program, and
-# Vulkan is loaded at run time, so dpkg-shlibdeps cannot see either.
+# Library packages come from the binaries. secret-tool and zenity are run as programs, and
+# Vulkan is loaded at run time, so dpkg-shlibdeps cannot see them.
 mkdir "$work/debian"
 printf 'Source: bloodycord\n\nPackage: bloodycord\nArchitecture: any\n' > "$work/debian/control"
 libs=$(cd "$work" && dpkg-shlibdeps -O -l"$pkg/$lib" "$pkg/usr/bin/bloodycord" "$pkg/$lib/libwgpu_native.so" | sed -n 's/^shlibs:Depends=//p')
@@ -47,7 +47,7 @@ Maintainer: 0mar089 <0mar089@users.noreply.github.com>
 Section: net
 Priority: optional
 Installed-Size: $(du -sk "$pkg/usr" | cut -f1)
-Depends: $libs, libsecret-tools, libvulkan1
+Depends: $libs, libsecret-tools, zenity, libvulkan1
 Recommends: gnome-keyring, mesa-vulkan-drivers | vulkan-icd
 Homepage: https://github.com/0mar089/Bloodycord
 Description: Native Discord client written in Blood

@@ -15,6 +15,8 @@
 - `std.crypto` solo interviene en la clave de aceptación de WebSocket, que no es una credencial, y en utilidades internas del paquete TLS.
 - La huella que devuelve Discord se compara con la clave propia antes de mostrar el QR.
 - Las redirecciones HTTP están desactivadas.
+- Las imágenes solo se piden a los servidores de Discord (`cdn.discordapp.com`, `media.discordapp.net` e `images-ext-1` y `-2.discordapp.net`), sin el token. Una imagen de otra web solo se carga a través del proxy de Discord, para no enseñar tu IP a esa web.
+- Las imágenes se decodifican con libpng, libjpeg y libwebp del sistema, con límites de tamaño.
 
 ## Datos en disco
 
@@ -22,6 +24,6 @@ Los mensajes, canales y nombres sincronizados se guardan **sin cifrar** en `cach
 
 ## Cuenta
 
-La app solo escribe en Discord cuando pulsas enviar o **Message**, y no reintenta sola. Escribir desde un cliente no oficial aumenta el riesgo de suspensión frente a solo leer.
+La app solo escribe en Discord cuando pulsas enviar, un sticker o **Message**, y no reintenta sola. Escribir desde un cliente no oficial aumenta el riesgo de suspensión frente a solo leer.
 
 Discord no permite clientes no oficiales con cuentas de usuario y puede suspenderlas. Bloodycord se identifica como `Bloodycord` en el Gateway. Usa una cuenta secundaria para probar.

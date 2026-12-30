@@ -14,16 +14,28 @@ fn navigate(mut s: AppState, id: i64) needs { sql.Db } fails { sql.Error } {
     select_channel(mut s, id)?
 }
 
+/// The local demo shows files from where they are.
+fn keep_local_file(id: i64, place: u64, path: str) needs { sql.Db } fails { sql.Error } {
+    let kind = if bloodycord.api.file_type(path).starts_with("image/") { "image" } else { "file" }
+    let name = bloodycord.api.file_name(path)
+    let url = "file:${path}"
+    let position = place.to_i64()
+    let _ = sql"INSERT INTO media(message_id,position,kind,name,note,url,page,w,h) VALUES($id,$position,$kind,$name,'',$url,'',0,0)".exec()?
+}
+
 fn send_draft(mut s: AppState) needs { sql.Db } fails { sql.Error } {
-    let content = s.draft.trim()
-    if content.is_empty() || s.channel == 0 { return }
+    let content = expand_emotes(s, s.draft.trim())
+    if (content.is_empty() && s.uploads.is_empty()) || s.channel == 0 { return }
     let channel = s.channel
     let edit = s.edit
     if edit != 0 {
         let _ = sql"UPDATE messages SET content=$content WHERE id=$edit AND author_id=1".exec()?
         save_pref(mut s, "edited:${edit}", "1")?
     } else {
+        let files = std.mem.take(mut s.uploads)
+        for path in files { content = "${content}\n[file: ${bloodycord.api.file_name(path)}]".trim() }
         let id = put_message(channel, 1, content)?
+        for i in 0..files.len() { keep_local_file(id, i, files[i])? }
         if s.reply != 0 { save_pref(mut s, "reply:${id}", "${s.reply}")? }
         add_log(mut s, "Local message ${id} sent")
     }
@@ -163,7 +175,8 @@ pub fn update(mut s: AppState, move msg: Action, mut cmds: ui.Cmds<Action>) need
             }
         }
         .Close => {
-            if s.picker != .Closed { s.picker = .Closed }
+            if s.viewing is .Some(_) { s.viewing = .None }
+            else if s.picker != .Closed { s.picker = .Closed }
             else if s.panel != .Chat { s.panel = .Chat }
             else {
                 s.unread = 0
@@ -228,8 +241,32 @@ pub fn update(mut s: AppState, move msg: Action, mut cmds: ui.Cmds<Action>) need
         .Pick(picker) => {
             s.picker = if s.picker == picker { .Closed } else { picker }
             s.picker_filter = ""
+            s.picker_top = 0.0
+            if picker == .Sticker && linked(s) && s.online && !s.stickers_asked {
+                s.stickers_asked = true
+                s.outbox.push(.Stickers)
+            }
         }
-        .PickerFilter(text) => s.picker_filter = move text
+        .PickEmoji(token) => {
+            // The text field has no color pictures, so the draft holds the name until it is sent.
+            let text = token.clone()
+            for i in 0..EMOJI.len() { if EMOJI[i].text == token { text = ":${EMOJI[i].code}:"; break } }
+            for emote in s.emotes { if token == "#${emote.id}" { text = ":${emote.name}:" } }
+            s.draft.push("${text} ")
+            save_pref(mut s, "draft:${s.channel}", s.draft.clone())?
+            let recent = token.clone()
+            let count: u64 = 1
+            for old in preference(s, "recent_emoji", "").split(" ") {
+                if old != token && !old.is_empty() && count < 21 { recent.push(" ${old}"); count += 1 }
+            }
+            save_pref(mut s, "recent_emoji", recent)?
+        }
+        .PickerJump(section) => s.picker_jump = .Some(section)
+        .SendSticker(id) => send_sticker(mut s, id)
+        .Attach => s.choose = true
+        .Unattach(i) => { if i < s.uploads.len() { let _ = s.uploads.remove(i) catch { _ => "" } } }
+        .ViewPicture(id, place) => s.viewing = .Some((id, place))
+        .PickerFilter(text) => { s.picker_filter = move text; s.picker_jump = .Some(0) }
         .ComposerTools => s.composer_tools = !s.composer_tools
         .Preview => s.preview = !s.preview
         .Query(text) => {
@@ -369,7 +406,9 @@ pub fn update(mut s: AppState, move msg: Action, mut cmds: ui.Cmds<Action>) need
             if !enabled(s, "poll_closed:${id}") { save_pref(mut s, "vote:${id}", "${vote}")? }
         }
         .ChooseFile => {
-            let result = std.sys.Process.run(std.sys.argv_command(["zenity", "--file-selection", "--title=Choose a local attachment"])) catch { _ => return }
+            let command = std.sys.argv_command(["zenity", "--file-selection", "--title=Choose a local attachment"])
+            command.stdout = .Capture
+            let result = std.sys.Process.run(command) catch { _ => return }
             s.input = result.stdout.trim()
         }
         .ToggleSidebar => {

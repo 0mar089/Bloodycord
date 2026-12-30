@@ -4,8 +4,10 @@ namespace bloodycord.session
 
 pub enum Command {
     Start, SignIn, Cancel, SignOut, History(i64),
-    /// A message the user typed. `reply` is 0 unless it answers another one.
-    Send { channel: i64, content: str, reply: i64 },
+    /// A message the user wrote.
+    Send(bloodycord.api.Outgoing),
+    /// Discord's own stickers.
+    Stickers,
     /// The page of messages before this one.
     Older { channel: i64, before: i64 },
     /// The id of a person to talk to.
@@ -38,7 +40,8 @@ pub enum Notice {
     DmFailed(str),
     Sent(bloodycord.discord.Message),
     /// Carries the text back so that it is not lost.
-    SendFailed { channel: i64, content: str, reason: str },
+    SendFailed { what: bloodycord.api.Outgoing, reason: str },
+    Stickers(Vec<bloodycord.discord.Sticker>),
 }
 
 enum Next { SignIn, SignOut, Stop }
@@ -47,7 +50,7 @@ enum Ending { Rejected, Dropped, Asked(Next) }
 const POLL_MS: u64 = 200
 
 pub fn work(commands: std.sync.Channel<Command>, notices: std.sync.Channel<Notice>, at: bloodycord.tls_ws.Endpoints)
-    needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, std.sys.Process, http.HostLookup, http.Client, tls.Tls, bloodycord.rsa.Native, std.tasks.Tasks } {
+    needs { std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, std.sys.Process, http.HostLookup, http.Client, tls.Tls, bloodycord.rsa.Native, std.tasks.Tasks } {
     let token: Option<str> = .None
     loop {
         if token is .None {
@@ -60,7 +63,7 @@ pub fn work(commands: std.sync.Channel<Command>, notices: std.sync.Channel<Notic
                 }
                 .SignIn => token = sign_in(commands, notices, at)
                 .SignOut => { bloodycord.keyring.clear(); tell(notices, .SignedOut) }
-                .Cancel | .History(_) | .Send { .. } | .Watch(_) | .Older { .. } | .OpenDm(_) => ()
+                .Cancel | .History(_) | .Send(_) | .Stickers | .Watch(_) | .Older { .. } | .OpenDm(_) => ()
             }
             continue
         }
@@ -81,7 +84,7 @@ pub fn work(commands: std.sync.Channel<Command>, notices: std.sync.Channel<Notic
 fn tell(notices: std.sync.Channel<Notice>, move notice: Notice) { let _ = notices.send(move notice) }
 
 fn sign_in(commands: std.sync.Channel<Command>, notices: std.sync.Channel<Notice>, at: bloodycord.tls_ws.Endpoints) -> Option<str>
-    needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, std.sys.Process, http.HostLookup, http.Client, tls.Tls, bloodycord.rsa.Native, std.tasks.Tasks } {
+    needs { std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, std.sys.Process, http.HostLookup, http.Client, tls.Tls, bloodycord.rsa.Native, std.tasks.Tasks } {
     tell(notices, .Preparing)
     let token = try {
         bloodycord.qr_login.run(at, { => cancelled(commands) }, { shown => match shown {
@@ -112,12 +115,44 @@ fn cancelled(commands: std.sync.Channel<Command>) -> bool {
     }
 }
 
+/// Sends one message and reports the result. Returns false when Discord ended the session.
+fn deliver(token: str, what: bloodycord.api.Outgoing, notices: std.sync.Channel<Notice>, at: bloodycord.tls_ws.Endpoints) -> bool
+    needs { http.Client, std.sys.Fs, std.sys.Clock } {
+    try {
+        let message = bloodycord.api.send(at, token, what)?
+        tell(notices, .Sent(message))
+        true
+    } catch { why => {
+        tell(notices, .SendFailed { what: what.clone(), reason: why.text() })
+        !(why is .SignedOut)
+    } }
+}
+
+/// Files go out beside the Gateway connection, because a slow upload would stop its heartbeats.
 fn stay_online(token: str, commands: std.sync.Channel<Command>, notices: std.sync.Channel<Notice>, at: bloodycord.tls_ws.Endpoints) -> Next
-    needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup, http.Client, tls.Tls, std.tasks.Tasks } {
+    needs { std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup, http.Client, tls.Tls, std.tasks.Tasks } {
+    let uploads = std.sync.Channel.new<bloodycord.api.Outgoing>(8)
+    defer std.sync.Channel.release(move uploads)
+    scope {
+        let sender = fork {
+            loop {
+                let what = uploads.recv() catch { _ => break }
+                let _ = deliver(token, what, notices, at)
+            }
+        }
+        let next = keep_online(token, commands, notices, uploads, at)
+        std.sync.Channel.close(uploads)
+        std.tasks.Task.cancel(move sender)
+        next
+    }
+}
+
+fn keep_online(token: str, commands: std.sync.Channel<Command>, notices: std.sync.Channel<Notice>, uploads: std.sync.Channel<bloodycord.api.Outgoing>, at: bloodycord.tls_ws.Endpoints) -> Next
+    needs { std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup, http.Client, tls.Tls, std.tasks.Tasks } {
     let delay: u64 = 1
     loop {
         let started = std.sys.Clock.now()
-        match connected(token, commands, notices, at) {
+        match connected(token, commands, notices, uploads, at) {
             .Asked(next) => return next
             .Rejected => {
                 tell(notices, .Failed("Discord ended this session. Sign in again."))
@@ -135,7 +170,7 @@ fn stay_online(token: str, commands: std.sync.Channel<Command>, notices: std.syn
                 .Ok(.History(channel)) => tell(notices, .HistoryFailed { channel, reason: "Offline. Showing saved messages." })
                 .Ok(.Older { channel, .. }) => tell(notices, .HistoryFailed { channel, reason: "Offline. Couldn't load older messages." })
                 .Ok(.OpenDm(_)) => tell(notices, .DmFailed("Offline. Couldn't open the conversation."))
-                .Ok(.Send { channel, content, .. }) => tell(notices, .SendFailed { channel, content: content.clone(), reason: "Offline. The message was not sent." })
+                .Ok(.Send(what)) => tell(notices, .SendFailed { what: what.clone(), reason: "Offline. The message was not sent." })
                 .Err(.Closed) => return .Stop
                 _ => ()
             }
@@ -144,16 +179,16 @@ fn stay_online(token: str, commands: std.sync.Channel<Command>, notices: std.syn
     }
 }
 
-fn connected(token: str, commands: std.sync.Channel<Command>, notices: std.sync.Channel<Notice>, at: bloodycord.tls_ws.Endpoints) -> Ending
-    needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup, http.Client, tls.Tls } {
+fn connected(token: str, commands: std.sync.Channel<Command>, notices: std.sync.Channel<Notice>, uploads: std.sync.Channel<bloodycord.api.Outgoing>, at: bloodycord.tls_ws.Endpoints) -> Ending
+    needs { std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup, http.Client, tls.Tls } {
     let conn = bloodycord.tls_ws.open(at.gateway, at.loopback) catch { http.WsConnError.Protocol(_) | http.WsConnError.Transport(_) => return .Dropped }
-    let ending = converse(token, mut conn, commands, notices, at)
+    let ending = converse(token, mut conn, commands, notices, uploads, at)
     conn.close(http.WsClose.normal(), 500)
     ending
 }
 
-fn converse(token: str, mut conn: http.WsConn, commands: std.sync.Channel<Command>, notices: std.sync.Channel<Notice>, at: bloodycord.tls_ws.Endpoints) -> Ending
-    needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, http.Client, tls.Tls } {
+fn converse(token: str, mut conn: http.WsConn, commands: std.sync.Channel<Command>, notices: std.sync.Channel<Notice>, uploads: std.sync.Channel<bloodycord.api.Outgoing>, at: bloodycord.tls_ws.Endpoints) -> Ending
+    needs { std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, http.Client, tls.Tls } {
     let sequence: Option<u64> = .None
     let every: u64 = 41_250_000_000
     let beat = std.sys.Clock.now() + every
@@ -199,15 +234,12 @@ fn converse(token: str, mut conn: http.WsConn, commands: std.sync.Channel<Comman
             .Ok(.Watch(server)) => {
                 if !bloodycord.tls_ws.send(mut conn, bloodycord.gateway.watch(server)) { return .Dropped }
             }
-            .Ok(.Send { channel, content, reply }) => {
-                try {
-                    let message = bloodycord.api.send(at, token, channel, content, reply)?
-                    tell(notices, .Sent(message))
-                } catch { why => {
-                    tell(notices, .SendFailed { channel, content: content.clone(), reason: why.text() })
-                    if why is .SignedOut { return .Rejected }
-                } }
+            .Ok(.Send(what)) => {
+                if !what.files.is_empty() {
+                    if uploads.try_send(what.clone()) is .Err(_) { tell(notices, .SendFailed { what: what.clone(), reason: "Too many uploads at once." }) }
+                } else if !deliver(token, what, notices, at) { return .Rejected }
             }
+            .Ok(.Stickers) => tell(notices, .Stickers(bloodycord.api.sticker_packs(at)))
             _ => ()
         }
         if std.sys.Clock.now() >= beat {

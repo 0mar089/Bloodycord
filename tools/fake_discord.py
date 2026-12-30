@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Loopback stand-in for Discord's remote-auth gateway, REST API and Gateway.
 
-Test support only: python3 tools/fake_discord.py PORT DIRECTORY [--captcha|--captcha-refused|--bad-fingerprint]
+Test support only: python3 tools/fake_discord.py PORT DIRECTORY [--pictures|--long|--captcha|--captcha-refused|--bad-fingerprint]
 It creates a throwaway CA in DIRECTORY and never contacts Discord.
 """
-import asyncio, base64, datetime, hashlib, ipaddress, json, pathlib, ssl, sys
+import asyncio, base64, datetime, functools, hashlib, ipaddress, json, pathlib, ssl, struct, sys, zlib
 
 from aiohttp import web, WSMsgType
 from cryptography import x509
@@ -14,13 +14,46 @@ from cryptography.x509.oid import NameOID, ExtendedKeyUsageOID
 
 PORT, FOLDER, FLAGS = int(sys.argv[1]), pathlib.Path(sys.argv[2]), set(sys.argv[3:])
 TOKEN, TICKET = "fake.session.token", "fake-ticket"
-ME = {"id": "1000000000000000001", "username": "omar", "global_name": "Omar", "discriminator": "0", "avatar": None}
-MARA = {"id": "1000000000000000002", "username": "mara", "global_name": "Mara"}
+ME = {"id": "1000000000000000001", "username": "omar", "global_name": "Omar", "discriminator": "0", "avatar": "me0"}
+MARA = {"id": "1000000000000000002", "username": "mara", "global_name": "Mara", "avatar": "mara0"}
 NIKO = {"id": "1000000000000000003", "username": "niko", "global_name": "Niko"}
 GUILD, LOUNGE = "2000000000000000001", "2000000000000000002"
 GENERAL = "3000000000000000002"
+CDN = f"https://localhost:{PORT}/cdn"
+EMOJI, STICKER = "6000000000000000001", "7000000000000000001"
 OAEP = padding.OAEP(mgf=padding.MGF1(hashes.SHA256()), algorithm=hashes.SHA256(), label=None)
 keys, state = {}, {"last": None, "beats": 0}
+
+
+@functools.lru_cache(None)
+def png(w, h, tint):
+    """A diagonal gradient, so that a wrong size, crop or channel order shows."""
+    rows = b"".join(b"\0" + b"".join(bytes((tint[0] * x // w, tint[1] * y // h, tint[2])) for x in range(w)) for y in range(h))
+    def part(kind, data):
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+    return b"\x89PNG\r\n\x1a\n" + part(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0)) + part(b"IDAT", zlib.compress(rows)) + part(b"IEND", b"")
+
+
+async def picture(request):
+    # The token must never reach the picture hosts.
+    assert "Authorization" not in request.headers
+    path = request.match_info["path"]
+    state.setdefault("pictures", []).append(path)
+    if path in state.get("files", {}):
+        return web.Response(body=state["files"][path], content_type="image/png")
+    tint = hashlib.sha256(path.encode()).digest()
+    w, h = (400, 300) if path.startswith("attachments/") else (128, 128)
+    return web.Response(body=png(w, h, (tint[0] | 128, tint[1] | 128, tint[2])), content_type="image/png")
+
+
+async def sticker_packs(_request):
+    return web.json_response({"sticker_packs": [{"id": "1", "name": "Wumpus", "stickers": [
+        {"id": "7100000000000000001", "name": "Wave", "format_type": 1}, {"id": "7100000000000000002", "name": "Moving", "format_type": 3}]}]})
+
+
+def attachment(name, size, w=400, h=300, kind="image/png", folder="1"):
+    url = f"{CDN}/attachments/{GENERAL}/{folder}/{name}"
+    return {"id": folder, "filename": name, "size": size, "url": url, "proxy_url": url, "width": w, "height": h, "content_type": kind}
 
 
 def snowflake(minutes_ago, n=0):
@@ -121,6 +154,13 @@ async def history(request):
              (ME, "Nice. Keep the logs, please."), (MARA, "**Reminder:** standup moves to 10:00 tomorrow."), (NIKO, "Works for me.")]
     found = [text_message(who, line, 60 - i * 7, i) for i, (who, line) in enumerate(lines)]
     found.append(text_message(MARA, "Here are the notes, <@1000000000000000001>", 5, 9, mentions=[ME], attachments=[{"filename": "notes.pdf"}]))
+    if "--pictures" in FLAGS:
+        gallery = [attachment(f"photo{i}.png", 90000, folder=str(i)) for i in range(2)]
+        found.append(text_message(NIKO, f"Two photos <:spark:{EMOJI}> \U0001f44d", 4, 10, attachments=gallery))
+        found.append(text_message(MARA, "", 3, 11, sticker_items=[{"id": STICKER, "name": "Drop", "format_type": 1}]))
+        found.append(text_message(NIKO, "https://example.com/post", 2, 12, embeds=[{"type": "article", "url": "https://example.com/post", "title": "A post",
+            "description": "What the page says about itself.", "thumbnail": {"url": "https://example.com/a.png", "proxy_url": f"{CDN}/attachments/external.png", "width": 400, "height": 300}}]))
+        found.append(text_message(MARA, "\U0001f525\u2764\ufe0f\U0001f602", 1, 13))
     return web.json_response(found[::-1])
 
 
@@ -134,7 +174,8 @@ def ready():
                 channel(5, "staff-only", 0, 3, top, hidden), channel(6, "archive", 0, 4, top), channel(7, "Voice channels", 4, 1), channel(8, "Lobby", 2, 0, voice)]
     member = {"user": ME, "roles": []}
     return {"v": 9, "user": ME, "session_id": "s", "resume_gateway_url": "", "guilds": [
-        {"id": GUILD, "name": "Night Shift", "owner_id": "9", "roles": [everyone], "members": [member], "channels": channels},
+        {"id": GUILD, "name": "Night Shift", "icon": "night0", "owner_id": "9",
+         "emojis": [{"id": EMOJI, "name": "spark", "animated": False}], "stickers": [{"id": STICKER, "name": "Drop", "format_type": 1}], "roles": [everyone], "members": [member], "channels": channels},
         {"id": LOUNGE, "name": "Lounge", "owner_id": ME["id"], "roles": [], "members": [member], "channels": [{"id": "3100000000000000001", "name": "welcome", "type": 0, "position": 0}]}],
         "private_channels": [{"id": "4000000000000000001", "type": 1, "last_message_id": snowflake(30), "recipients": [MARA]},
                              {"id": "4000000000000000002", "type": 3, "name": None, "recipients": [MARA, NIKO]}],
@@ -145,13 +186,30 @@ async def send_message(request):
     if request.headers.get("Authorization") != TOKEN:
         return web.json_response({"message": "401"}, status=401)
     channel = request.match_info["channel"]
-    body = await request.json()
-    assert request.content_type == "application/json" and body["content"] and body["tts"] is False
+    uploaded = []
+    if request.content_type == "multipart/form-data":
+        body, folder = None, str(900 + state.get("sent", 0))
+        async for part in await request.multipart():
+            data = await part.read()
+            if part.name == "payload_json":
+                body = json.loads(data)
+            else:
+                assert part.name == f"files[{len(uploaded)}]"
+                state.setdefault("files", {})[f"attachments/{GENERAL}/{folder}/{part.filename}"] = data
+                uploaded.append(attachment(part.filename, len(data), folder=folder, kind=part.headers["Content-Type"]))
+        assert [a["filename"] for a in body["attachments"]] == [a["filename"] for a in uploaded]
+    else:
+        assert request.content_type == "application/json"
+        body = await request.json()
+        assert body["content"] or body["sticker_ids"]
+    assert body["tts"] is False
     if channel == "3000000000000000006":
         return web.json_response({"message": "Missing Permissions"}, status=403)
-    extra = {}
+    extra = {"attachments": uploaded}
+    if "sticker_ids" in body:
+        extra["sticker_items"] = [{"id": i, "name": "Drop", "format_type": 1} for i in body["sticker_ids"]]
     if "message_reference" in body:
-        extra = {"type": 19, "message_reference": {"message_id": body["message_reference"]["message_id"]}}
+        extra |= {"type": 19, "message_reference": {"message_id": body["message_reference"]["message_id"]}}
     state["sent"] = state.get("sent", 0) + 1
     message = {**text_message(ME, body["content"], 0, 30 + state["sent"], channel=channel), **extra}
     if state.get("socket") is not None and not state["socket"].closed:
@@ -194,7 +252,8 @@ async def gateway(request):
 
 
 async def stats(_request):
-    return web.json_response({"beats": state["beats"], "sent": state.get("sent", 0), "watched": state.get("watched", [])})
+    return web.json_response({"beats": state["beats"], "sent": state.get("sent", 0), "pictures": state.get("pictures", []),
+                              "files": {k: hashlib.sha256(v).hexdigest() for k, v in state.get("files", {}).items()}, "watched": state.get("watched", [])})
 
 
 FOLDER.mkdir(parents=True, exist_ok=True)
@@ -202,9 +261,10 @@ certificate()
 context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
 context.minimum_version = ssl.TLSVersion.TLSv1_3
 context.load_cert_chain(FOLDER / "leaf.pem", FOLDER / "leaf.key")
-app = web.Application()
+app = web.Application(client_max_size=64 << 20)
 app.add_routes([web.get("/remote-auth/", remote_auth), web.post("/api/v9/users/@me/remote-auth/login", login),
                 web.get("/api/v9/channels/{channel}/messages", history),
                 web.post("/api/v9/channels/{channel}/messages", send_message),
-                web.post("/api/v9/users/@me/channels", open_dm), web.get("/gateway/", gateway), web.get("/stats", stats)])
+                web.post("/api/v9/users/@me/channels", open_dm), web.get("/gateway/", gateway), web.get("/stats", stats),
+                web.get("/cdn/{path:.+}", picture), web.get("/api/v9/sticker-packs", sticker_packs)])
 web.run_app(app, host="127.0.0.1", port=PORT, ssl_context=context, print=None)

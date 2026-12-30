@@ -52,9 +52,13 @@ fn message_menu(s: AppState, t: Chrome, mut v: ui.View<Action>) {
                 for sign in REACTIONS {
                     let style = v.style(ui.Style {
                         bg: .Some(if enabled(s, "reaction:${id}:${sign}") { t.mention_bg } else { t.panel }), hover_bg: .Some(t.selected),
-                        color: .Some(t.ink), radius: 16.0, pad: ui.Insets.zero(), text_align: .Some(.Center), text_trim: .Cap, font: ui.Font.sized(16.0, ui.FACE_REGULAR),
+                        radius: 16.0,
                     })
-                    v.button_box(sign, sign, .Fixed(32.0), .Fixed(32.0), style, .React(id, sign.clone()))
+                    v.row(sign, ui.Box { w: .Fixed(32.0), h: .Fixed(32.0), style, align: .Center, justify: .Center }) { mut v =>
+                        v.on_click(.React(id, sign.clone()))
+                        v.describe_label("React with ${sign}")
+                        sign_view(s, mut v, sign, 18.0, t)
+                    }
                 }
             }
             if own { menu_item(mut v, "edit", "Edit Message", .Edit, false, t, .Edit(id)) }

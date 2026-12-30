@@ -15,7 +15,8 @@ fn clock_text(s: AppState, timestamp: i64) -> str {
     }
 }
 
-struct Span { text: str, mark: Mark, width: f32 }
+/// `source` names the picture of an emoji.
+struct Span { text: str, mark: Mark, width: f32, source: str = "" }
 
 fn mark_font(mark: Mark, size: f32) -> ui.Font {
     match mark {
@@ -31,10 +32,15 @@ fn mark_pad(mark: Mark) -> f32 {
     match mark { .Code => 4.0, .Mention | .Spoiler => 2.0, _ => 0.0 }
 }
 
-pub fn markdown_view(content: str, id: i64, revealed: bool, width: f32, t: Chrome, mut v: ui.View<Action>) {
-    let parts = markdown(content)
+pub fn markdown_view(s: AppState, content: str, id: i64, revealed: bool, width: f32, t: Chrome, mut v: ui.View<Action>) {
+    let pictures = has_glyphs(content)
+    let (plain, emotes) = if pictures { lift_emotes(content) } else { (content.clone(), Vec.new<Piece>()) }
+    let big = pictures && only_glyphs(plain, emotes)
+    let parts = markdown(plain)
+    let glyph = if big { 48.0 } else { (t.size * 1.375).round() }
     let line_h = std.num.max(bloodycord.tokens.LINE_MESSAGE, (t.size * 1.3).round())
-    if parts.len() == 1 && parts[0].mark == .Text {
+    if pictures { line_h = std.num.max(line_h, glyph + (if big { 4.0 } else { 1.0 })) }
+    if !pictures && parts.len() == 1 && parts[0].mark == .Text {
         let font = ui.Font.sized(t.size, FACE_REGULAR)
         font.line_height = line_h
         font.trim_line_height = false
@@ -48,7 +54,7 @@ pub fn markdown_view(content: str, id: i64, revealed: bool, width: f32, t: Chrom
         let row: u64 = 0
         for part in parts {
             if part.mark == .CodeBlock {
-                if !line.is_empty() { text_line(mut v, row, line, id, revealed, line_h, t); row += 1; line = []; used = 0.0 }
+                if !line.is_empty() { text_line(s, mut v, row, line, id, revealed, line_h, glyph, t); row += 1; line = []; used = 0.0 }
                 code_block(mut v, row, part.text.trim(), t)
                 row += 1
                 continue
@@ -57,15 +63,33 @@ pub fn markdown_view(content: str, id: i64, revealed: bool, width: f32, t: Chrom
             let pad = mark_pad(part.mark) * 2.0
             let segments = part.text.split("\n")
             for k in 0..segments.len() {
-                if k > 0 { text_line(mut v, row, line, id, revealed, line_h, t); row += 1; line = []; used = 0.0 }
+                if k > 0 { text_line(s, mut v, row, line, id, revealed, line_h, glyph, t); row += 1; line = []; used = 0.0 }
                 let run = ""
                 let run_w: f32 = 0.0
-                for word in words_of(segments[k]) {
+                for piece in word_pieces(s, segments[k], emotes, if big { BIG_GLYPH_PX } else { GLYPH_PX }) {
+                    if !piece.source.is_empty() {
+                        if !run.is_empty() {
+                            line.push(Span { text: run.clone(), mark: part.mark, width: run_w })
+                            used += run_w + pad
+                            run = ""
+                            run_w = 0.0
+                        }
+                        if used + glyph + 2.0 > width && used > 0.0 {
+                            text_line(s, mut v, row, line, id, revealed, line_h, glyph, t)
+                            row += 1
+                            line = []
+                            used = 0.0
+                        }
+                        line.push(Span { text: piece.text.clone(), mark: part.mark, width: glyph + 2.0, source: piece.source.clone() })
+                        used += glyph + 2.0
+                        continue
+                    }
+                    let word = piece.text
                     let joined = "${run}${word}"
                     let joined_w = v.measure_text(joined, font)
                     if used + pad + joined_w > width && (used > 0.0 || !run.is_empty()) {
                         if !run.is_empty() { line.push(Span { text: run.clone(), mark: part.mark, width: run_w }) }
-                        text_line(mut v, row, line, id, revealed, line_h, t)
+                        text_line(s, mut v, row, line, id, revealed, line_h, glyph, t)
                         row += 1
                         line = []
                         used = 0.0
@@ -82,8 +106,22 @@ pub fn markdown_view(content: str, id: i64, revealed: bool, width: f32, t: Chrom
                 }
             }
         }
-        if !line.is_empty() { text_line(mut v, row, line, id, revealed, line_h, t) }
+        if !line.is_empty() { text_line(s, mut v, row, line, id, revealed, line_h, glyph, t) }
     }
+}
+
+/// Words, with every emoji whose picture is ready on its own. Until then an emoji stays as text.
+fn word_pieces(s: AppState, text: str, emotes: Vec<Piece>, side: u32) -> Vec<Piece> {
+    let out: Vec<Piece> = []
+    for word in words_of(text) {
+        if !has_glyphs(word) { out.push(Piece { text: word.clone() }); continue }
+        for piece in pieces(word, emotes) {
+            let custom = piece.source.starts_with("emojis/")
+            if piece.source.is_empty() || (!custom && picture(s, picture_key(piece.source, side, false)) is .None) { out.push(Piece { text: piece.text.clone() }) }
+            else { out.push(Piece { text: if custom { ":emoji:" } else { piece.text.clone() }, source: picture_key(piece.source, side, false) }) }
+        }
+    }
+    out
 }
 
 /// Splits after each space, so every word keeps its trailing space.
@@ -100,7 +138,7 @@ fn words_of(text: str) -> Vec<str> {
     out
 }
 
-fn text_line(mut v: ui.View<Action>, row: u64, spans: Vec<Span>, id: i64, revealed: bool, line_h: f32, t: Chrome) {
+fn text_line(s: AppState, mut v: ui.View<Action>, row: u64, spans: Vec<Span>, id: i64, revealed: bool, line_h: f32, glyph: f32, t: Chrome) {
     v.row("line-${row}", ui.Box { h: .Fixed(line_h), align: .Center }) { mut v =>
         for i in 0..spans.len() {
             let span = spans[i]
@@ -118,7 +156,7 @@ fn text_line(mut v: ui.View<Action>, row: u64, spans: Vec<Span>, id: i64, reveal
             font.trim_line_height = false
             let box = v.style(ui.Style { bg: .Some(bg), radius: 4.0, pad: ui.Insets.xy(pad, 0.0) })
             let text = v.style(ui.Style { color: .Some(color), font })
-            v.row("span-${i}", ui.Box { w: .Fixed(span.width + pad * 2.0), h: .Fixed(line_h), style: box }) { mut v =>
+            v.row("span-${i}", ui.Box { w: .Fixed(span.width + pad * 2.0), h: .Fixed(line_h), style: box, align: .Center }) { mut v =>
                 if span.mark == .Underline {
                     let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(0.0, line_h * 0.82, span.width, 1.0), fill: color })
                 }
@@ -133,7 +171,12 @@ fn text_line(mut v: ui.View<Action>, row: u64, spans: Vec<Span>, id: i64, reveal
                     v.on_click(.Copy(span.text.trim()))
                     v.describe_label("Copy link")
                 }
-                v.text_box("text", span.text, .Fill, .Fixed(line_h), text)
+                if span.source.is_empty() { v.text_box("text", span.text, .Fill, .Fixed(line_h), text) }
+                else if !hidden && picture(s, span.source) is .Some(found) {
+                    let scale = glyph / std.num.max(found.w, found.h)
+                    v.image("glyph", ui.Size { w: found.w * scale, h: found.h * scale }, found.id)
+                    v.describe_label(span.text)
+                }
             }
         }
     }

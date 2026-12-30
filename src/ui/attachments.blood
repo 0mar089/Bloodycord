@@ -1,0 +1,160 @@
+/// Pictures, files, stickers and link previews under a message, and the picture viewer.
+namespace bloodycord
+
+const EMBED_W: f32 = 432.0
+const EMBED_PICTURE_W: f32 = 400.0
+const TILE_W: f32 = 273.0
+const TILE_GAP: f32 = 4.0
+
+/// Pages come from messages, so only web addresses may reach the browser.
+fn is_web(page: str) -> bool { page.starts_with("https://") || page.starts_with("http://") }
+
+/// A picture cut to rounded corners, on a quiet ground while it loads.
+pub fn picture_box(mut v: ui.View<Action>, key: str, found: Option<Picture>, w: f32, h: f32, radius: f32, ground: ui.Color) {
+    let frame = v.style(ui.Style { bg: .Some(if found is .None { ground } else { ui.Color.clear() }), radius, clip_children: true })
+    v.stack(key, ui.Box { w: .Fixed(w), h: .Fixed(h), style: frame }) { mut v =>
+        if found is .Some(shown) { v.image("image", ui.Size { w, h }, shown.id) }
+    }
+}
+
+fn shown_size(item: bloodycord.models.CachedMedia, found: Option<Picture>, most_w: f32, most_h: f32) -> (f32, f32) {
+    if item.w <= 0 { if found is .Some(p) { return fit(p.w.to_i64(), p.h.to_i64(), most_w, most_h) } }
+    fit(item.w, item.h, most_w, most_h)
+}
+
+pub fn media_view(s: AppState, id: i64, items: Vec<bloodycord.models.CachedMedia>, room: f32, t: Chrome, mut v: ui.View<Action>) {
+    let places: Vec<u64> = []
+    for i in 0..items.len() { if is_picture(items[i]) { places.push(i) } }
+    if places.len() == 1 {
+        let item = items[places[0]]
+        let key = media_key(item, PICTURE_W, PICTURE_H)
+        let (w, h) = shown_size(item, picture(s, key), std.num.min(PICTURE_W, room), PICTURE_H)
+        v.spacer("picture-gap", .Fill, .Fixed(4.0))
+        shot(s, id, places[0], item, key, w, h, t, mut v)
+    } else if places.len() > 1 {
+        let side = std.num.min(TILE_W, (room - TILE_GAP) / 2.0)
+        let i: u64 = 0
+        while i < places.len() {
+            v.spacer("tiles-gap-${i}", .Fill, .Fixed(TILE_GAP))
+            v.row("tiles-${i}", ui.Box { h: .Fixed(side), gap: TILE_GAP }) { mut v =>
+                for k in i..std.num.min(i + 2, places.len()) {
+                    let item = items[places[k]]
+                    shot(s, id, places[k], item, tile_key(item), side, side, t, mut v)
+                }
+            }
+            i += 2
+        }
+    }
+    for i in 0..items.len() {
+        let item = items[i]
+        match item.kind {
+            "file" => file_card(mut v, "file-${i}", item.name, item.note, item.page, t)
+            "sticker" => sticker_view(s, i, item, t, mut v)
+            "embed" | "card" => embed_view(s, i, item, room, t, mut v)
+            _ => ()
+        }
+    }
+}
+
+fn shot(s: AppState, id: i64, place: u64, item: bloodycord.models.CachedMedia, key: str, w: f32, h: f32, t: Chrome, mut v: ui.View<Action>) {
+    let hidden = item.note == "spoiler" && s.reveal != id
+    v.stack("shot-${place}", ui.Box { w: .Fixed(w), h: .Fixed(h) }) { mut v =>
+        picture_box(mut v, "face", if hidden { Option<Picture>.None } else { picture(s, key) }, w, h, 8.0, t.panel)
+        let clear = v.style(ui.Style { bg: .Some(ui.Color.clear()) })
+        v.row("press", ui.Box { w: .Fixed(w), h: .Fixed(h), style: clear, align: .Center, justify: .Center }) { mut v =>
+            v.on_click(if hidden { .Reveal(id) } else if item.kind == "video" && is_web(item.page) { .OpenPage(item.page.clone()) } else { .ViewPicture(id, place) })
+            v.describe_label(if hidden { "Spoiler, click to reveal" } else { "Open ${item.name}" })
+            if hidden || item.kind == "video" {
+                let pill = v.style(ui.Style { bg: .Some(ui.Color.from_rgb(0x000000, 0.7)), radius: 16.0, pad: ui.Insets.xy(12.0, 0.0) })
+                v.row("pill", ui.Box { w: .Hug, h: .Fixed(32.0), style: pill, align: .Center, gap: 6.0 }) { mut v =>
+                    line_text(mut v, "text", if hidden { "SPOILER" } else { "Play in browser" }, .Hug, rgb(0xffffff), 14.0, FACE_SEMIBOLD, 18.0)
+                }
+            }
+        }
+    }
+}
+
+fn sticker_view(s: AppState, i: u64, item: bloodycord.models.CachedMedia, t: Chrome, mut v: ui.View<Action>) {
+    if item.url.is_empty() { file_card(mut v, "sticker-${i}", item.name, "Animated sticker", "", t); return }
+    let found = picture(s, sticker_key(item.url))
+    let (w, h) = if found is .Some(p) { fit(p.w.to_i64(), p.h.to_i64(), 160.0, 160.0) } else { (160.0f32, 160.0f32) }
+    picture_box(mut v, "sticker-${i}", found, w, h, 0.0, ui.Color.clear())
+    v.describe_label("Sticker: ${item.name}")
+}
+
+pub fn file_card(mut v: ui.View<Action>, key: str, name: str, note: str, page: str, t: Chrome) {
+    let card = v.style(ui.Style { bg: .Some(t.panel), border: .Some(t.edge), border_w: 1.0, radius: 8.0, pad: ui.Insets.all(12.0) })
+    v.spacer("${key}-gap", .Fill, .Fixed(4.0))
+    v.row(key, ui.Box { w: .Fixed(EMBED_W), h: .Fixed(58.0), style: card, align: .Center, gap: 12.0 }) { mut v =>
+        if is_web(page) { v.on_click(.OpenPage(page.clone())); v.describe_label("Open ${name} in the browser") }
+        icon(mut v, "mark", .File, 30.0, t.dim)
+        v.col("texts", ui.Box {}) { mut v =>
+            line_text(mut v, "name", clip_text(name, 48), .Fill, if is_web(page) { t.link } else { t.ink }, 14.0, FACE_REGULAR, 18.0)
+            if !note.is_empty() { line_text(mut v, "note", note, .Fill, t.muted, 12.0, FACE_REGULAR, 16.0) }
+        }
+        if is_web(page) { icon(mut v, "open", .Download, 20.0, t.dim) }
+    }
+}
+
+fn embed_view(s: AppState, i: u64, item: bloodycord.models.CachedMedia, room: f32, t: Chrome, mut v: ui.View<Action>) {
+    let width = std.num.min(EMBED_W, room)
+    let card = v.style(ui.Style { bg: .Some(t.panel), radius: 4.0, clip_children: true })
+    v.spacer("embed-gap-${i}", .Fill, .Fixed(4.0))
+    v.row("embed-${i}", ui.Box { w: .Fixed(width), style: card }) { mut v =>
+        let bar = surface(mut v, t.edge, 0.0, 0.0)
+        v.rect("bar", ui.Box { w: .Fixed(4.0), h: .Fill, style: bar })
+        let inner = v.style(ui.Style { pad: ui.Insets.all(12.0) })
+        v.row("body", ui.Box { style: inner, gap: 12.0 }) { mut v =>
+            v.col("texts", ui.Box { gap: 6.0 }) { mut v =>
+                if !item.name.is_empty() {
+                    let link = is_web(item.page)
+                    let title = v.style(ui.Style { color: .Some(if link { t.link } else { t.ink }), font: ui.Font.sized(15.0, FACE_SEMIBOLD) })
+                    v.col("title-box", ui.Box {}) { mut v =>
+                        if link { v.on_click(.OpenPage(item.page.clone())); v.describe_label("Open ${item.name} in the browser") }
+                        v.text("title", item.name, title)
+                    }
+                }
+                if !item.note.is_empty() {
+                    let font = ui.Font.sized(14.0, FACE_REGULAR)
+                    font.line_height = 18.0
+                    font.trim_line_height = false
+                    let words = v.style(ui.Style { color: .Some(t.ink), font })
+                    let cut = item.note.floor_char_boundary(std.num.min(item.note.len(), 350))
+                    v.text("note", if cut < item.note.len() { "${item.note[0..cut]}…" } else { item.note.clone() }, words)
+                }
+                if item.kind == "embed" && !item.url.is_empty() {
+                    let (w, h) = fit(item.w, item.h, width - 28.0, 300.0)
+                    picture_box(mut v, "picture", picture(s, media_key(item, EMBED_PICTURE_W, 300.0)), w, h, 4.0, t.raised)
+                }
+            }
+            if item.kind == "card" && !item.url.is_empty() {
+                let (w, h) = fit(item.w, item.h, 80.0, 80.0)
+                picture_box(mut v, "thumb", picture(s, media_key(item, 80.0, 80.0)), w, h, 4.0, t.raised)
+            }
+        }
+    }
+}
+
+/// The open picture over everything else.
+pub fn picture_viewer(s: AppState, t: Chrome, mut v: ui.View<Action>) {
+    let .Some((id, place)) = s.viewing else { return }
+    let items = s.media.lookup(id) ?? []
+    if place >= items.len() { return }
+    let item = items[place]
+    let layer = v.style(ui.Style { overlay: true, fade_enter: t.motion, fade_exit: t.motion })
+    v.stack("viewer", ui.Box { h: .Fill, style: layer }) { mut v =>
+        v.key(.Escape, ui.Mods {}, .Close)
+        backdrop(mut v, 0.85, .Close)
+        let center = v.style(ui.Style { blocks_input: false })
+        v.col("place", ui.Box { h: .Fill, style: center, align: .Center, justify: .Center, gap: 8.0 }) { mut v =>
+            // The timeline's copy stands in until the large one arrives.
+            let found = match picture(s, viewer_key(item)) { .Some(p) => Option<Picture>.Some(p), .None => picture(s, media_key(item, PICTURE_W, PICTURE_H)) }
+            let (w, h) = shown_size(item, found, v.vp().w - 120.0, v.vp().h - 160.0)
+            picture_box(mut v, "picture", found, w, h, 4.0, t.panel)
+            v.row("foot", ui.Box { w: .Hug, h: .Fixed(32.0), align: .Center, gap: 12.0 }) { mut v =>
+                line_text(mut v, "name", clip_text(item.name, 60), .Hug, rgb(0xffffff), 14.0, FACE_MEDIUM, 18.0)
+                if is_web(item.page) { control(mut v, "open", "Open in browser", .Hug, t, false, .OpenPage(item.page.clone())) }
+            }
+        }
+    }
+}

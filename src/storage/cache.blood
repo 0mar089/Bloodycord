@@ -48,18 +48,33 @@ pub fn prepare_local() needs { sql.Db } fails { sql.Error } {
             up: "ALTER TABLE channels ADD COLUMN position INTEGER NOT NULL DEFAULT 0; ALTER TABLE channels ADD COLUMN parent INTEGER NOT NULL DEFAULT 0; CREATE TABLE people(id INTEGER PRIMARY KEY, name TEXT NOT NULL, relation INTEGER NOT NULL DEFAULT 0);",
         },
     ])?
+    // The triggers remove pictures with their message or server, whoever deletes it.
+    let _ = sql.migrate([
+        sql.Migration {
+            version: 6,
+            name: "pictures",
+            up: "ALTER TABLE people ADD COLUMN avatar TEXT NOT NULL DEFAULT ''; ALTER TABLE channels ADD COLUMN icon TEXT NOT NULL DEFAULT '';
+                CREATE TABLE media(message_id INTEGER NOT NULL, position INTEGER NOT NULL, kind TEXT NOT NULL, name TEXT NOT NULL, note TEXT NOT NULL, url TEXT NOT NULL, page TEXT NOT NULL, w INTEGER NOT NULL, h INTEGER NOT NULL, PRIMARY KEY(message_id, position));
+                CREATE TABLE emotes(id INTEGER PRIMARY KEY, server_id INTEGER NOT NULL, name TEXT NOT NULL, animated INTEGER NOT NULL);
+                CREATE TABLE stickers(id INTEGER PRIMARY KEY, server_id INTEGER NOT NULL, name TEXT NOT NULL, format INTEGER NOT NULL);
+                CREATE TRIGGER messages_media AFTER DELETE ON messages BEGIN DELETE FROM media WHERE message_id=OLD.id; END;
+                CREATE TRIGGER servers_pictures AFTER DELETE ON servers BEGIN DELETE FROM emotes WHERE server_id=OLD.id; DELETE FROM stickers WHERE server_id=OLD.id; END;",
+        },
+    ])?
 }
 
 pub fn refresh_navigation(mut s: AppState) needs { sql.Db } fails { sql.Error } {
     load_previews(mut s)?
     let edge = bloodycord.discord.FIRST_SNOWFLAKE
+    s.emotes = sql"SELECT id,server_id,name,animated FROM emotes ORDER BY server_id,id".query_as<bloodycord.models.CachedEmote>()?
+    s.stickers = sql"SELECT id,server_id,name,format FROM stickers ORDER BY server_id,id".query_as<bloodycord.models.CachedSticker>()?
     if linked(s) {
         s.servers = sql"SELECT id,name,icon_url FROM servers WHERE id >= $edge ORDER BY id".query_as<bloodycord.models.CachedServer>()?
-        s.channels = sql"SELECT id,server_id,name,type AS channel_type,position,parent FROM channels WHERE id >= $edge ORDER BY CASE type WHEN 'voice' THEN 1 ELSE 0 END,position,id".query_as<bloodycord.models.CachedChannel>()?
+        s.channels = sql"SELECT id,server_id,name,type AS channel_type,position,parent,icon FROM channels WHERE id >= $edge ORDER BY CASE type WHEN 'voice' THEN 1 ELSE 0 END,position,id".query_as<bloodycord.models.CachedChannel>()?
         return
     }
     s.servers = sql"SELECT id,name,icon_url FROM servers WHERE id > 0 AND id < $edge ORDER BY id".query_as<bloodycord.models.CachedServer>()?
-    s.channels = sql"SELECT id,server_id,name,type AS channel_type,position,parent FROM channels WHERE id < $edge ORDER BY CASE WHEN server_id < 0 THEN -id ELSE id END,id".query_as<bloodycord.models.CachedChannel>()?
+    s.channels = sql"SELECT id,server_id,name,type AS channel_type,position,parent,icon FROM channels WHERE id < $edge ORDER BY CASE WHEN server_id < 0 THEN -id ELSE id END,id".query_as<bloodycord.models.CachedChannel>()?
 }
 
 /// Clears unread state for one channel.
@@ -104,6 +119,8 @@ pub fn select_channel(mut s: AppState, id: i64) needs { sql.Db } fails { sql.Err
             s.highlight = 0
             s.picker = .Closed
             s.rows.clear()
+            s.uploads = []
+            s.viewing = .None
             s.follow = true
             mark_read(mut s, id)?
             s.cache_start = 0
@@ -127,11 +144,23 @@ pub fn read_window(mut s: AppState, position: i64, invalidate: bool) needs { sql
         let limit = visible + 50
         s.rows = sql"SELECT id,channel_id,author_id,content,timestamp FROM messages WHERE channel_id=$channel ORDER BY id LIMIT $limit OFFSET $start".query_as<bloodycord.models.CachedMessage>()?
         s.cache_start = start
+        load_media(mut s)?
     }
     if channel_is_direct(s, channel) && s.cache_start + s.rows.len().to_i64() >= s.total && !s.rows.is_empty() {
         s.previews.insert(channel, s.rows[s.rows.len() - 1].content.clone())
     }
     s.revisions += 1
+}
+
+fn load_media(mut s: AppState) needs { sql.Db } fails { sql.Error } {
+    s.media = Map.new()
+    if s.rows.is_empty() { return }
+    let channel = s.channel
+    let first = s.rows[0].id
+    let last = s.rows[s.rows.len() - 1].id
+    for item in sql"SELECT a.message_id,a.kind,a.name,a.note,a.url,a.page,a.w,a.h FROM media a JOIN messages m ON m.id=a.message_id WHERE m.channel_id=$channel AND a.message_id BETWEEN $first AND $last ORDER BY a.message_id,a.position".query_as<bloodycord.models.CachedMedia>()? {
+        s.media.push_entry(item.message_id, item.clone())
+    }
 }
 
 pub fn put_message(channel: i64, author: i64, content: str) -> i64 needs { sql.Db } fails { sql.Error } {

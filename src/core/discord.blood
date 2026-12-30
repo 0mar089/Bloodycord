@@ -21,14 +21,34 @@ pub fn Relation.code(r: Relation) -> i64 {
     match r { .None => 0, .Friend => 1, .Blocked => 2, .Incoming => 3, .Outgoing => 4 }
 }
 
+/// `avatar` and the other pictures are paths inside Discord's CDN, or empty.
 @derive(Eq, Show)
-pub struct Person { pub id: i64, pub name: str }
+pub struct Person { pub id: i64, pub name: str, pub avatar: str = "" }
 @derive(Eq, Show)
 pub struct Friend { pub person: Person, pub relation: Relation }
 @derive(Eq, Show)
-pub struct Channel { pub id: i64, pub server: i64, pub name: str, pub kind: str, pub position: i64, pub parent: i64 }
+pub struct Channel { pub id: i64, pub server: i64, pub name: str, pub kind: str, pub position: i64, pub parent: i64, pub icon: str = "" }
 @derive(Eq, Show)
-pub struct Server { pub id: i64, pub name: str, pub channels: Vec<Channel> }
+pub struct Emote { pub id: i64, pub name: str, pub animated: bool }
+/// Format 1 is PNG, 2 APNG, 3 Lottie and 4 GIF.
+@derive(Eq, Show)
+pub struct Sticker { pub id: i64, pub name: str, pub format: i64 }
+@derive(Eq, Show)
+pub struct Server {
+    pub id: i64, pub name: str, pub channels: Vec<Channel>, pub icon: str = "",
+    pub emotes: Vec<Emote> = [], pub stickers: Vec<Sticker> = [],
+}
+/// Something shown under a message. `kind` is image, video, file, sticker, embed or card.
+/// An embed has a wide picture and a card a small one.
+@derive(Eq, Show)
+pub struct Media {
+    pub kind: str, pub name: str, pub note: str = "",
+    /// Picture to draw, only from Discord's own hosts.
+    pub url: str = "",
+    /// Page that a click opens.
+    pub page: str = "",
+    pub w: i64 = 0, pub h: i64 = 0,
+}
 @derive(Eq, Show)
 pub struct Message {
     pub id: i64,
@@ -37,18 +57,22 @@ pub struct Message {
     pub content: str,
     /// Id of the message this one replies to, or 0.
     pub reply: i64 = 0,
+    pub media: Vec<Media> = [],
 }
 @derive(Eq, Show)
-pub struct Ready { pub me: Person, pub servers: Vec<Server>, pub directs: Vec<Channel>, pub friends: Vec<Friend>, pub people: Vec<Person> }
+pub struct Ready { pub me: Person, pub servers: Vec<Server>, pub directs: Vec<Channel>, pub friends: Vec<Friend>, pub people: Vec<Person>, pub premium: bool = false }
 
 pub enum Event {
     Ready(Ready),
     ServerAdded(Server),
     ServerRemoved(i64),
+    ServerRenamed { id: i64, name: str, icon: str },
+    EmotesSaved { server: i64, list: Vec<Emote> },
+    StickersSaved { server: i64, list: Vec<Sticker> },
     ChannelSaved(Channel),
     ChannelRemoved(i64),
     MessageAdded(Message),
-    MessageEdited { id: i64, content: str },
+    MessageEdited { id: i64, content: str, media: Vec<Media> },
     MessageRemoved(i64),
     FriendSaved(Friend),
     FriendRemoved(i64),
@@ -81,8 +105,46 @@ fn bits_of(c: std.json.Cursor, key: str) -> u64 fails { std.json.Bad } {
 pub fn person(c: std.json.Cursor) -> Person fails { std.json.Bad } {
     let name = c.opt_str("global_name")? ?? ""
     if name.is_empty() { name = c.opt_str("username")? ?? "Unknown user" }
-    Person { id: id_of(c, "id")?, name }
+    let id = id_of(c, "id")?
+    Person { id, name, avatar: picture(c, "avatar", "avatars", id)? }
 }
+
+fn picture(c: std.json.Cursor, key: str, folder: str, id: i64) -> str fails { std.json.Bad } {
+    let hash = c.opt_str(key)? ?? ""
+    if hash.is_empty() { "" } else { "${folder}/${id}/${hash}" }
+}
+
+fn emotes(c: std.json.Cursor) -> Vec<Emote> fails { std.json.Bad } {
+    let out: Vec<Emote> = []
+    each<std.json.Bad>(c, "emojis") { item =>
+        if item.bool_or("available", true)? {
+            out.push(Emote { id: id_of(item, "id")?, name: item.opt_str("name")? ?? "emoji", animated: item.bool_or("animated", false)? })
+        }
+    }?
+    out
+}
+
+fn stickers(c: std.json.Cursor, key: str) -> Vec<Sticker> fails { std.json.Bad } {
+    let out: Vec<Sticker> = []
+    each<std.json.Bad>(c, key) { item =>
+        if item.bool_or("available", true)? {
+            out.push(Sticker { id: id_of(item, "id")?, name: item.str_or("name", "sticker")?, format: item.i64_or("format_type", 1)? })
+        }
+    }?
+    out
+}
+
+/// The stickers that Discord gives to everyone.
+pub fn sticker_packs(body: [u8]) -> Vec<Sticker> fails { std.json.Bad } {
+    let out: Vec<Sticker> = []
+    each<std.json.Bad>(std.json.Cursor.new(body), "sticker_packs") { pack => for found in stickers(pack, "stickers")? { out.push(found.clone()) } }?
+    out
+}
+
+/// The person's picture, or the one Discord gives to people without any.
+pub fn face(who: Person) -> str { if who.avatar.is_empty() { default_face(who.id) } else { who.avatar.clone() } }
+
+pub fn default_face(id: i64) -> str { "embed/avatars/${(id >> 22) % 6}.png" }
 
 fn channel_kind(code: u64) -> str {
     match code {
@@ -110,21 +172,24 @@ fn direct_channel(c: std.json.Cursor, people: Vec<Person>) -> Option<Channel> fa
     let kind = channel_kind(c.u64_or("type", 99)?)
     if kind != "dm" && kind != "group" { return .None }
     let names: Vec<str> = []
+    let faces: Vec<str> = []
     each<std.json.Bad>(c, "recipients") { user =>
         let who = person(user)?
+        faces.push(face(who))
         names.push(who.name.clone())
     }?
     each<std.json.Bad>(c, "recipient_ids") { item =>
         let id = std.num.parse_i64(item.as_str()?) catch { _ => 0i64 }
-        for known in people { if known.id == id { names.push(known.name.clone()) } }
+        for known in people { if known.id == id { names.push(known.name.clone()); faces.push(face(known)) } }
     }?
     let name = c.opt_str("name")? ?? ""
     if name.is_empty() { name = std.text.join(names, ", ") }
     if name.is_empty() { name = "Direct message" }
     let id = id_of(c, "id")?
+    let icon = if kind == "group" { picture(c, "icon", "channel-icons", id)? } else if faces.is_empty() { "" } else { faces[0].clone() }
     // The newest conversation sorts first.
     let last = id_of(c, "last_message_id")?
-    .Some(Channel { id, server: DIRECT_SERVER, name, kind, position: -std.num.max(id, last), parent: 0 })
+    .Some(Channel { id, server: DIRECT_SERVER, name, kind, position: -std.num.max(id, last), parent: 0, icon })
 }
 
 /// The channel Discord returns when a direct message is opened.
@@ -192,7 +257,7 @@ pub fn server(guild: std.json.Cursor, me: i64) -> Option<Server> fails { std.jso
             if visible { channels.push(channel) }
         }
     }?
-    .Some(Server { id, name: props.str_or("name", "Server")?, channels })
+    .Some(Server { id, name: props.str_or("name", "Server")?, channels, icon: picture(props, "icon", "icons", id)?, emotes: emotes(guild)?, stickers: stickers(guild, "stickers")? })
 }
 
 fn friend(c: std.json.Cursor, people: Vec<Person>) -> Friend fails { std.json.Bad } {
@@ -200,13 +265,15 @@ fn friend(c: std.json.Cursor, people: Vec<Person>) -> Friend fails { std.json.Ba
     if c.opt_field("user")? is .Some(user) { return Friend { person: person(user)?, relation } }
     let id = id_of(c, "user_id")?
     if id == 0 { id = id_of(c, "id")? }
-    let name = "Unknown user"
-    for known in people { if known.id == id { name = known.name.clone() } }
-    Friend { person: Person { id, name }, relation }
+    let who = Person { id, name: "Unknown user" }
+    for known in people { if known.id == id { who = known.clone() } }
+    Friend { person: who, relation }
 }
 
 pub fn ready(c: std.json.Cursor) -> Ready fails { std.json.Bad } {
-    let me = person(c.field("user")?)?
+    let user = c.field("user")?
+    let me = person(user)?
+    let premium = user.u64_or("premium_type", 0) catch { _ => 0u64 }
     let people: Vec<Person> = []
     each<std.json.Bad>(c, "users") { user => people.push(person(user)?) }?
     let servers: Vec<Server> = []
@@ -215,7 +282,7 @@ pub fn ready(c: std.json.Cursor) -> Ready fails { std.json.Bad } {
     each<std.json.Bad>(c, "private_channels") { item => if direct_channel(item, people)? is .Some(found) { directs.push(found) } }?
     let friends: Vec<Friend> = []
     each<std.json.Bad>(c, "relationships") { item => friends.push(friend(item, people)?) }?
-    Ready { me, servers, directs, friends, people }
+    Ready { me, servers, directs, friends, people, premium: premium > 0 }
 }
 
 /// Readable text for a message: mentions use names, and files and embeds become short lines.
@@ -229,11 +296,71 @@ fn content(c: std.json.Cursor) -> str fails { std.json.Bad } {
         if !text.is_empty() { text.push("\n") }
         text.push("[file: ${file.str_or("filename", "file")?}]")
     }?
+    each<std.json.Bad>(c, "sticker_items") { item =>
+        if !text.is_empty() { text.push("\n") }
+        text.push("[sticker: ${item.str_or("name", "sticker")?}]")
+    }?
     if text.is_empty() {
         let kind = c.u64_or("type", 0)?
-        text = if kind == 7 { "joined the server" } else if kind != 0 && kind != 19 { "[system message]" } else { "[embed or sticker]" }
+        text = if kind == 7 { "joined the server" } else if kind != 0 && kind != 19 { "[system message]" } else { "[embed]" }
     }
     text
+}
+
+/// Only Discord's proxy may serve a picture, so other sites never see the reader's address.
+fn proxied(c: std.json.Cursor) -> str fails { std.json.Bad } {
+    let url = c.opt_str("proxy_url")? ?? ""
+    if url.starts_with("https://") { url } else { "" }
+}
+
+fn size_text(bytes: i64) -> str {
+    if bytes >= 1_048_576 { "${bytes / 1_048_576}.${bytes % 1_048_576 * 10 / 1_048_576} MB" }
+    else if bytes >= 1024 { "${bytes / 1024} KB" }
+    else { "${bytes} bytes" }
+}
+
+fn embed(c: std.json.Cursor) -> Option<Media> fails { std.json.Bad } {
+    let kind = c.opt_str("type")? ?? "rich"
+    let page = c.opt_str("url")? ?? ""
+    let title = c.opt_str("title")? ?? ""
+    if title.is_empty() { if c.opt_field("author")? is .Some(author) { title = author.opt_str("name")? ?? "" } }
+    if title.is_empty() { if c.opt_field("provider")? is .Some(provider) { title = provider.opt_str("name")? ?? "" } }
+    let found = Media { kind: "embed", name: title, note: c.opt_str("description")? ?? "", page }
+    let large = c.opt_field("image")?
+    let shown = if large is .None { c.opt_field("thumbnail")? } else { large }
+    if shown is .Some(view) {
+        found.url = proxied(view)?
+        found.w = view.i64_or("width", 0)?
+        found.h = view.i64_or("height", 0)?
+        if large is .None && (kind == "rich" || kind == "link") { found.kind = "card" }
+        if kind == "image" || kind == "gifv" { found.kind = "image"; found.name = "picture"; found.note = "" }
+    }
+    if found.name.is_empty() && found.note.is_empty() && found.url.is_empty() { .None } else { .Some(found) }
+}
+
+fn media(c: std.json.Cursor) -> Vec<Media> fails { std.json.Bad } {
+    let out: Vec<Media> = []
+    each<std.json.Bad>(c, "attachments") { file =>
+        let name = file.str_or("filename", "file")?
+        let kind = file.opt_str("content_type")? ?? ""
+        let w = file.i64_or("width", 0) catch { _ => 0i64 }
+        let h = file.i64_or("height", 0) catch { _ => 0i64 }
+        let url = proxied(file)?
+        let drawn = w > 0 && h > 0 && !url.is_empty()
+        let shown = if drawn && kind.starts_with("image/") { "image" } else if drawn && kind.starts_with("video/") { "video" } else { "file" }
+        let note = if name.starts_with("SPOILER_") { "spoiler" } else { size_text(file.i64_or("size", 0)?) }
+        out.push(Media { kind: shown, name, note, url, page: file.opt_str("url")? ?? "", w, h })
+    }?
+    for found in stickers(c, "sticker_items")? {
+        out.push(Media { kind: "sticker", name: found.name.clone(), url: sticker_picture(found.id, found.format), w: 160, h: 160 })
+    }
+    each<std.json.Bad>(c, "embeds") { item => if embed(item)? is .Some(found) { out.push(found) } }?
+    out
+}
+
+/// Lottie stickers are drawings that Bloodycord cannot render yet, so they have no picture.
+pub fn sticker_picture(id: i64, format: i64) -> str {
+    match format { 3 => "", 4 => "https://media.discordapp.net/stickers/${id}.gif", _ => "stickers/${id}.png" }
 }
 
 pub fn message(c: std.json.Cursor) -> Message fails { std.json.Bad } {
@@ -242,7 +369,7 @@ pub fn message(c: std.json.Cursor) -> Message fails { std.json.Bad } {
     if c.u64_or("type", 0)? == 19 {
         if c.opt_field("message_reference")? is .Some(reference) { reply = id_of(reference, "message_id")? }
     }
-    Message { id: id_of(c, "id")?, channel: id_of(c, "channel_id")?, author: person(c.field("author")?)?, content: content(c)?, reply }
+    Message { id: id_of(c, "id")?, channel: id_of(c, "channel_id")?, author: person(c.field("author")?)?, content: content(c)?, reply, media: media(c)? }
 }
 
 /// Decodes the REST history response, newest first.
@@ -261,6 +388,12 @@ pub fn dispatch(name: str, data: std.json.Cursor, me: i64) -> Option<Event> fail
     match name {
         "READY" => .Some(.Ready(ready(data)?))
         "GUILD_CREATE" => match server(data, me)? { .Some(found) => .Some(.ServerAdded(found)), .None => .None }
+        "GUILD_UPDATE" => {
+            let id = id_of(data, "id")?
+            .Some(.ServerRenamed { id, name: data.str_or("name", "Server")?, icon: picture(data, "icon", "icons", id)? })
+        }
+        "GUILD_EMOJIS_UPDATE" => .Some(.EmotesSaved { server: id_of(data, "guild_id")?, list: emotes(data)? })
+        "GUILD_STICKERS_UPDATE" => .Some(.StickersSaved { server: id_of(data, "guild_id")?, list: stickers(data, "stickers")? })
         "GUILD_DELETE" => if data.bool_or("unavailable", false)? { .None } else { .Some(.ServerRemoved(id_of(data, "id")?)) }
         "CHANNEL_CREATE" | "CHANNEL_UPDATE" => {
             let home = id_of(data, "guild_id")?
@@ -269,7 +402,7 @@ pub fn dispatch(name: str, data: std.json.Cursor, me: i64) -> Option<Event> fail
         }
         "CHANNEL_DELETE" => .Some(.ChannelRemoved(id_of(data, "id")?))
         "MESSAGE_CREATE" => .Some(.MessageAdded(message(data)?))
-        "MESSAGE_UPDATE" => if data.opt_str("content")? is .Some(_) { .Some(.MessageEdited { id: id_of(data, "id")?, content: content(data)? }) } else { .None }
+        "MESSAGE_UPDATE" => if data.opt_str("content")? is .Some(_) { .Some(.MessageEdited { id: id_of(data, "id")?, content: content(data)?, media: media(data)? }) } else { .None }
         "MESSAGE_DELETE" => .Some(.MessageRemoved(id_of(data, "id")?))
         "RELATIONSHIP_ADD" | "RELATIONSHIP_UPDATE" => .Some(.FriendSaved(friend(data, [])?))
         "RELATIONSHIP_REMOVE" => .Some(.FriendRemoved(id_of(data, "id")?))

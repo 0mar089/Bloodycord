@@ -20,6 +20,7 @@ pub fn shell(s: AppState, mut v: ui.View<Action>) {
         if s.panel == .Profile { profile_popout(s, t, mut v) }
         else if s.panel != .Chat && s.panel != .Friends { overlay(s, t, mut v) }
         title_bar(s, t, mut v)
+        if s.viewing is .Some(_) { picture_viewer(s, t, mut v) }
         if !s.info.is_empty() { toast(s, t, mut v) }
         if !s.tip.is_empty() { rail_tip(s, t, mut v) }
     }
@@ -257,8 +258,9 @@ fn direct_row(s: AppState, channel: bloodycord.models.CachedChannel, tone: Tone,
         v.describe_label(channel.name)
         if kind == "dm" {
             let ring = if tone == .Open { t.selected } else if hot { t.row_hover } else { t.sidebar }
-            plain_avatar(mut v, "face", channel.name, 32.0, member_status(s, person), ring, t, person)
-        } else {
+            plain_avatar(mut v, "face", channel.name, face_picture(s, channel.icon, FACE_PX), 32.0, member_status(s, person), ring, t, person)
+        } else if face_picture(s, channel.icon, FACE_PX) is .Some(found) { picture_box(mut v, "face", .Some(found), 32.0, 32.0, 16.0, t.raised) }
+        else {
             let round = v.style(ui.Style { bg: .Some(t.button), radius: 16.0 })
             v.row("face", ui.Box { w: .Fixed(32.0), h: .Fixed(32.0), style: round, align: .Center, justify: .Center }) { mut v =>
                 icon(mut v, "kind", channel_icon(s, id, kind), 20.0, t.ink)
@@ -267,7 +269,7 @@ fn direct_row(s: AppState, channel: bloodycord.models.CachedChannel, tone: Tone,
         v.col("texts", ui.Box {}) { mut v =>
             line_text(mut v, "name", clip_text(channel.name, 28), .Fill, tone_color(tone, t), 15.0, FACE_MEDIUM, 19.0)
             let preview = s.previews.lookup(id) ?? ""
-            if !preview.is_empty() { line_text(mut v, "preview", clip_text(preview, 34), .Fill, t.muted, 12.0, FACE_REGULAR, 15.0) }
+            if !preview.is_empty() { line_text(mut v, "preview", clip_text(plain_text(preview), 34), .Fill, t.muted, 12.0, FACE_REGULAR, 15.0) }
         }
         if channel_mentions(s, id) > 0 { count_badge(mut v, "mentions", channel_mentions(s, id), t) }
     }
@@ -299,7 +301,7 @@ fn user_panel(s: AppState, sliver: bool, t: Chrome, mut v: ui.View<Action>) {
     v.row("account", ui.Box { h: .Fixed(bloodycord.tokens.USER_PANEL_H), style, align: .Center, gap: 8.0 }) { mut v =>
         let me = person_name(s, 1)
         let status = if linked(s) { if s.online { "Online" } else { "Offline" } } else { preference(s, "presence", "Online") }
-        status_avatar(mut v, "my-profile", me, 40.0, status, t.user_panel, t, 1)
+        status_avatar(s, mut v, "my-profile", me, 40.0, status, t.user_panel, t, 1)
         if sliver { return }
         v.col("identity", ui.Box {}) { mut v =>
             line_text(mut v, "me", me, .Fill, t.ink, 15.0, FACE_BOLD, 19.0)
@@ -330,7 +332,7 @@ fn voice_channel_people(s: AppState, id: i64, t: Chrome, mut v: ui.View<Action>)
         let name = person_name(s, person)
         let style = v.style(ui.Style { bg: .Some(ui.Color.clear()), hover_bg: .Some(t.row_hover), radius: 4.0, pad: ui.Insets { left: 36.0, right: 8.0 } })
         v.row("voice-${id}-${person}", ui.Box { h: .Fixed(32.0), style, align: .Center, gap: 8.0 }) { mut v =>
-            avatar(mut v, "voice-face", name, 24.0, t, person)
+            avatar(s, mut v, "voice-face", name, 24.0, t, person)
             line_text(mut v, "voice-name", name, .Fill, t.channel_read, 14.0, FACE_MEDIUM, 18.0)
         }
     }

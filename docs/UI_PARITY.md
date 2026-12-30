@@ -6,7 +6,7 @@ Bloodycord conserva su marca. Los iconos de contorno son de [Lucide](https://luc
 
 ## Cómo se ha comprobado
 
-- `tools/ui_gallery.blood` dibuja 21 secciones a 1280 × 800 con densidad 2×. Se revisaron una a una buscando desalineaciones y tamaños distintos en el mismo componente.
+- `tools/ui_gallery.blood` dibuja 22 secciones a 1280 × 800 con densidad 2×. Se revisaron una a una buscando desalineaciones y tamaños distintos en el mismo componente.
 - En la captura del chat, los píxeles del fondo, la barra de canales y el rail miden `#313338`, `#2B2D31` y `#1E1F22`.
 - En una ventana real (Xvfb, Vulkan por software) se probaron el scroll, **Jump to present**, los tooltips del rail, el menú contextual, Ctrl+K, el envío, el perfil, el cierre y el QR contra el servidor local.
 
@@ -29,7 +29,8 @@ target/ui-gallery target/capturas
 | Miembros | 240 px, filas de 42, avatar de 32 con estado | [chat](capturas/chat.png) |
 | Composer | 44 px de alto, radio 8, iconos de 24 | [composer](capturas/composer.png) |
 | Perfil | 300 px, avatar de 80 | [perfil](capturas/profile.png) |
-| Emoji, GIF y stickers | 424 × 470, casillas de 100 × 100 en GIF y stickers | [emoji](capturas/emoji.png), [GIF](capturas/gifs.png), [stickers](capturas/stickers.png) |
+| Emoji, GIF y stickers | 498 × 486, casillas de 56 con emoji de 36, stickers de 96 | [emoji](capturas/emoji.png), [GIF](capturas/gifs.png), [stickers](capturas/stickers.png) |
+| Imágenes | Hasta 550 × 350, dos por fila si hay varias, radio 8, stickers de 160, vistas previas de 432 | [imágenes](capturas/media.png) |
 | Menú contextual | 188 px, filas de 32, se abre en el puntero | [menú](capturas/context-menu.png) |
 | Ajustes | Barra lateral de 218 px | [perfil](capturas/settings.png), [accesibilidad](capturas/accessibility.png), [temas](capturas/themes.png) |
 | Cambio rápido y búsqueda | 500 px de ancho, 400 de alto como máximo, filtros en pastillas | [Ctrl+K](capturas/switcher.png), [búsqueda](capturas/search.png) |
@@ -41,11 +42,11 @@ Los valores exactos están en `src/ui/tokens.blood`. Solo Bonfire usa todos; los
 
 ## Diferencias que quedan
 
-- **Emoji en color.** El motor de texto de Blood 0.0.27 usa un atlas de un solo canal, así que los emoji salen en blanco. Los que la fuente no tiene, como 👍 y 🔥, se han quitado del selector y de las reacciones rápidas.
+- **Emoji en el campo de texto.** Se ve el nombre (`:thumbs_up:`) hasta enviar el mensaje. En los mensajes salen en color.
 - **Cursiva.** Blood no permite elegir la variante cursiva de una familia. El énfasis usa un peso mayor.
 - **Fuente.** DM Sans va dentro del ejecutable, como en Yapfast.
-- **Imágenes.** No hay avatares, iconos de servidor, adjuntos ni embeds. Se ven iniciales y fichas de archivo.
-- **GIF y stickers.** Son ejemplos locales, sin proveedor conectado.
+- **Imágenes animadas.** Avatares, emoji y stickers animados se quedan en el primer fotograma. Los stickers Lottie solo muestran su nombre.
+- **GIF.** No hay búsqueda de GIF. Los de la demo son ejemplos locales.
 - **Datos de Discord.** Con una cuenta conectada no hay presencia, roles ni lista completa de miembros. El panel muestra a quienes han escrito hace poco.
 - **Etiqueta de bot.** No se muestra, porque la sincronización no guarda ese dato.
 - **Marca.** El logo y el dibujo de los iconos son distintos a propósito.

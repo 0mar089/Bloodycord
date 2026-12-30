@@ -39,7 +39,7 @@ pub fn seed_cache() needs { sql.Db } fails { sql.Error } {
 pub fn load_cache() -> bloodycord.models.AppState needs { sql.Db } fails { sql.Error } {
     bloodycord.models.AppState {
         servers: sql.query_as<bloodycord.models.CachedServer>("SELECT id, name, icon_url FROM servers ORDER BY id", [])?,
-        channels: sql.query_as<bloodycord.models.CachedChannel>("SELECT id, server_id, name, type AS channel_type, 0 AS position, 0 AS parent FROM channels ORDER BY id", [])?,
+        channels: sql.query_as<bloodycord.models.CachedChannel>("SELECT id, server_id, name, type AS channel_type, 0 AS position, 0 AS parent, '' AS icon FROM channels ORDER BY id", [])?,
         messages: sql.query_as<bloodycord.models.CachedMessage>("SELECT id, channel_id, author_id, content, timestamp FROM messages ORDER BY timestamp", [])?,
     }
 }

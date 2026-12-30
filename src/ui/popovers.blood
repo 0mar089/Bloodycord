@@ -17,20 +17,6 @@ fn card_style(mut v: ui.View<Action>, bg: ui.Color, t: Chrome, radius: f32, pad:
     })
 }
 
-const EMOJI_GROUPS: [str; 5] = ["Reactions", "Faces", "Symbols", "Arrows", "Games"]
-
-/// Glyphs that the monochrome text renderer can draw.
-fn emoji_group(index: u64) -> Vec<str> {
-    let text = match index {
-        0 => "♥ ★ ✔ ✿"
-        1 => "☺ ☻ ☹ 😀 😁 😂 😃 😄 😅 😆 😇 😈 😉 😊 😋 😌 😍 😎 😏 😐 😒 😓 😔 😖 😘 😚 😜 😝 😞 😠 😡 😢 😣 😥 😨 😩 😪 😫 😭 😰 😱 😲 😳 😵 😷"
-        2 => "♡ ♥ ☆ ★ ✦ ✧ ✓ ✔ ✕ ✖ ✗ ✘ ☀ ☁ ☂ ☃ ☎ ☕ ☘ ☠ ☢ ☣ ☮ ☯ ⚑ ⚓ ⚔ ⚖ ⚙ ⚛ ⚠ ⚡ ✂ ✈ ✉ ✌ ✎ ✏ ✿ ❀ ❄"
-        3 => "← ↑ → ↓ ↔ ↕ ↖ ↗ ↘ ↙ ↩ ↪ ↺ ↻ ⇐ ⇑ ⇒ ⇓ ⇔ ➜ ➤"
-        _ => "♔ ♕ ♖ ♗ ♘ ♙ ♚ ♛ ♜ ♝ ♞ ♟ ♠ ♣ ♦ ♤ ♧ ♢ ⚀ ⚁ ⚂ ⚃ ⚄ ⚅"
-    }
-    text.split(" ")
-}
-
 fn picker_popout(s: AppState, t: Chrome, mut v: ui.View<Action>) {
     let layer = v.style(ui.Style { overlay: true })
     v.stack("picker-layer", ui.Box { h: .Fill, style: layer }) { mut v =>
@@ -40,27 +26,29 @@ fn picker_popout(s: AppState, t: Chrome, mut v: ui.View<Action>) {
         let place = v.style(ui.Style { blocks_input: false, pad: ui.Insets { right, bottom: 74.0 } })
         v.col("picker-place", ui.Box { h: .Fill, style: place, align: .End, justify: .End }) { mut v =>
             let card = card_style(mut v, t.panel, t, 8.0, 0.0)
-            v.col("picker", ui.Box { w: .Fixed(424.0), h: .Fixed(470.0), style: card }) { mut v =>
+            v.col("picker", ui.Box { w: .Fixed(PICKER_W), h: .Fixed(std.num.min(PICKER_H, v.vp().h - 140.0)), style: card }) { mut v =>
                 let head = v.style(ui.Style { pad: ui.Insets.all(16.0) })
                 v.col("picker-head", ui.Box { style: head, gap: 12.0 }) { mut v =>
                     v.row("picker-tabs", ui.Box { gap: 8.0 }) { mut v =>
-                        // The samples are local placeholders that must not reach Discord.
-                        if !linked(s) {
-                            picker_tab(mut v, "GIFs", s.picker == .Gif, t, .Pick(.Gif))
-                            picker_tab(mut v, "Stickers", s.picker == .Sticker, t, .Pick(.Sticker))
-                        }
+                        // The sample GIFs are local placeholders that must not reach Discord.
+                        if !linked(s) { picker_tab(mut v, "GIFs", s.picker == .Gif, t, .Pick(.Gif)) }
+                        picker_tab(mut v, "Stickers", s.picker == .Sticker, t, .Pick(.Sticker))
                         picker_tab(mut v, "Emoji", s.picker == .Emoji, t, .Pick(.Emoji))
                     }
                     let spec = field_style(mut v, t, s.picker_filter.is_empty())
-                    let hint = match s.picker { .Gif => "Search sample GIFs", .Sticker => "Search sample stickers", _ => "Search emoji groups" }
+                    let hint = match s.picker { .Gif => "Search sample GIFs", .Sticker => "Search stickers", _ => "Search emoji" }
                     v.field("picker-filter", hint, s.picker_filter, spec, |move q| .PickerFilter(move q))
                 }
                 rule(mut v, "picker-rule", t)
-                let body = v.style(ui.Style { pad: ui.Insets.xy(16.0, 0.0) })
-                v.scroll("picker-body", ui.Box { h: .Fill, style: body }) { mut v =>
-                    v.col("picker-content", ui.Box {}) { mut v =>
-                        if s.picker == .Emoji { emoji_grid(s, t, mut v) } else { sample_grid(s, t, mut v) }
-                        v.spacer("picker-end", .Fill, .Fixed(16.0))
+                let samples = !linked(s) && s.picker != .Emoji
+                v.row("picker-main", ui.Box { h: .Fill }) { mut v =>
+                    if !samples { picker_rail(s, t, mut v) }
+                    let body = v.style(ui.Style { pad: ui.Insets { left: if s.picker == .Emoji { 8.0 } else { 12.0 }, right: 8.0 } })
+                    v.scroll("picker-body", ui.Box { h: .Fill, style: body }) { mut v =>
+                        v.col("picker-content", ui.Box {}) { mut v =>
+                            if samples { sample_grid(s, t, mut v) } else { picker_grid(s, t, mut v) }
+                            v.spacer("picker-end", .Fill, .Fixed(8.0))
+                        }
                     }
                 }
             }
@@ -76,28 +64,6 @@ fn picker_tab(mut v: ui.View<Action>, name: str, active: bool, t: Chrome, move a
     })
     // Choosing the open tab again would close the picker.
     v.button_box("tab-${name}", name, .Hug, .Fixed(24.0), style, if active { .PickerFilter("") } else { move action })
-}
-
-fn emoji_grid(s: AppState, t: Chrome, mut v: ui.View<Action>) {
-    for g in 0..EMOJI_GROUPS.len() {
-        let name = EMOJI_GROUPS[g]
-        if !s.picker_filter.is_empty() && !std.text.ascii_lower_str(name).contains(std.text.ascii_lower_str(s.picker_filter)) { continue }
-        v.row("group-${g}", ui.Box { h: .Fixed(32.0), align: .Center }) { mut v => eyebrow(mut v, "name", name, t) }
-        let items = emoji_group(g)
-        let style = v.style(ui.Style {
-            bg: .Some(ui.Color.clear()), hover_bg: .Some(t.selected), radius: 4.0, color: .Some(t.ink), pad: ui.Insets.zero(),
-            text_align: .Some(.Center), font: ui.Font.sized(20.0, ui.FACE_REGULAR),
-        })
-        let i: u64 = 0
-        while i < items.len() {
-            v.row("emoji-${g}-${i}", ui.Box { h: .Fixed(36.0), gap: 4.0 }) { mut v =>
-                for k in i..std.num.min(i + 11, items.len()) {
-                    v.button_box("pick-${k}", items[k], .Fixed(32.0), .Fixed(32.0), style, .Insert(items[k].clone()))
-                }
-            }
-            i += 11
-        }
-    }
 }
 
 fn sample_grid(s: AppState, t: Chrome, mut v: ui.View<Action>) {

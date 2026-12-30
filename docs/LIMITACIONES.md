@@ -1,11 +1,14 @@
 # Limitaciones de la alpha de interfaz
 
 - El inicio de sesión por QR funciona contra un servidor local. Con Discord real, el móvil lo aprueba y Discord pide un CAPTCHA, que el usuario completa en su navegador. Falta comprobar que Discord acepte la respuesta. Solo funciona en Linux. [Estado](QR_LOGIN.md).
-- Con una cuenta de Discord solo se envían mensajes de texto y respuestas. No edita, borra, reacciona ni adjunta archivos, y tampoco marca mensajes como leídos en Discord.
+- Con una cuenta de Discord se envían mensajes de texto, respuestas, archivos y stickers. No edita, borra ni reacciona, y tampoco marca mensajes como leídos en Discord.
 - Un envío nunca se reintenta solo. Si falla, el texto vuelve al borrador.
 - Cada canal carga los 50 mensajes más recientes y **Load older messages** trae páginas anteriores. Al volver a abrir el canal o al reconectar, se queda otra vez con la última página.
+- Se adjuntan hasta diez archivos y 100 MB por mensaje. Discord puede poner un límite menor según la cuenta. No se pueden pegar ni arrastrar imágenes, y el diálogo de archivos necesita `zenity`.
+- Las imágenes solo se piden a los servidores de Discord y se guardan en memoria: al abrir la aplicación se descargan otra vez. Las animadas muestran el primer fotograma, los vídeos se abren en el navegador y los stickers Lottie solo muestran su nombre.
+- Sin Nitro solo se ofrecen los emoji fijos y los stickers del servidor abierto, además de los stickers de Discord.
 - Los mensajes directos se abren con el botón **Message** de la lista de amigos. No se crean grupos ni se envían solicitudes de amistad.
-- Quedan pendientes los hilos, avatares, imágenes, presencia, la lista completa de miembros, los apodos por servidor y los no leídos de Discord. El panel de miembros enseña a quienes han escrito hace poco en el canal.
+- Quedan pendientes los hilos, la presencia, la lista completa de miembros, los apodos por servidor y los no leídos de Discord. El panel de miembros enseña a quienes han escrito hace poco en el canal.
 - Los canales sin permiso se ocultan al conectar. Los cambios de permisos posteriores se aplican al reconectar.
 - Una conexión perdida se vuelve a identificar desde cero, sin `RESUME`. Mientras se carga el historial, el resto de eventos espera.
 - `READY` se recibe sin comprimir, con un máximo de 64 MiB. No se ha medido la memoria con cuentas grandes.
@@ -13,14 +16,14 @@
 - Plugins QuickJS, Rich Presence, Matrix, auto-update y multi-cuenta real no están implementados.
 - La lógica de aplicación, caché SQLite, tests y modo headless es portable entre Linux, macOS y Windows. La ventana nativa se verifica en Linux; macOS y Windows están automatizados como objetivos de build/test de CI y necesitan validación manual de cada backend gráfico.
 - Las métricas RSS/CPU usan `/proc` únicamente en Linux. En macOS y Windows se muestran como no disponibles hasta añadir proveedores nativos.
-- La UI offline incluye navegación, chat y ajustes persistentes. La paridad completa con Yapfast sigue pendiente. Markdown tiene un parser acotado y representación parcial de estilos. Quedan pendientes el resaltado de sintaxis, los embeds multimedia, los emoji animados y los selectores avanzados. Los GIFs y stickers seleccionados son referencias locales de ejemplo.
+- La UI offline incluye navegación, chat y ajustes persistentes. La paridad completa con Yapfast sigue pendiente. Markdown tiene un parser acotado y representación parcial de estilos. Quedan pendientes el resaltado de sintaxis, los emoji animados y la búsqueda de GIF. Los GIF y stickers de la demo son ejemplos locales.
 - El historial carga ventanas de filas desde SQLite y se desplaza por píxel. Falta medir el objetivo de 16 ms por frame.
-- **Bloqueo: emoji en color.** Blood 0.0.27 dibuja el texto con un atlas de un solo canal. Los emoji salen en blanco y se han quitado los que la fuente no tiene. Hace falta soporte de glifos en color en el motor.
+- **Emoji en el campo de texto.** Blood 0.0.27 dibuja el texto con un solo canal, así que los emoji en color son imágenes y solo aparecen en los mensajes. Al elegir uno, el campo muestra su nombre (`:thumbs_up:`) y se convierte al enviarlo. Los que se escriben con el teclado del sistema pueden verse en blanco o como un cuadro hasta enviarlos.
 - **Bloqueo: cursiva.** Blood no permite elegir la variante cursiva de una familia de fuentes. El énfasis usa un peso mayor.
 - La interfaz sigue medidas escritas de Discord y no se ha comparado con capturas del cliente oficial. [Detalle](UI_PARITY.md).
 - Foros e hilos se representan como canales de demostración. Las fichas de foro con etiquetas/imagen, los formularios completos de roles y permisos y los efectos de perfil siguen pendientes. Los ajustes de dispositivos, permisos avanzados y apps conectadas son locales o de demostración.
 - El catálogo de 12 idiomas traduce controles de navegación. Las vistas secundarias y parte del texto descriptivo siguen en inglés. Los atajos configurables cubren las acciones enumeradas en [KEYBINDS.md](KEYBINDS.md).
-- El editor de temas aplica colores hexadecimales en vivo. Quedan pendientes la importación de paquetes, el modo automático del escritorio y la ventana con blur. El adjunto local registra su nombre sin subir ni reproducir el archivo.
+- El editor de temas aplica colores hexadecimales en vivo. Quedan pendientes la importación de paquetes, el modo automático del escritorio y la ventana con blur. En la demo, los adjuntos se muestran desde el propio disco y no se suben.
 - SQLite file-backed ya se conecta al arranque y se carga antes de construir la UI. `sql.sqlite.Open` usa `synchronous = NORMAL` en Blood 0.0.26: ofrece mejor rendimiento, pero un corte de luz puede perder commits recientes. No se fuerza `synchronous = FULL` porque la API pública de `OpenOptions` no expone ese ajuste en esta versión; cambiarlo requerirá una API posterior o FFI cuidadosamente auditado.
 - La ventana GPU se verificó con `wgpu-native v29.0.1.1` instalado en el equipo de desarrollo. El binario enlaza la biblioteca nativa de Linux.
 - Los objetivos `<30 MB`, `<1 s` y `<0.1% CPU idle` están pendientes de medición real.

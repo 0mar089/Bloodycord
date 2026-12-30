@@ -4,6 +4,9 @@
 
 - The window has its own title bar and can be moved, resized, minimized and maximized. The power button is gone.
 - The interface uses Yapfast's sizes, layout and default theme (Bonfire), with DM Sans and filled icons built in. Added the Yap theme.
+- Profile pictures, server icons, images in chat, link previews, server emoji and stickers are downloaded and shown. A click opens an image at full size.
+- Send images and other files, up to ten per message, and stickers.
+- Emoji are drawn in color in messages and reactions. The picker has 1906 emoji with search, categories and recent ones, plus the server's own.
 - Message times and dates use the local time zone.
 - Send text messages and replies with a Discord account, load older messages and open a direct message from the friends list.
 - Subscribe to the open server so large servers deliver live messages.

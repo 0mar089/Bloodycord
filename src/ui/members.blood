@@ -65,7 +65,7 @@ fn member_row(s: AppState, id: i64, t: Chrome, mut v: ui.View<Action>) {
         v.on_click(.Profile(id))
         v.describe_label(name)
         v.row("who", ui.Box { style: faded, align: .Center, gap: 12.0 }) { mut v =>
-            status_avatar(mut v, "face", name, bloodycord.tokens.AVATAR_LIST, status, if hot { t.row_hover } else { t.base }, t, id)
+            status_avatar(s, mut v, "face", name, bloodycord.tokens.AVATAR_LIST, status, if hot { t.row_hover } else { t.base }, t, id)
             line_text(mut v, "name", name, .Fill, if hot { t.ink } else { t.dim }, 15.0, FACE_MEDIUM, 20.0)
         }
     }

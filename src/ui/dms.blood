@@ -77,7 +77,7 @@ fn friend_row(s: AppState, friend: CachedPerson, t: Chrome, mut v: ui.View<Actio
         v.on_click(.Profile(id))
         v.describe_label(friend.name)
         let status = member_status(s, id)
-        status_avatar(mut v, "face", friend.name, 32.0, status, if hot { t.row_hover } else { t.base }, t, id)
+        status_avatar(s, mut v, "face", friend.name, 32.0, status, if hot { t.row_hover } else { t.base }, t, id)
         v.col("texts", ui.Box {}) { mut v =>
             line_text(mut v, "name", friend.name, .Fill, t.ink, 16.0, FACE_MEDIUM, 20.0)
             let detail = match friend.relation { 3 => "Incoming friend request", 4 => "Outgoing friend request", 2 => "Blocked", _ => status }

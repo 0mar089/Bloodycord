@@ -44,19 +44,34 @@ pub fn run_local(at: bloodycord.tls_ws.Endpoints) -> u8
     let notices = std.sync.Channel.new<bloodycord.session.Notice>(256)
     defer std.sync.Channel.release(move commands)
     defer std.sync.Channel.release(move notices)
+    let jobs = std.sync.Channel.new<bloodycord.media.Job>(1024)
+    let done = std.sync.Channel.new<bloodycord.media.Done>(64)
+    defer std.sync.Channel.release(move jobs)
+    defer std.sync.Channel.release(move done)
     let result: Result<u8, sql.Error> = scope {
         let worker = fork { bloodycord.session.work(commands, notices, at) }
-        let shown: Result<u8, sql.Error> = try { run_window(commands, notices)? }
+        let media_a = fork { bloodycord.media.work(jobs, done, at) }
+        let media_b = fork { bloodycord.media.work(jobs, done, at) }
+        let media_c = fork { bloodycord.media.work(jobs, done, at) }
+        let media_d = fork { bloodycord.media.work(jobs, done, at) }
+        let shown: Result<u8, sql.Error> = try { run_window(commands, notices, jobs, done)? }
         // Cancelling wakes network waits, so closing the window never hangs on a slow server.
         std.sync.Channel.close(commands)
         std.sync.Channel.close(notices)
+        std.sync.Channel.close(jobs)
+        std.sync.Channel.close(done)
         std.tasks.Task.cancel(move worker)
+        std.tasks.Task.cancel(move media_a)
+        std.tasks.Task.cancel(move media_b)
+        std.tasks.Task.cancel(move media_c)
+        std.tasks.Task.cancel(move media_d)
         shown
     }
     result?
 }
 
-fn run_window(commands: std.sync.Channel<bloodycord.session.Command>, notices: std.sync.Channel<bloodycord.session.Notice>) -> u8
+fn run_window(commands: std.sync.Channel<bloodycord.session.Command>, notices: std.sync.Channel<bloodycord.session.Notice>,
+    jobs: std.sync.Channel<bloodycord.media.Job>, done: std.sync.Channel<bloodycord.media.Done>) -> u8
     needs { sql.Db, std.sys.Fs, std.sys.Env, std.sys.Process, ui.WindowHost, bloodycord.frame.Native, bloodycord.assets.Native } fails { sql.Error } {
     let before = std.perf.now_ns()
     prepare_local()?
@@ -70,6 +85,7 @@ fn run_window(commands: std.sync.Channel<bloodycord.session.Command>, notices: s
     bloodycord.frame.install(1280.0, 800.0, TITLE_BAR_H, TITLE_LEFT_W, TITLE_RIGHT_W)
     load_fonts(mut win)
     let memo = ScrollMemo {}
+    let shelf = Shelf {}
     let scene = ui.Scene.new<Action>(1280.0, 800.0)
     let app = Desktop { state: move state }
     ui.dispatch(mut scene, mut app, .FlushEffects)
@@ -85,10 +101,12 @@ fn run_window(commands: std.sync.Channel<bloodycord.session.Command>, notices: s
             let _ = win.present(mut scene, frame, active)
             if frame != ui.engine.FrameKind.Idle {
                 let settled = settle_scroll(mut scene, mut app.state, mut memo) catch { _ => false }
+                if settle_picker(mut scene, mut app.state) { settled = true }
+                stock(mut win, mut app.state, mut shelf, jobs)
                 if settled { ui.dispatch(mut scene, mut app, .FlushEffects) }
             }
         }
-        let wait_ms = if scene.wants_frame() { 16u64 } else { 100u64 }
+        let wait_ms = if scene.wants_frame() || !shelf.asked.is_empty() { 16u64 } else { 100u64 }
         if !win.poll_inputs(wait_ms, mut events, mut scene, mut app, ui.OutlineText {}) { break }
         let press: u64 = 0
         for event in events {
@@ -108,6 +126,16 @@ fn run_window(commands: std.sync.Channel<bloodycord.session.Command>, notices: s
         if frame_now != app.state.frame {
             app.state.frame = frame_now
             changed = true
+        }
+        // A few uploads per frame keep scrolling smooth.
+        for _i in 0..12 {
+            let answer = match done.try_recv() { .Ok(found) => found, .Err(_) => break }
+            changed = true
+            match move answer {
+                .Picture { key, pixels } => shelve(mut win, mut app.state, mut shelf, key, pixels)
+                .Chosen(files) => for path in files { if app.state.uploads.len() < 10 && !app.state.uploads.contains(path) { app.state.uploads.push(path.clone()) } }
+                .ChooseFailed => app.state.info = "Couldn't open the file dialog. Install zenity."
+            }
         }
         for _i in 0..64 {
             let notice = match notices.try_recv() { .Ok(found) => found, .Err(_) => break }
@@ -136,6 +164,10 @@ fn run_window(commands: std.sync.Channel<bloodycord.session.Command>, notices: s
                 } }
             }
             ui.dispatch(mut scene, mut app, .FlushEffects)
+        }
+        if app.state.choose {
+            app.state.choose = false
+            let _ = jobs.try_send(.Choose)
         }
         for command in std.mem.take(mut app.state.outbox) { let _ = commands.try_send(command.clone()) }
     }

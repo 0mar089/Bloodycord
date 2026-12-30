@@ -91,7 +91,7 @@ Linux 构建还需要 clang 19 或更高版本、`libssl-dev`、`libharfbuzz-dev
 
 ### Debian 和 Ubuntu 软件包
 
-`./scripts/package-deb.sh` 会在 `target/` 中生成 `.deb`，其中包含 `wgpu-native`，并声明包括 `secret-tool` 在内的所有依赖。使用 `sudo apt install ./FILE.deb` 安装。目前仅在 Ubuntu 24.04 上检查过。
+`./scripts/package-deb.sh` 会在 `target/` 中生成 `.deb`，其中包含 `wgpu-native`，并声明包括 `secret-tool` 和 `zenity` 在内的所有依赖。使用 `sudo apt install ./FILE.deb` 安装。目前仅在 Ubuntu 24.04 上检查过。
 
 ### Linux GPU 构建
 

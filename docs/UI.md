@@ -6,7 +6,7 @@ The GPU build opens a native Blood window backed by a local SQLite database. It 
 | --- | --- |
 | Window | Server rail, back and forward, independently scrolling navigation, channel groups, status, member search and activity, inbox |
 | Local chat | Windowed history, grouping, spoilers, formatted runs, search and pagination, pins, replies, forward, edit/delete own messages, reactions and unread marker |
-| Composer | Per-channel drafts, preview, simple suggestions, sample emoji/GIF/sticker pickers, filename preview and optional Zenity chooser |
+| Composer | Per-channel drafts, preview, simple suggestions, emoji and sticker picker, sample GIFs in the demo, and a tray for files chosen with Zenity |
 | People | Local DMs and groups, friend filters, sample requests, profiles, notes, nicknames and ignore |
 | Servers | Create local server, text channel, forum and thread, follow/unfollow channels, preview an invite and RSVP to the demo event |
 | Settings | Fourteen pages, live theme and language selection, keybinds, persisted control values and local diagnostics |

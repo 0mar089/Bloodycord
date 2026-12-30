@@ -4,7 +4,16 @@ namespace bloodycord.models
 pub struct CachedServer { pub id: i64, pub name: str, pub icon_url: str }
 
 @derive(sql.Row)
-pub struct CachedChannel { pub id: i64, pub server_id: i64, pub name: str, pub channel_type: str, pub position: i64, pub parent: i64 }
+pub struct CachedChannel { pub id: i64, pub server_id: i64, pub name: str, pub channel_type: str, pub position: i64, pub parent: i64, pub icon: str = "" }
+
+@derive(sql.Row)
+pub struct CachedEmote { pub id: i64, pub server_id: i64, pub name: str, pub animated: i64 }
+
+@derive(sql.Row)
+pub struct CachedSticker { pub id: i64, pub server_id: i64, pub name: str, pub format: i64 }
+
+@derive(sql.Row)
+pub struct CachedMedia { pub message_id: i64, pub kind: str, pub name: str, pub note: str, pub url: str, pub page: str, pub w: i64, pub h: i64 }
 
 @derive(sql.Row)
 pub struct CachedMessage {

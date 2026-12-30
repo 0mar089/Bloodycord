@@ -1,0 +1,88 @@
+/// Finds emoji in text, so that they can be drawn as pictures.
+namespace bloodycord
+
+/// Text, or a picture when `source` is not empty.
+pub struct Piece { pub text: str, pub source: str = "" }
+
+/// Custom emoji become one private character each, so that Markdown cannot split them.
+const FIRST_PRIVATE: u32 = 0xF0000
+
+/// Replaces `<:name:id>` and `<a:name:id>`. The second value holds their names and pictures.
+pub fn lift_emotes(text: str) -> (str, Vec<Piece>) {
+    let emotes: Vec<Piece> = []
+    if !text.contains(":") || !text.contains("<") { return (text.clone(), emotes) }
+    let out = ""
+    let at: u64 = 0
+    while at < text.len() {
+        let open = text.find_from("<", at) catch { _ => text.len() }
+        out.push(text[at..open])
+        if open >= text.len() { break }
+        let close = text.find_from(">", open) catch { _ => text.len() }
+        let found = if close < text.len() { emote_of(text[open + 1..close]) } else { Option<Piece>.None }
+        if found is .Some(emote) && emotes.len() < 4000 {
+            out.push(std.text.from_scalar(FIRST_PRIVATE + emotes.len().to_u32()))
+            emotes.push(emote.clone())
+            at = close + 1
+        } else {
+            out.push("<")
+            at = open + 1
+        }
+    }
+    (out, emotes)
+}
+
+/// Reads `:name:id` or `a:name:id`.
+fn emote_of(inside: str) -> Option<Piece> {
+    let parts = inside.split(":")
+    if parts.len() != 3 || !(parts[0].is_empty() || parts[0] == "a") || parts[1].is_empty() { return .None }
+    let id = std.num.parse_i64(parts[2]) catch { _ => return .None }
+    if id <= 0 { return .None }
+    .Some(Piece { text: ":${parts[1]}:", source: "emojis/${id}" })
+}
+
+/// Text for places that cannot draw pictures, such as one-line previews.
+pub fn plain_text(text: str) -> str {
+    let (out, emotes) = lift_emotes(text)
+    for i in 0..emotes.len() { out = out.replace(std.text.from_scalar(FIRST_PRIVATE + i.to_u32()), emotes[i].text) }
+    out
+}
+
+/// Emoji start at U+203C, apart from signs followed by a variation selector.
+pub fn has_glyphs(text: str) -> bool {
+    for i in 0..text.len() { if text.byte(i) >= 0xE2 { return true } }
+    text.contains("<:") || text.contains("<a:")
+}
+
+/// Splits text into runs and possible emoji. The caller checks that the picture exists.
+pub fn pieces(text: str, emotes: Vec<Piece>) -> Vec<Piece> {
+    let out: Vec<Piece> = []
+    let from: u64 = 0
+    let at: u64 = 0
+    while at < text.len() {
+        if text.byte(at) < 0x80 && (at + 1 >= text.len() || text.byte(at + 1) < 0x80) { at += 1; continue }
+        let end = std.text.next_grapheme(text, at)
+        let first = std.text.scalar_at(text, at)
+        let cluster = text[at..end]
+        let source = if first >= FIRST_PRIVATE && (first - FIRST_PRIVATE).to_u64() < emotes.len() { emotes[(first - FIRST_PRIVATE).to_u64()].source.clone() }
+            else if first >= 0x203C || (cluster.len() > 1 && (cluster.contains("\u{fe0f}") || cluster.contains("\u{20e3}"))) { "emoji:${cluster}" }
+            else { "" }
+        if !source.is_empty() {
+            if from < at { out.push(Piece { text: text[from..at].clone() }) }
+            out.push(Piece { text: cluster.clone(), source })
+            from = end
+        }
+        at = end
+    }
+    if from < text.len() { out.push(Piece { text: text[from..text.len()].clone() }) }
+    out
+}
+
+/// A message of up to 27 emoji and nothing else shows them large.
+pub fn only_glyphs(text: str, emotes: Vec<Piece>) -> bool {
+    let count: u64 = 0
+    for piece in pieces(text, emotes) {
+        if !piece.source.is_empty() { count += 1 }
+        else if !piece.text.trim().is_empty() { return false }
+    }
+    count > 0 && count <= 27
+}

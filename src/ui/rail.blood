@@ -45,7 +45,7 @@ fn rail_tile(
         v.rect("indicator", ui.Box { w: .Fixed(4.0), h: .Fixed(std.num.max(height, 1.0)), style: pill })
         v.spacer("gap", .Fixed(12.0), .Fixed(1.0))
         let round = v.style(ui.Style {
-            bg: .Some(if filled || active || hot { fill } else { t.raised }), radius: bloodycord.tokens.RADIUS_TILE,
+            bg: .Some(if filled || active || hot { fill } else { t.raised }), radius: bloodycord.tokens.RADIUS_TILE, clip_children: true,
         })
         v.stack("frame", ui.Box { w: .Fixed(40.0), h: .Fixed(40.0) }) { mut v =>
             v.row("button", ui.Box { w: .Fixed(40.0), h: .Fixed(40.0), style: round, align: .Center, justify: .Center }) { mut v =>
@@ -63,8 +63,9 @@ fn rail_tile(
     }
 }
 
-pub fn rail_button(s: AppState, t: Chrome, mut v: ui.View<Action>, id: i64, name: str, move action: Action) {
+pub fn rail_button(s: AppState, t: Chrome, mut v: ui.View<Action>, id: i64, name: str, source: str, move action: Action) {
     rail_tile(mut v, "${id}", name, t, s.server == id, enabled(s, "unread_server:${id}"), server_mentions(s, id), t.accent, false, move action) { mut v =>
+        if face_picture(s, source, FACE_PX) is .Some(found) { v.image("image", ui.Size { w: 40.0, h: 40.0 }, found.id); return }
         line_text(mut v, "mark", short_name(name), .Hug, if s.server == id { t.on_accent } else { t.ink }, 15.0, FACE_MEDIUM, 20.0)
     }
     v.on_right_click(.RailMenu(id))
@@ -119,7 +120,7 @@ fn rail_entry(s: AppState, t: Chrome, listed: [bloodycord.models.CachedServer], 
     let previous = if index > 0 { listed[index - 1].id } else { id }
     let next = if index + 1 < listed.len() { listed[index + 1].id } else { id }
     v.col("rail-entry-${id}", ui.Box {}) { mut v =>
-        rail_button(s, t, mut v, id, listed[index].name, .Server(id))
+        rail_button(s, t, mut v, id, listed[index].name, listed[index].icon_url, .Server(id))
         v.on_drag() { ev =>
             if ev.kind != .End { .None }
             else if ev.dy > 26.0 && next != id { .Some(.SwapServers(id, next)) }

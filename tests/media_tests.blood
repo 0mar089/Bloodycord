@@ -1,0 +1,53 @@
+namespace bloodycord.media_tests
+
+test "avatars, icons, attachments, stickers and embeds decode" {
+    let text = r#"{"id":"5000000000000000001","channel_id":"3000000000000000002","author":{"id":"1000000000000000002","username":"mara","avatar":"abc"},"content":"",
+    "attachments":[{"filename":"cat.png","content_type":"image/png","width":800,"height":600,"size":2048,"url":"https://cdn.discordapp.com/a/cat.png?ex=1","proxy_url":"https://media.discordapp.net/a/cat.png?ex=1"},{"filename":"notes.pdf","size":1536}],
+    "sticker_items":[{"id":"7","name":"Drop","format_type":1},{"id":"8","name":"Dance","format_type":3}],
+    "embeds":[{"type":"article","title":"Post","url":"https://example.com","thumbnail":{"url":"https://example.com/a.png","width":10,"height":10}}]}"#
+    let found = bloodycord.discord.message(std.json.Cursor.new(std.bytes.of_str(text)))?
+    assert found.author.avatar == "avatars/1000000000000000002/abc"
+    assert found.media.len() == 5
+    assert found.media[0].kind == "image" && found.media[0].url.starts_with("https://media.discordapp.net/") && found.media[0].w == 800
+    assert found.media[1].kind == "file" && found.media[1].note == "1 KB"
+    assert found.media[2].url == "stickers/7.png" && found.media[3].url.is_empty()
+    // A picture without Discord's proxy would tell another site the reader's address.
+    assert found.media[4].kind == "embed" && found.media[4].url.is_empty()
+}
+
+test "pictures only come from Discord's hosts" {
+    let at = bloodycord.tls_ws.Endpoints {}
+    assert bloodycord.media.address("avatars/1/abc", 80, at) == .Some("https://cdn.discordapp.com/avatars/1/abc.webp?size=128")
+    assert bloodycord.media.address("https://media.discordapp.net/x.png", 80, at) is .Some(_)
+    for bad in ["https://example.com/x.png", "http://cdn.discordapp.com/x.png", "https://cdn.discordapp.com.example.com/x", "file:/etc/passwd", "../x", ""] {
+        assert bloodycord.media.address(bad, 80, at) is .None
+    }
+}
+
+test "emoji are found in text and custom ones survive Markdown" {
+    let (plain, emotes) = bloodycord.lift_emotes("a <:sp_ark:77> b <@5> <a:_x_:9>")
+    assert emotes.len() == 2 && emotes[0].source == "emojis/77" && emotes[1].text == ":_x_:"
+    assert !plain.contains("77") && plain.contains("<@5>")
+    let found = bloodycord.pieces("hi 👨‍👩‍👧 1️⃣ é 12", [])
+    let sources: Vec<str> = []
+    for piece in found { if !piece.source.is_empty() { sources.push(piece.source.clone()) } }
+    assert sources == ["emoji:👨‍👩‍👧", "emoji:1️⃣"]
+    assert bloodycord.only_glyphs("🔥 ❤️", []) && !bloodycord.only_glyphs("ok 🔥", [])
+    assert bloodycord.plain_text("x <:cat:5>") == "x :cat:"
+}
+
+test "a square is cut from the middle" {
+    let rgba: Vec<u8> = []
+    for i in 0..4u8 { for _k in 0..4 { rgba.push(i) } }
+    let cut = bloodycord.media.center(bloodycord.assets.Pixels { w: 4, h: 1, rgba })
+    assert cut.w == 1 && cut.h == 1 && cut.rgba == [1u8, 1u8, 1u8, 1u8]
+}
+
+test "an emoji name in the draft becomes the server's emoji" {
+    let s = bloodycord.AppState { servers: [], channels: [] }
+    s.server = 5
+    s.emotes = [bloodycord.models.CachedEmote { id: 77, server_id: 5, name: "spark", animated: 0 }, bloodycord.models.CachedEmote { id: 78, server_id: 6, name: "other", animated: 0 }]
+    assert bloodycord.expand_emotes(s, "a :spark: :other: b") == "a <:spark:77> :other: b"
+    assert bloodycord.expand_emotes(s, "10:30 :thumbs_up::spark: https://a.b/c:fire: :nothing:") == "10:30 👍<:spark:77> https://a.b/c🔥 :nothing:"
+    assert bloodycord.expand_emotes(s, "<:fire:9>") == "<:fire:9>"
+}

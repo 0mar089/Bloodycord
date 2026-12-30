@@ -1,5 +1,5 @@
 /// Runs the real session worker against `tools/fake_discord.py`. It is not part of the shipped app.
-/// Usage: PORT CA_FILE (sign-in|resume|dm|older|send|sign-out|untrusted|window)
+/// Usage: PORT CA_FILE (sign-in|resume|dm|older|send|upload|sticker|sign-out|untrusted|window)
 namespace bloodycord.session_check
 
 layer TestRoots(pem: str): std.sys.TlsRoots {
@@ -30,12 +30,13 @@ fn describe(notice: bloodycord.session.Notice) -> str {
         .DmOpened(channel) => "dm opened: ${channel.name}"
         .DmFailed(reason) => "dm failed: ${reason}"
         .Sent(message) => "sent: ${message.content}"
+        .Stickers(list) => "stickers: ${list.len()}"
         .SendFailed { reason, .. } => "send failed: ${reason}"
     }
 }
 
 fn run(mode: str, at: bloodycord.tls_ws.Endpoints) -> u8
-    needs { sql.Db, std.sys.Stdio, std.sys.Process, std.sys.Fs, std.sys.Env, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup, http.Client, tls.Tls, bloodycord.rsa.Native, std.tasks.Tasks }
+    needs { sql.Db, std.sys.Stdio, std.sys.Process, std.sys.Fs, std.sys.Env, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup, http.Client, tls.Tls, bloodycord.rsa.Native, bloodycord.assets.Native, std.tasks.Tasks }
     fails { sql.Error } {
     bloodycord.prepare_local()?
     let s = bloodycord.initial_state()?
@@ -59,6 +60,29 @@ fn run(mode: str, at: bloodycord.tls_ws.Endpoints) -> u8
                     s.draft = "Sent from the check."
                     s.reply = 5_000_000_000_000_000_001
                     bloodycord.send_to_discord(mut s)?
+                }
+                if notice is .Event(.Ready(_)) && mode == "upload" {
+                    s.draft = "A picture :spark:"
+                    s.uploads = [std.sys.Env.var("BLOODYCORD_CHECK_FILE") ?? ""]
+                    bloodycord.send_to_discord(mut s)?
+                }
+                if notice is .Event(.Ready(_)) && mode == "sticker" {
+                    let effects = ui.Cmds.new<bloodycord.Action>()
+                    bloodycord.update(mut s, .Pick(.Sticker), mut effects)?
+                    bloodycord.update(mut s, .SendSticker(7_000_000_000_000_000_001), mut effects)?
+                }
+                if notice is .Sent(message) && (mode == "upload" || mode == "sticker") {
+                    let shown = s.media.lookup(message.id) ?? []
+                    good = shown.len() == 1 && if mode == "upload" { shown[0].kind == "image" && message.content.starts_with("A picture <:spark:6000000000000000001>") }
+                        else { shown[0].url == "stickers/7000000000000000001.png" && s.stickers.len() == 3 }
+                    if good && mode == "upload" {
+                        // The file came back through the picture host and decodes to its own size.
+                        let found = bloodycord.media.picture(bloodycord.media_key(shown[0], 550.0, 350.0), .Some(at.clone()))
+                        good = match found { .Some(p) => p.w == 400 && p.h == 300, .None => false }
+                        let face = bloodycord.media.picture("80c|${bloodycord.person_avatar(s, 1)}", .Some(at.clone()))
+                        good = good && face is .Some(_)
+                    }
+                    break
                 }
                 if mode == "older" && notice is .History { .. } {
                     // The fake history is short, so pretend it was a full page.
@@ -87,7 +111,7 @@ fn run(mode: str, at: bloodycord.tls_ws.Endpoints) -> u8
                 if notice is .Event(.Ready(_)) && mode == "sign-out" { let _ = commands.send(.SignOut) }
                 if notice is .SignedOut && mode == "sign-out" { good = !bloodycord.linked(s); break }
                 if notice is .Failed(_) { good = mode == "untrusted"; break }
-                if notice is .Event(.MessageAdded(_)) && mode != "sign-out" && mode != "send" && mode != "older" && mode != "dm" { good = s.total == 8 && !s.welcome; break }
+                if notice is .Event(.MessageAdded(_)) && mode != "sign-out" && mode != "send" && mode != "older" && mode != "dm" && mode != "upload" && mode != "sticker" { good = s.total == 8 && !s.welcome; break }
                 for command in std.mem.take(mut s.outbox) { let _ = commands.send(command.clone()) }
             }
             let secrets = sql"SELECT count(*) FROM ui_preferences WHERE value LIKE '%fake.session.token%'".scalar<i64>()?
@@ -111,7 +135,7 @@ pub fn main() -> u8 {
         let base = "localhost:${args[0]}"
         let at = bloodycord.tls_ws.Endpoints {
             remote_auth: "wss://${base}/remote-auth/?v=2", gateway: "wss://${base}/gateway/?v=9&encoding=json",
-            api: "https://${base}/api/v9", loopback: true,
+            api: "https://${base}/api/v9", cdn: "https://${base}/cdn", loopback: true,
         }
         let window = args[2] == "window"
         try {

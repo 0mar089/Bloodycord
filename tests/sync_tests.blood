@@ -28,7 +28,7 @@ test "a Discord account syncs beside the local demo and sign-out removes it" {
         ] })?
         assert s.total == 2 && s.rows[0].content == "one"
         apply_notice(mut s, .Event(.MessageAdded(bloodycord.discord.Message { id: first + 2, channel: general, author: mara.clone(), content: "three" })))?
-        apply_notice(mut s, .Event(.MessageEdited { id: first, content: "uno" }))?
+        apply_notice(mut s, .Event(.MessageEdited { id: first, content: "uno", media: [] }))?
         assert s.total == 3 && s.rows[0].content == "uno"
         // A thread that is not synchronized must not create orphan rows.
         apply_notice(mut s, .Event(.MessageAdded(bloodycord.discord.Message { id: first + 3, channel: 99, author: mara.clone(), content: "lost" })))?
@@ -47,10 +47,10 @@ test "a Discord account syncs beside the local demo and sign-out removes it" {
         s.draft = "hello"
         update(mut s, .Send, mut effects)?
         assert s.total == 3 && s.draft.is_empty() && s.reply == 0 && s.outbox.len() == 3
-        assert match s.outbox[2] { .Send { channel, content, reply } => channel == general && content == "hello" && reply == first, _ => false }
+        assert match s.outbox[2] { .Send(what) => what == bloodycord.api.Outgoing { channel: general, content: "hello", reply: first }, _ => false }
 
         // A refusal gives the text back.
-        apply_notice(mut s, .SendFailed { channel: general, content: "hello", reason: "No." })?
+        apply_notice(mut s, .SendFailed { what: bloodycord.api.Outgoing { channel: general, content: "hello" }, reason: "No." })?
         assert s.draft == "hello" && s.info == "No."
 
         // The HTTP answer and the Gateway echo are the same message.

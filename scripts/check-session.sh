@@ -27,11 +27,18 @@ curl -s --data-binary answer-from-the-page "$1"
 BROWSER
 chmod +x "$work/bin/xdg-open"
 export PATH="$work/bin:$PATH"
-port=18801
-round() {
-    flags=$1; shift
+python3 - "$work/photo.png" <<'PHOTO'
+import struct, sys, zlib
+part = lambda kind, data: struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+rows = b"".join(b"\0" + bytes((x * y) % 251 for x in range(1200)) for y in range(300))
+open(sys.argv[1], "wb").write(b"\x89PNG\r\n\x1a\n" + part(b"IHDR", struct.pack(">IIBBBBB", 400, 300, 8, 2, 0, 0, 0)) + part(b"IDAT", zlib.compress(rows)) + part(b"IEND", b""))
+PHOTO
+export BLOODYCORD_CHECK_FILE="$work/photo.png"
+# Each round has its own port and server, so rounds that never save a session can run together.
+round() (
+    port=$1 flags=$2; shift 2
     # shellcheck disable=SC2086
-    python3 tools/fake_discord.py "$port" "$work/$port" $flags >"$work/server.log" 2>&1 &
+    python3 tools/fake_discord.py "$port" "$work/$port" $flags >"$work/server-$port.log" 2>&1 &
     server=$!
     trap 'kill "$server" 2>/dev/null || true' EXIT
     for _ in $(seq 50); do curl -sk "https://localhost:$port/stats" >/dev/null && break; sleep 0.1; done
@@ -42,14 +49,20 @@ round() {
     if [ -z "$flags" ]; then
         # The open server must have been subscribed to.
         curl -sk "https://localhost:$port/stats" | grep -q '"watched": \["2000000000000000001"'
+        # The server got the same bytes that are on disk.
+        curl -sk "https://localhost:$port/stats" | grep -q "$(sha256sum "$work/photo.png" | cut -d' ' -f1)"
     fi
-    kill "$server"; wait "$server" 2>/dev/null || true
-    port=$((port + 1))
-}
-round "" sign-in resume dm older send sign-out
+)
+round 18803 --captcha-refused untrusted >"$work/refused.log" 2>&1 & refused=$!
+round 18804 --bad-fingerprint untrusted >"$work/fingerprint.log" 2>&1 & fingerprint=$!
+# These use the keyring, so they go one after another.
+round 18801 "" sign-in resume dm older send upload sticker sign-out
 [ -z "$(secret-tool lookup application bloodycord kind session || true)" ]
-round --captcha sign-in sign-out
-round --captcha-refused untrusted
-round --bad-fingerprint untrusted
-round --revoked untrusted
+round 18802 --captcha sign-in sign-out
+round 18805 --revoked untrusted
+failed=0
+wait "$refused" || failed=1
+wait "$fingerprint" || failed=1
+cat "$work/refused.log" "$work/fingerprint.log"
+[ "$failed" = 0 ]
 echo "session checks passed"

@@ -14,11 +14,13 @@ pub fn composer(s: AppState, t: Chrome, mut v: ui.View<Action>) {
                 }
             }
             if !linked(s) { suggestions(s, t, mut v) }
-            if s.preview && !s.draft.is_empty() { markdown_view(s.draft, 0, s.reveal == 0, 600.0, t, mut v) }
+            if s.preview && !s.draft.is_empty() { markdown_view(s, expand_emotes(s, s.draft), 0, s.reveal == 0, 600.0, t, mut v) }
             let joined = s.reply != 0 || s.edit != 0
             if joined { reference_bar(s, t, mut v) }
             if s.composer_tools { format_bar(s, t, joined, mut v) }
-            compose_row(s, t, joined || s.composer_tools, mut v)
+            let above = joined || s.composer_tools
+            if !s.uploads.is_empty() { upload_tray(s, t, above, mut v) }
+            compose_row(s, t, above || !s.uploads.is_empty(), mut v)
         }
         v.spacer("composer-end", .Fill, .Fixed(8.0))
     }
@@ -77,13 +79,44 @@ fn reference_bar(s: AppState, t: Chrome, mut v: ui.View<Action>) {
 fn format_bar(s: AppState, t: Chrome, square_top: bool, mut v: ui.View<Action>) {
     let style = top_bar_style(mut v, t, square_top, 12.0)
     v.row("format-tools", ui.Box { h: .Fixed(40.0), style, align: .Center }) { mut v =>
-        if !linked(s) { icon_button(mut v, "attach", .File, 20.0, "Attach local file", t, false, .Create("attachment")) }
+        icon_button(mut v, "attach", .File, 20.0, "Attach files", t, false, .Attach)
         icon_button(mut v, "bold", .Bold, 20.0, "Insert bold text", t, false, .Insert("**bold**"))
         icon_button(mut v, "italic", .Italic, 20.0, "Insert emphasized text", t, false, .Insert("*italic*"))
         icon_button(mut v, "code", .Code, 20.0, "Insert code", t, false, .Insert("`code`"))
         icon_button(mut v, "spoiler", .Spoiler, 20.0, "Insert spoiler", t, false, .Insert("||spoiler||"))
         if !linked(s) { icon_button(mut v, "poll", .List, 20.0, "Create a poll", t, false, .Create("poll")) }
         icon_button(mut v, "preview", .Search, 20.0, "Preview formatting", t, s.preview, .Preview)
+    }
+}
+
+/// Files that go with the next message.
+fn upload_tray(s: AppState, t: Chrome, square_top: bool, mut v: ui.View<Action>) {
+    let top: f32 = if square_top { 0.0 } else { 10.0 }
+    let style = v.style(ui.Style { bg: .Some(t.panel), radii: .Some(ui.CornerRadii { tl: top, tr: top, br: 0.0, bl: 0.0 }), pad: ui.Insets.all(6.0) })
+    v.row("uploads", ui.Box { h: .Fixed(152.0), style, gap: 8.0 }) { mut v =>
+        let shown = std.num.min(s.uploads.len(), std.num.max(1.0, (v.vp().w - 420.0) / 128.0).to_u64())
+        for i in 0..shown {
+            let path = s.uploads[i]
+            let card = v.style(ui.Style { bg: .Some(t.raised), radius: 8.0, pad: ui.Insets.all(8.0) })
+            v.col("upload-${i}", ui.Box { w: .Fixed(120.0), h: .Fixed(140.0), style: card, gap: 6.0 }) { mut v =>
+                v.stack("top", ui.Box { w: .Fixed(104.0), h: .Fixed(86.0) }) { mut v =>
+                    v.row("picture-place", ui.Box { w: .Fixed(104.0), h: .Fixed(86.0), align: .Center, justify: .Center }) { mut v =>
+                        let found = picture(s, upload_key(path))
+                        if found is .Some(_) { picture_box(mut v, "picture", found, 86.0, 86.0, 6.0, t.panel) } else { icon(mut v, "mark", .File, 40.0, t.dim) }
+                    }
+                    v.row("tools", ui.Box { w: .Fixed(104.0), h: .Fixed(28.0), justify: .End }) { mut v =>
+                        let disc = v.style(ui.Style { bg: .Some(ui.Color.from_rgb(0x000000, 0.75)), hover_bg: .Some(t.danger), radius: 14.0 })
+                        v.row("remove", ui.Box { w: .Fixed(28.0), h: .Fixed(28.0), style: disc, align: .Center, justify: .Center }) { mut v =>
+                            v.on_click(.Unattach(i))
+                            v.describe_label("Remove ${bloodycord.api.file_name(path)}")
+                            icon(mut v, "mark", .Delete, 16.0, rgb(0xffffff))
+                        }
+                    }
+                }
+                line_text(mut v, "name", clip_text(bloodycord.api.file_name(path), 14), .Fill, t.ink, 13.0, FACE_REGULAR, 18.0)
+            }
+        }
+        if shown < s.uploads.len() { line_text(mut v, "rest", "+${s.uploads.len() - shown}", .Hug, t.dim, 14.0, FACE_MEDIUM, 18.0) }
     }
 }
 
@@ -94,7 +127,8 @@ fn compose_row(s: AppState, t: Chrome, square_top: bool, mut v: ui.View<Action>)
         border: .Some(t.field_line), border_w: 1.0,
     })
     v.row("compose-row", ui.Box { h: .Fixed(bloodycord.tokens.COMPOSER_H), style: bar, align: .Center, gap: 4.0 }) { mut v =>
-        composer_button(mut v, "plus", .CirclePlus, "Attachments and formatting", s.composer_tools, t, .ComposerTools)
+        composer_button(mut v, "plus", .CirclePlus, "Attach files. Right-click for formatting", s.composer_tools, t, .Attach)
+        v.on_right_click(.ComposerTools)
         v.spacer("field-gap", .Fixed(4.0), .Fixed(1.0))
         let spec = composer_field(mut v, t, s.draft.is_empty())
         let channel = channel_name(s, s.channel)
@@ -102,9 +136,9 @@ fn compose_row(s: AppState, t: Chrome, square_top: bool, mut v: ui.View<Action>)
         v.field("draft", "Message ${target}", s.draft, spec, |move text| .Draft(move text))
         v.on_input_masked(ui.InputMask.of(.Key), compose_keys)
         if !linked(s) { composer_button(mut v, "gif", .Gif, "Open GIF picker", s.picker == .Gif, t, .Pick(.Gif)) }
-        if !linked(s) { composer_button(mut v, "sticker", .Sticker, "Open sticker picker", s.picker == .Sticker, t, .Pick(.Sticker)) }
+        composer_button(mut v, "sticker", .Sticker, "Open sticker picker", s.picker == .Sticker, t, .Pick(.Sticker))
         composer_button(mut v, "emoji", .Emoji, "Open emoji picker", s.picker == .Emoji, t, .Pick(.Emoji))
-        let ready = !s.draft.trim().is_empty()
+        let ready = !s.draft.trim().is_empty() || !s.uploads.is_empty()
         v.row("send", ui.Box { w: .Fixed(32.0), h: .Fixed(32.0), align: .Center, justify: .Center }) { mut v =>
             if ready { v.on_click(.Send) }
             v.describe_label(tr(s, .Send))

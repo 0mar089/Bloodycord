@@ -91,7 +91,7 @@ The Linux build also needs clang 19 or newer, `libssl-dev`, `libharfbuzz-dev`, `
 
 ### Debian and Ubuntu package
 
-`./scripts/package-deb.sh` creates a `.deb` in `target/` that includes `wgpu-native` and declares every dependency, `secret-tool` among them. Install it with `sudo apt install ./FILE.deb`. It has been checked on Ubuntu 24.04 only.
+`./scripts/package-deb.sh` creates a `.deb` in `target/` that includes `wgpu-native` and declares every dependency, `secret-tool` and `zenity` among them. Install it with `sudo apt install ./FILE.deb`. It has been checked on Ubuntu 24.04 only.
 
 ### Linux GPU build
 
@@ -117,7 +117,7 @@ Keep changes focused, preserve the package namespaces and run the checks before 
 
 QR sign-in uses system OpenSSL through Blood's `tls.openssl`. Tokens go to the OS keyring, never SQLite. Signing out clears local credentials and Discord cache but does not revoke the remote session. Discord may suspend accounts using unofficial clients. The Blood OpenSSL adapter and HTTP package have no external audit.
 
-Attachments, editing, reactions, voice, video, screen sharing, plugins and Rich Presence remain unavailable. See [QR login](docs/QR_LOGIN.md), [security](docs/SEGURIDAD.md) and [limitations](docs/LIMITACIONES.md).
+Editing, reactions, voice, video, screen sharing, plugins and Rich Presence remain unavailable. See [QR login](docs/QR_LOGIN.md), [security](docs/SEGURIDAD.md) and [limitations](docs/LIMITACIONES.md).
 
 ## Roadmap
 

@@ -2,16 +2,16 @@
 /// Usage: DIRECTORY
 namespace bloodycord.ui_gallery
 
-const SECTIONS: [str; 21] = [
+const SECTIONS: [str; 22] = [
     "chat", "hover", "context-menu", "profile", "emoji", "gifs", "stickers", "settings", "accessibility", "themes", "friends",
-    "add-friend", "pending", "direct", "search", "switcher", "voice", "composer", "browse", "delete", "unread",
+    "add-friend", "pending", "direct", "search", "switcher", "voice", "composer", "browse", "delete", "unread", "media",
 ]
 
 fn prepare(mut s: bloodycord.AppState, section: str) needs { sql.Db, std.sys.Fs, std.sys.Env, std.sys.Process } fails { sql.Error } {
     let cmds = ui.Cmds.new<bloodycord.Action>()
     let last = s.rows[s.rows.len() - 1].id
     let actions: Vec<bloodycord.Action> = match section {
-        "hover" => [.MessageHover(s.rows[s.rows.len() - 2].id, true), .React(s.rows[s.rows.len() - 3].id, "♥")]
+        "hover" => [.MessageHover(s.rows[s.rows.len() - 2].id, true), .React(s.rows[s.rows.len() - 3].id, "❤️")]
         "context-menu" => [.Menu(last)]
         "profile" => [.Profile(100)]
         "emoji" => [.Pick(.Emoji)]
@@ -34,6 +34,10 @@ fn prepare(mut s: bloodycord.AppState, section: str) needs { sql.Db, std.sys.Fs,
         ]
         "browse" => [.Open(.Browse)]
         "delete" => [.Draft("Bye"), .Send, .Open(.Delete)]
+        "media" => [
+            .Draft("Emoji inside a line 👍 and at its end 🇪🇸"), .Send, .Draft("🔥❤️😂"), .Send,
+            .Draft("One picture"), .Send, .Draft("Several"), .Send, .PickEmoji("😀"),
+        ]
         "unread" => [
             .Pref("unread_channel:2", "1"), .Pref("mentions:2", "3"), .Pref("unread_server:2", "1"), .Pref("mentions:-1", "12"),
             .Pref("mute_channel:-5", "1"), .Pref("topic:1", "Sketches, notes and small wins"), .Unread(s.rows[s.rows.len() - 4].id),
@@ -42,6 +46,7 @@ fn prepare(mut s: bloodycord.AppState, section: str) needs { sql.Db, std.sys.Fs,
     }
     s.press_x = if section == "profile" { 1060.0 } else { 620.0 }
     s.press_y = if section == "profile" { 200.0 } else { 420.0 }
+    if section == "media" { s.uploads = ["docs/capturas/chat.png", "README.md"] }
     for action in actions { bloodycord.update(mut s, action.clone(), mut cmds)? }
 }
 

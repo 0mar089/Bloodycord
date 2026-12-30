@@ -91,7 +91,7 @@ El build de Linux también necesita clang 19 o posterior, `libssl-dev`, `libharf
 
 ### Paquete para Debian y Ubuntu
 
-`./scripts/package-deb.sh` crea en `target/` un `.deb` que incluye `wgpu-native` y declara todas las dependencias, también `secret-tool`. Se instala con `sudo apt install ./ARCHIVO.deb`. Solo se ha comprobado en Ubuntu 24.04.
+`./scripts/package-deb.sh` crea en `target/` un `.deb` que incluye `wgpu-native` y declara todas las dependencias, también `secret-tool` y `zenity`. Se instala con `sudo apt install ./ARCHIVO.deb`. Solo se ha comprobado en Ubuntu 24.04.
 
 ### Build GPU en Linux
 
@@ -117,7 +117,7 @@ Mantén los cambios acotados, conserva los namespaces del paquete y ejecuta las 
 
 El QR usa OpenSSL del sistema mediante `tls.openssl` de Blood. El token va al llavero del sistema, nunca a SQLite. Cerrar sesión borra las credenciales locales y la caché de Discord, pero no revoca la sesión remota. Discord puede suspender cuentas que usan clientes no oficiales. El adaptador OpenSSL y el paquete HTTP de Blood no tienen auditoría externa.
 
-Adjuntos, edición, reacciones, voz, vídeo, compartir pantalla, plugins y Rich Presence siguen pendientes. Consulta [QR](docs/QR_LOGIN.md), [seguridad](docs/SEGURIDAD.md) y [limitaciones](docs/LIMITACIONES.md).
+Edición, reacciones, voz, vídeo, compartir pantalla, plugins y Rich Presence siguen pendientes. Consulta [QR](docs/QR_LOGIN.md), [seguridad](docs/SEGURIDAD.md) y [limitaciones](docs/LIMITACIONES.md).
 
 ## Roadmap
 
