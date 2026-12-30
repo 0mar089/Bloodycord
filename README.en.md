@@ -89,6 +89,10 @@ Choose **Continue offline** for the demo, or **Show QR code** on Linux. Sign-in 
 
 The Linux build also needs `libssl-dev` and `libharfbuzz-dev`.
 
+### Debian and Ubuntu package
+
+`./scripts/package-deb.sh` creates a `.deb` in `target/` that includes `wgpu-native` and declares every dependency, `secret-tool` among them. Install it with `sudo apt install ./FILE.deb`. It has been checked on Ubuntu 24.04 only.
+
 ### Linux GPU build
 
 ```sh

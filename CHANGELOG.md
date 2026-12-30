@@ -5,6 +5,7 @@
 - Send text messages and replies with a Discord account, load older messages and open a direct message from the friends list.
 - Subscribe to the open server so large servers deliver live messages.
 - Tested only against the loopback server.
+- Added a `.deb` package that installs the keyring tool and the other dependencies.
 
 ## v0.0.6-ui-parity
 

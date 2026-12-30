@@ -10,4 +10,9 @@ if [ -z "$compiler" ]; then
     fi
 fi
 
+# scripts/package-deb.sh sets this to use the renderer bundled in the package.
+if [ -n "${BLOODYCORD_RUNPATH:-}" ]; then
+    set -- -Wno-unused-command-line-argument "-Wl,-rpath,$BLOODYCORD_RUNPATH" "$@"
+fi
+
 exec "$compiler" -DUI_LINUX_HAS_WGPU=1 "$@"

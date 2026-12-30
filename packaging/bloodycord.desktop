@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Bloodycord
+Comment=Unofficial Discord client
+Comment[es]=Cliente no oficial de Discord
+Exec=bloodycord
+Icon=bloodycord
+Terminal=false
+Categories=Network;InstantMessaging;
+StartupWMClass=bloodycord

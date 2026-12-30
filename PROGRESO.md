@@ -1,5 +1,11 @@
 # Progreso
 
+## Paquete .deb · 2026-12-30
+
+- **Completado:** `scripts/package-deb.sh` crea un paquete con la aplicación, `wgpu-native`, el icono y la entrada de menú. Declara `libsecret-tools` y las demás dependencias, así que `apt` las instala solo.
+- **Verificado:** `blood check`, 24 de 24 pruebas, render del programa extraído del paquete con la biblioteca incluida y simulación de `apt-get install`. `scripts/check-session.sh` pasó con un sustituto de `secret-tool`, porque el equipo no lo tenía.
+- **Sin verificar:** la instalación real, que pide la contraseña del usuario, y otras distribuciones.
+
 ## Interfaz con las medidas de Discord · 2026-12-30
 
 - **Completado:** ramas `ui/yapfast-parity` y `docs/readme-multilingual` integradas, tokens, iconos y todas las secciones rediseñadas. [Detalle por sección](docs/UI_PARITY.md).
