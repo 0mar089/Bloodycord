@@ -67,7 +67,7 @@ keeps the application, SQLite cache, tests and headless logic platform-neutral.
 | Platform | Repository status | Native window prerequisites |
 |---|---|---|
 | Linux x86-64 | Verified here and in CI | Clang, Blood 0.0.27, Vulkan, wgpu-native v29 and Blood's Linux development packages |
-| macOS arm64 | CI build/test target | Xcode Command Line Tools 16.3+ and Blood 0.0.27 |
+| macOS | CI build/test target | Xcode Command Line Tools 16.3+ and Blood 0.0.27 |
 | Windows 10/11 x86-64 | CI build/test target (Blood marks its Windows toolchain experimental) | Blood 0.0.27, Clang 16+, lld-link, MSVC Build Tools and Windows SDK |
 
 The macOS and Windows paths are not locally verified from this Linux workstation.

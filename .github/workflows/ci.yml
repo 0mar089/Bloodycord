@@ -12,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, macos-14, windows-2022]
+        os: [ubuntu-24.04, macos-latest, windows-2022]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     steps:
@@ -54,9 +54,9 @@ jobs:
       - name: Build on Windows
         if: runner.os == 'Windows'
         shell: pwsh
-        run: .\scripts\build.ps1 -o "$env:RUNNER_TEMP\bloodycord.exe"
+        run: .\scripts\build.ps1 -Output "$env:RUNNER_TEMP\bloodycord.exe"
 
-  linux-gpu:
+  linux-native:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -74,7 +74,7 @@ jobs:
           printf '%s\n' "$HOME/.blood/bin" >> "$GITHUB_PATH"
       - name: Check, test and build
         env:
-          BLOOD_CC: ${{ github.workspace }}/scripts/wgpu-clang
+          BLOOD_CC: /usr/bin/clang-19
         run: |
           blood --version
           blood check
