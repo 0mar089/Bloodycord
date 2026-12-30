@@ -11,6 +11,8 @@ impl ui.App<Action> for Desktop {
     fn on(mut s: Desktop, msg: Action, mut cmds: ui.Cmds<Action>) {
         if msg is .FlushEffects {
             s.effects.drain() { move effect => cmds.push(move effect) }
+        } else if msg is .Quit {
+            cmds.quit()
         } else {
             s.pending.push(msg.clone())
         }

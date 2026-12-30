@@ -35,6 +35,7 @@ pub fn parse_shortcut(text: str) -> Option<Shortcut> {
 
 pub fn install_keys(s: AppState, mut v: ui.View<Action>) {
     v.key(.Escape, ui.Mods {}, .Close)
+    v.key(.Char { ch: 113 }, ui.Mods { cmd: true }, .Quit)
     for i in 0..SHORTCUTS.len() {
         let value = preference(s, "key:${i}", DEFAULT_KEYS[i])
         if parse_shortcut(value) is .Some(binding) {

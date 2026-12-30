@@ -44,6 +44,7 @@ fn titlebar(s: AppState, t: Chrome, mut v: ui.View<Action>) {
         control(mut v, "jump", "Quick switch   Ctrl K", .Hug, t, false, .Open(.Switcher))
         control(mut v, "inbox", tr(s, .Inbox), .Hug, t, false, .Open(.Inbox))
         control(mut v, "help", tr(s, .Help), .Hug, t, false, .Open(.Help))
+        control(mut v, "quit", "Quit", .Hug, t, false, .Quit)
     }
 }
 

@@ -325,7 +325,7 @@ pub fn update(mut s: AppState, move msg: Action, mut cmds: ui.Cmds<Action>) need
             let result = std.sys.Process.run(std.sys.argv_command(["zenity", "--file-selection", "--title=Choose a local attachment"])) catch { _ => return }
             s.input = result.stdout.trim()
         }
-        .FlushEffects => {}
+        .FlushEffects | .Quit => {}
         .Copy(_) => {}
         .ReadServer(id) => {
             save_pref(mut s, "unread_server:${id}", "0")?
