@@ -19,7 +19,27 @@ impl ui.App<Action> for Desktop {
     }
 }
 
-fn run_local() -> u8 needs { sql.Db, std.sys.Fs, std.sys.Env, std.sys.Process, ui.WindowHost } fails { sql.Error } {
+pub fn run_local(at: bloodycord.tls_ws.Endpoints) -> u8
+    needs { sql.Db, std.sys.Fs, std.sys.Env, std.sys.Process, ui.WindowHost, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup, http.Client, tls.Tls, bloodycord.rsa.Native, std.tasks.Tasks }
+    fails { sql.Error } {
+    let commands = std.sync.Channel.new<bloodycord.session.Command>(64)
+    let notices = std.sync.Channel.new<bloodycord.session.Notice>(256)
+    defer std.sync.Channel.release(move commands)
+    defer std.sync.Channel.release(move notices)
+    let result: Result<u8, sql.Error> = scope {
+        let worker = fork { bloodycord.session.work(commands, notices, at) }
+        let shown: Result<u8, sql.Error> = try { run_window(commands, notices)? }
+        // Cancelling wakes network waits, so closing the window never hangs on a slow server.
+        std.sync.Channel.close(commands)
+        std.sync.Channel.close(notices)
+        std.tasks.Task.cancel(move worker)
+        shown
+    }
+    result?
+}
+
+fn run_window(commands: std.sync.Channel<bloodycord.session.Command>, notices: std.sync.Channel<bloodycord.session.Notice>) -> u8
+    needs { sql.Db, std.sys.Fs, std.sys.Env, std.sys.Process, ui.WindowHost } fails { sql.Error } {
     let before = std.perf.now_ns()
     prepare_local()?
     let state = initial_state()?
@@ -31,6 +51,7 @@ fn run_local() -> u8 needs { sql.Db, std.sys.Fs, std.sys.Env, std.sys.Process, u
     let scene = ui.Scene.new<Action>(1280.0, 800.0)
     let app = Desktop { state: move state }
     ui.dispatch(mut scene, mut app, .FlushEffects)
+    let _ = commands.try_send(.Start)
     let events: [ui.engine.HostEvent; 96] = [ui.engine.HostEvent { kind: 0u32, mods: 0u32, a: 0, b: 0, t_ns: 0u64 }; 96]
     loop {
         let frame = scene.step_host(app, mut win)
@@ -40,6 +61,15 @@ fn run_local() -> u8 needs { sql.Db, std.sys.Fs, std.sys.Env, std.sys.Process, u
         }
         let wait_ms = if scene.wants_frame() { 16u64 } else { 100u64 }
         if !win.poll_inputs(wait_ms, mut events, mut scene, mut app, ui.OutlineText {}) { break }
+        let changed = false
+        for _i in 0..64 {
+            let notice = match notices.try_recv() { .Ok(found) => found, .Err(_) => break }
+            changed = true
+            apply_notice(mut app.state, notice) catch { error => {
+                app.state.info = "Local storage error: ${std.text.show(error)}"
+            } }
+        }
+        if changed { ui.dispatch(mut scene, mut app, .FlushEffects) }
         if !app.pending.is_empty() {
             let pending = std.mem.take(mut app.pending)
             for action in move pending {
@@ -54,6 +84,7 @@ fn run_local() -> u8 needs { sql.Db, std.sys.Fs, std.sys.Env, std.sys.Process, u
             }
             ui.dispatch(mut scene, mut app, .FlushEffects)
         }
+        for command in std.mem.take(mut app.state.outbox) { let _ = commands.try_send(command.clone()) }
     }
     0u8
 }

@@ -1,0 +1,39 @@
+/// Keeps the session token in the desktop keyring through libsecret's `secret-tool`.
+/// The token travels over a pipe, never as a command argument, and has no file fallback.
+namespace bloodycord.keyring
+
+@derive(Copy, Eq, Show)
+pub enum KeyringError { Unavailable }
+
+const TIMEOUT_NS: u64 = 30_000_000_000
+
+fn tool(args: Vec<str>) -> std.sys.Command {
+    let cmd = std.sys.command("secret-tool")
+    for arg in args { std.sys.arg(mut cmd, arg) }
+    cmd.timeout_ns = TIMEOUT_NS
+    cmd
+}
+
+pub fn save(token: str) needs { std.sys.Process } fails { KeyringError } {
+    if !std.os.linux() { fail .Unavailable }
+    let cmd = tool(["store", "--label=Bloodycord session", "application", "bloodycord", "kind", "session"])
+    let child = std.sys.spawn_io(cmd, std.sys.SpawnOptions.piped()) catch { _ => fail .Unavailable }
+    let wrote = try { child.write_all(token)?; true } catch { _ => false }
+    let exit = child.close_exit() catch { _ => fail .Unavailable }
+    if !wrote || exit != (std.sys.Exit.Code { code: 0 }) { fail .Unavailable }
+}
+
+pub fn load() -> Option<str> needs { std.sys.Process } {
+    if !std.os.linux() { return .None }
+    let cmd = tool(["lookup", "application", "bloodycord", "kind", "session"])
+    let out = std.sys.Process.run(cmd) catch { _ => return .None }
+    let token = out.stdout.trim()
+    if token.is_empty() { .None } else { .Some(token) }
+}
+
+pub fn clear() needs { std.sys.Process } {
+    if !std.os.linux() { return }
+    let cmd = tool(["clear", "application", "bloodycord", "kind", "session"])
+    // `clear` also exits with 1 when nothing was stored.
+    let _: Option<std.sys.Output> = try std.sys.Process.run(cmd)
+}

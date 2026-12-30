@@ -13,7 +13,11 @@ pub fn main() -> u8 {
         }
         let path = bloodycord.storage.database_path()
         try {
-            provide { sql.sqlite.Open(path, .{}), ui.WindowHost } { run_local()? }
+            provide {
+                sql.sqlite.Open(path, .{}), ui.WindowHost, std.tasks.PoolTasks,
+                http.DnsLookup, tls.openssl.Sys, tls.openssl.Live, bloodycord.rsa.Native,
+                http.ClientFetch(http.ClientFetchConfig.default()),
+            } { run_local(bloodycord.tls_ws.Endpoints {})? }
         } catch { error => {
             std.sys.Stdio.eprintln("Bloodycord: could not open local workspace: ${std.text.show(error)}")
             1u8

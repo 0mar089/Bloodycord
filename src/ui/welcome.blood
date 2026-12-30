@@ -27,14 +27,14 @@ fn welcome_view(s: AppState, mut v: ui.View<Action>) {
         v.col("welcome-center", ui.Box { h: .Fill, align: .Center, justify: .Center, style: margin }) { mut v =>
             if wide {
                 v.row("welcome-card", ui.Box { max_w: 740.0, style: card, align: .Center, gap: 24.0 }) { mut v =>
-                    discord_welcome(t, es, mut v)
+                    discord_welcome(s, t, es, mut v)
                     let edge = surface(mut v, t.edge, 0.0, 0.0)
                     v.rect("divider", ui.Box { w: .Fixed(1.0), h: .Fixed(152.0), style: edge })
                     local_welcome(t, es, mut v)
                 }
             } else {
                 v.col("welcome-card", ui.Box { max_w: 460.0, style: card, gap: 16.0 }) { mut v =>
-                    discord_welcome(t, es, mut v)
+                    discord_welcome(s, t, es, mut v)
                     rule(mut v, "divider", t)
                     local_welcome(t, es, mut v)
                 }
@@ -43,15 +43,75 @@ fn welcome_view(s: AppState, mut v: ui.View<Action>) {
     }
 }
 
-fn discord_welcome(t: Chrome, es: bool, mut v: ui.View<Action>) {
-    v.col("discord-link", ui.Box { gap: 9.0 }) { mut v =>
+fn discord_welcome(s: AppState, t: Chrome, es: bool, mut v: ui.View<Action>) {
+    v.col("discord-link", ui.Box { gap: 9.0, w: .Fill }) { mut v =>
         label(mut v, "method", if es { "CÓDIGO QR" } else { "QR CODE" }, t.accent, 12.0, ui.FACE_BOLD)
         heading(mut v, "discord-title", if es { "Inicia sesión con Discord" } else { "Sign in with Discord" }, t)
-        label(mut v, "availability", if es { "Enlace por QR pendiente" } else { "QR sign-in unavailable" },
-            t.ink, 15.0, ui.FACE_SEMIBOLD)
-        label(mut v, "discord-status", if es { "Esta versión todavía no puede vincular tu cuenta de Discord." }
-            else { "This build cannot link a Discord account yet." }, t.dim, 14.0, ui.FACE_REGULAR)
+        match s.link.phase {
+            .Idle => {
+                welcome_text(mut v, "help", if es { "Escanea un código con la app móvil de Discord." } else { "Scan a code with the Discord mobile app." }, t)
+                welcome_text(mut v, "risk", if es { "Discord no admite clientes no oficiales y puede suspender la cuenta." } else { "Discord doesn't allow unofficial clients and may suspend the account." }, t)
+                primary_button(mut v, "sign-in", if es { "Mostrar código QR" } else { "Show QR code" }, t, .SignIn)
+            }
+            .Preparing => {
+                welcome_text(mut v, "help", if es { "Preparando el código…" } else { "Getting a code…" }, t)
+                control(mut v, "cancel", if es { "Cancelar" } else { "Cancel" }, .Hug, t, false, .CancelSignIn)
+            }
+            .Code => {
+                if s.link.code is .Some(code) { qr_view(code, mut v) }
+                welcome_text(mut v, "help", if es { "En el móvil: Ajustes de usuario, Escanear código QR." } else { "On your phone: User Settings, Scan QR Code." }, t)
+                control(mut v, "cancel", if es { "Cancelar" } else { "Cancel" }, .Hug, t, false, .CancelSignIn)
+            }
+            .Scanned => {
+                label(mut v, "who", s.link.name, t.ink, 17.0, ui.FACE_SEMIBOLD)
+                welcome_text(mut v, "help", if es { "Confirma el inicio de sesión en tu móvil." } else { "Confirm the sign-in on your phone." }, t)
+                control(mut v, "cancel", if es { "Cancelar" } else { "Cancel" }, .Hug, t, false, .CancelSignIn)
+            }
+            .Connecting => {
+                welcome_text(mut v, "help", if !s.link.note.is_empty() { s.link.note.clone() } else if es { "Conectando con Discord…" } else { "Connecting to Discord…" }, t)
+                control(mut v, "cancel", if es { "Cerrar sesión" } else { "Sign out" }, .Hug, t, false, .SignOut)
+            }
+            .Failed => {
+                welcome_text(mut v, "help", s.link.note, t)
+                primary_button(mut v, "sign-in", if es { "Intentar de nuevo" } else { "Try again" }, t, .SignIn)
+            }
+        }
     }
+}
+
+fn welcome_text(mut v: ui.View<Action>, key: str, value: str, t: Chrome) {
+    let style = ink(mut v, t.dim, 14.0, ui.FACE_REGULAR)
+    v.text_box(key, value, .Fill, .Hug, style)
+}
+
+fn primary_button(mut v: ui.View<Action>, key: str, value: str, t: Chrome, move action: Action) {
+    let style = v.style(ui.Style {
+        bg: .Some(t.accent), hover_bg: .Some(ui.Color.mix_srgb(t.accent, t.ink, 0.16)),
+        color: .Some(ui.Color.from_rgb(0xffffff, 1.0)), radius: 8.0,
+        text_align: .Some(.Center), font: ui.Font.sized(15.0, ui.FACE_BOLD),
+    })
+    v.button_box(key, value, .Fill, .Fixed(42.0), style, move action)
+}
+
+/// Black on white in every theme, with the four-module quiet zone that scanners need.
+fn qr_view(code: bloodycord.qr.Code, mut v: ui.View<Action>) {
+    let module: f32 = 6.0
+    let side = (bloodycord.qr.SIZE + 8).to_f32() * module
+    let paper = surface(mut v, ui.Color.from_rgb(0xffffff, 1.0), 0.0, 8.0)
+    v.stack("qr-code", ui.Box { w: .Fixed(side), h: .Fixed(side), style: paper }) { mut v =>
+        let dark = ui.Color.from_rgb(0x000000, 1.0)
+        for y in 0..bloodycord.qr.SIZE {
+            let x: u64 = 0
+            while x < bloodycord.qr.SIZE {
+                if !code.at(x, y) { x += 1; continue }
+                let from = x
+                while x < bloodycord.qr.SIZE && code.at(x, y) { x += 1 }
+                let at = ui.Rect.new((from + 4).to_f32() * module, (y + 4).to_f32() * module, (x - from).to_f32() * module, module)
+                let _ = v.paint_rect(ui.PaintRect { at, fill: dark })
+            }
+        }
+    }
+    v.describe_label("QR code to sign in with the Discord mobile app")
 }
 
 fn local_welcome(t: Chrome, es: bool, mut v: ui.View<Action>) {
@@ -59,12 +119,6 @@ fn local_welcome(t: Chrome, es: bool, mut v: ui.View<Action>) {
         heading(mut v, "preview-title", if es { "Vista local" } else { "Local preview" }, t)
         label(mut v, "preview-details", if es { "Abre el chat de ejemplo sin conexión." }
             else { "Open the sample chat offline." }, t.dim, 14.0, ui.FACE_REGULAR)
-        let style = v.style(ui.Style {
-            bg: .Some(t.accent), hover_bg: .Some(ui.Color.mix_srgb(t.accent, t.ink, 0.16)),
-            color: .Some(ui.Color.from_rgb(0x16161b, 1.0)), radius: 8.0,
-            text_align: .Some(.Center), font: ui.Font.sized(15.0, ui.FACE_BOLD),
-        })
-        v.button_box("preview", if es { "Entrar sin conexión" } else { "Continue offline" },
-            .Fill, .Fixed(42.0), style, .EnterLocalPreview)
+        control(mut v, "preview", if es { "Entrar sin conexión" } else { "Continue offline" }, .Fill, t, false, .EnterLocalPreview)
     }
 }

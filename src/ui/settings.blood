@@ -37,7 +37,12 @@ fn settings_page(s: AppState, t: Chrome, mut v: ui.View<Action>) {
         0 => {
             pref_field(s, "username", "Display name", t, mut v)
             control(mut v, "connections", "Connected apps", .Hug, t, false, .Settings(11))
-            control(mut v, "logout", "Log out", .Hug, t, false, .Stub("Account logout"))
+            if linked(s) {
+                caption(mut v, "account-name", "Signed in to Discord as ${person_name(s, 1)}", t)
+                control(mut v, "logout", "Sign out and remove Discord data", .Hug, t, false, .SignOut)
+            } else {
+                caption(mut v, "account-name", "Not signed in to Discord", t)
+            }
         }
         1 => {
             pref_field(s, "bio", "Bio", t, mut v)

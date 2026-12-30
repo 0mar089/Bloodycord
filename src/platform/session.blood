@@ -1,0 +1,183 @@
+/// Background session worker. It is the only code that holds the token: the UI sends commands
+/// and receives events that never contain it.
+namespace bloodycord.session
+
+pub enum Command { Start, SignIn, Cancel, SignOut, History(i64), Stop }
+
+pub enum Notice {
+    SignedOut,
+    /// The keyring had a session. The worker is connecting with it.
+    Resuming,
+    Preparing,
+    Link(str),
+    Scanned(str),
+    /// `false` means that the keyring was unavailable, so the session ends with the app.
+    SignedIn { saved: bool },
+    Failed(str),
+    Online,
+    Offline,
+    Event(bloodycord.discord.Event),
+    History { channel: i64, messages: Vec<bloodycord.discord.Message> },
+    HistoryFailed { channel: i64, reason: str },
+}
+
+enum Next { SignIn, SignOut, Stop }
+enum Ending { Rejected, Dropped, Asked(Next) }
+
+const POLL_MS: u64 = 200
+
+pub fn work(commands: std.sync.Channel<Command>, notices: std.sync.Channel<Notice>, at: bloodycord.tls_ws.Endpoints)
+    needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, std.sys.Process, http.HostLookup, http.Client, tls.Tls, bloodycord.rsa.Native, std.tasks.Tasks } {
+    let token: Option<str> = .None
+    loop {
+        if token is .None {
+            let command = commands.recv() catch { _ => return }
+            match move command {
+                .Stop => return
+                .Start => {
+                    token = bloodycord.keyring.load()
+                    tell(notices, if token is .None { .SignedOut } else { .Resuming })
+                }
+                .SignIn => token = sign_in(commands, notices, at)
+                .SignOut => { bloodycord.keyring.clear(); tell(notices, .SignedOut) }
+                .Cancel | .History(_) => ()
+            }
+            continue
+        }
+        let .Some(secret) = std.mem.take(mut token) else { continue }
+        let next = stay_online(secret, commands, notices, at)
+        std.text.zeroize(mut secret)
+        match next {
+            .Stop => return
+            .SignOut => {
+                bloodycord.keyring.clear()
+                tell(notices, .SignedOut)
+            }
+            .SignIn => token = sign_in(commands, notices, at)
+        }
+    }
+}
+
+fn tell(notices: std.sync.Channel<Notice>, move notice: Notice) { let _ = notices.send(move notice) }
+
+fn sign_in(commands: std.sync.Channel<Command>, notices: std.sync.Channel<Notice>, at: bloodycord.tls_ws.Endpoints) -> Option<str>
+    needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, std.sys.Process, http.HostLookup, http.Client, tls.Tls, bloodycord.rsa.Native, std.tasks.Tasks } {
+    tell(notices, .Preparing)
+    let token = try {
+        bloodycord.qr_login.run(at, { => cancelled(commands) }, { shown => match shown {
+            .Link(link) => tell(notices, .Link(link.clone()))
+            .Account(name) => tell(notices, .Scanned(name.clone()))
+        } })?
+    } catch {
+        bloodycord.qr_login.Failure.Cancelled => { tell(notices, .SignedOut); return .None }
+        why => { tell(notices, .Failed(why.text())); return .None }
+    }
+    let saved = try { bloodycord.keyring.save(token)?; true } catch { _ => false }
+    tell(notices, .SignedIn { saved })
+    .Some(token)
+}
+
+/// Only stopping commands matter while the code is on screen. `Stop` is put back for the main loop.
+fn cancelled(commands: std.sync.Channel<Command>) -> bool {
+    if std.sync.Channel.is_closed(commands) { return true }
+    match commands.try_recv() {
+        .Ok(.Cancel) | .Ok(.SignOut) => true
+        .Ok(.Stop) => { let _ = commands.try_send(.Stop); true }
+        _ => false
+    }
+}
+
+fn stay_online(token: str, commands: std.sync.Channel<Command>, notices: std.sync.Channel<Notice>, at: bloodycord.tls_ws.Endpoints) -> Next
+    needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup, http.Client, tls.Tls, std.tasks.Tasks } {
+    let delay: u64 = 1
+    loop {
+        let started = std.sys.Clock.now()
+        match connected(token, commands, notices, at) {
+            .Asked(next) => return next
+            .Rejected => {
+                tell(notices, .Failed("Discord ended this session. Sign in again."))
+                return .SignOut
+            }
+            .Dropped => tell(notices, .Offline)
+        }
+        if std.sys.Clock.now() - started > 60_000_000_000 { delay = 1 }
+        let until = std.sys.Clock.now() + delay * 1_000_000_000
+        while std.sys.Clock.now() < until {
+            match commands.recv_timeout(POLL_MS * 1_000_000) {
+                .Ok(.Stop) => return .Stop
+                .Ok(.SignOut) => return .SignOut
+                .Ok(.SignIn) => return .SignIn
+                .Ok(.History(channel)) => tell(notices, .HistoryFailed { channel, reason: "Offline. Showing saved messages." })
+                .Err(.Closed) => return .Stop
+                _ => ()
+            }
+        }
+        delay = std.num.min(delay * 2, 60u64)
+    }
+}
+
+fn connected(token: str, commands: std.sync.Channel<Command>, notices: std.sync.Channel<Notice>, at: bloodycord.tls_ws.Endpoints) -> Ending
+    needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup, http.Client, tls.Tls } {
+    let conn = bloodycord.tls_ws.open(at.gateway, at.loopback) catch { http.WsConnError.Protocol(_) | http.WsConnError.Transport(_) => return .Dropped }
+    let ending = converse(token, mut conn, commands, notices, at)
+    conn.close(http.WsClose.normal(), 500)
+    ending
+}
+
+fn converse(token: str, mut conn: http.WsConn, commands: std.sync.Channel<Command>, notices: std.sync.Channel<Notice>, at: bloodycord.tls_ws.Endpoints) -> Ending
+    needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, http.Client, tls.Tls } {
+    let sequence: Option<u64> = .None
+    let every: u64 = 41_250_000_000
+    let beat = std.sys.Clock.now() + every
+    let answered = true
+    let me: i64 = 0
+    loop {
+        match commands.try_recv() {
+            .Ok(.Stop) | .Err(.Closed) => return .Asked(.Stop)
+            .Ok(.SignOut) => return .Asked(.SignOut)
+            .Ok(.History(channel)) => {
+                try {
+                    let messages = bloodycord.api.history(at, token, channel)?
+                    tell(notices, .History { channel, messages })
+                } catch {
+                    bloodycord.api.HistoryError.SignedOut => return .Rejected
+                    bloodycord.api.HistoryError.NoAccess => tell(notices, .HistoryFailed { channel, reason: "You don't have access to this channel's messages." })
+                    bloodycord.api.HistoryError.Unavailable => tell(notices, .HistoryFailed { channel, reason: "Couldn't load messages. Showing saved ones." })
+                }
+            }
+            _ => ()
+        }
+        if std.sys.Clock.now() >= beat {
+            if !answered { return .Dropped }
+            if !bloodycord.tls_ws.send(mut conn, bloodycord.gateway.heartbeat(sequence)) { return .Dropped }
+            answered = false
+            beat = std.sys.Clock.now() + every
+        }
+        let text = match bloodycord.tls_ws.read(mut conn, POLL_MS) {
+            .Text(text) => text
+            .Quiet => continue
+            .Closed(code) => return if bloodycord.gateway.is_final(code) { .Rejected } else { .Dropped }
+        }
+        // One event with an unknown shape must not end the session.
+        let packet = bloodycord.gateway.parse(text, me) catch { _ => continue }
+        if packet.sequence is .Some(n) { sequence = .Some(n) }
+        match move packet.frame {
+            .Hello { heartbeat_ms } => {
+                every = std.num.clamp(heartbeat_ms, 1000u64, 120_000u64) * 1_000_000
+                beat = std.sys.Clock.now() + every
+                let hello = bloodycord.gateway.identify(token)
+                let sent = bloodycord.tls_ws.send(mut conn, hello)
+                std.text.zeroize(mut hello)
+                if !sent { return .Dropped }
+            }
+            .BeatNow => { if !bloodycord.tls_ws.send(mut conn, bloodycord.gateway.heartbeat(sequence)) { return .Dropped } }
+            .BeatAck => answered = true
+            .Reconnect => return .Dropped
+            .Dispatch(event) => {
+                if event is .Ready(ready) { me = ready.me.id; tell(notices, .Online) }
+                tell(notices, .Event(event))
+            }
+            .Other => ()
+        }
+    }
+}

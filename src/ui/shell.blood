@@ -106,8 +106,11 @@ fn sidebar(s: AppState, t: Chrome, mut v: ui.View<Action>) {
                 } else {
                     sidebar_item(mut v, "browse", "☷", "Browse channels", t, false, .Open(.Browse))
                     sidebar_item(mut v, "events", "▦", "Events", t, false, .Open(.Events))
-                    category(s, "Text", ["text", "forum", "thread"], t, mut v)
-                    category(s, "Voice", ["voice"], t, mut v)
+                    if linked(s) { synced_channels(s, t, mut v) }
+                    else {
+                        category(s, "Text", ["text", "forum", "thread"], t, mut v)
+                        category(s, "Voice", ["voice"], t, mut v)
+                    }
                 }
             }
         }
@@ -122,7 +125,7 @@ fn sidebar(s: AppState, t: Chrome, mut v: ui.View<Action>) {
             avatar(mut v, "my-profile", me, 32.0, t, 1)
             v.col("identity", ui.Box { gap: 1.0 }) { mut v =>
                 label(mut v, "me", me, t.ink, 14.0, ui.FACE_SEMIBOLD)
-                caption(mut v, "presence", preference(s, "presence", "Online"), t)
+                caption(mut v, "presence", if linked(s) { if s.online { "Connected" } else { "Offline" } } else { preference(s, "presence", "Online") }, t)
             }
             let muted = enabled(s, "muted")
             let deafened = enabled(s, "deafened")
@@ -137,10 +140,7 @@ fn sidebar(s: AppState, t: Chrome, mut v: ui.View<Action>) {
 
 fn category(s: AppState, name: str, kinds: [str], t: Chrome, mut v: ui.View<Action>) {
     let collapsed = s.collapsed == name
-    let group_style = v.style(ui.Style {
-        bg: .Some(ui.Color.clear()), hover_bg: .Some(t.raised), color: .Some(t.dim),
-        font: ui.Font.sized(12.0, ui.FACE_BOLD), pad: ui.Insets.xy(8.0, 0.0),
-    })
+    let group_style = category_style(mut v, t)
     v.button_box("category-${name}", if collapsed { "▸  ${name}" } else { "▾  ${name}" },
         .Fill, .Fixed(30.0), group_style, .Category(name.clone()))
     if collapsed { return }
@@ -151,6 +151,41 @@ fn category(s: AppState, name: str, kinds: [str], t: Chrome, mut v: ui.View<Acti
             }
         }
     }
+}
+
+/// Discord order: loose channels first, then each category with visible channels.
+fn synced_channels(s: AppState, t: Chrome, mut v: ui.View<Action>) {
+    let groups: Set<i64> = Set.new()
+    for channel in s.channels {
+        if channel.server_id == s.server && channel.channel_type == "category" { groups.insert(channel.id) }
+    }
+    for channel in s.channels {
+        if channel.server_id == s.server && channel.channel_type != "category" && !groups.contains(channel.parent) {
+            channel_button(s, channel, t, mut v)
+        }
+    }
+    for group in s.channels {
+        if group.server_id != s.server || group.channel_type != "category" { continue }
+        let count: u64 = 0
+        for channel in s.channels { if channel.parent == group.id { count += 1 } }
+        if count == 0 { continue }
+        let key = "${group.id}"
+        let collapsed = s.collapsed == key
+        let style = category_style(mut v, t)
+        v.button_box("category-${key}", if collapsed { "▸  ${group.name}" } else { "▾  ${group.name}" },
+            .Fill, .Fixed(30.0), style, .Category(key))
+        if collapsed { continue }
+        for channel in s.channels {
+            if channel.parent == group.id { channel_button(s, channel, t, mut v) }
+        }
+    }
+}
+
+fn category_style(mut v: ui.View<Action>, t: Chrome) -> ui.StyleId {
+    v.style(ui.Style {
+        bg: .Some(ui.Color.clear()), hover_bg: .Some(t.raised), color: .Some(t.dim),
+        font: ui.Font.sized(12.0, ui.FACE_BOLD), pad: ui.Insets.xy(8.0, 0.0),
+    })
 }
 
 fn channel_button(s: AppState, channel: bloodycord.models.CachedChannel, t: Chrome, mut v: ui.View<Action>) {
@@ -165,12 +200,13 @@ fn channel_button(s: AppState, channel: bloodycord.models.CachedChannel, t: Chro
         _ => "#"
     }
     let suffix = if enabled(s, "hidden:${id}") { " · No access" }
+        else if kind == "voice" && linked(s) { "" }
         else if kind == "voice" { if s.voice == id { "  2" } else { "  0" } }
         else if s.channel == id && s.unread != 0 { "  ●" }
         else { "" }
     let active = s.channel == id
     let name = "${channel.name}${suffix}"
-    if kind == "dm" {
+    if kind == "dm" && !linked(s) {
         let person = if id == -1 { 100i64 } else if id == -2 { 101i64 } else { id }
         let style = list_row_style(mut v, t, active)
         v.row("channel-${id}", ui.Box { h: .Fixed(32.0), style, align: .Center, gap: 7.0 }) { mut v =>
@@ -224,6 +260,17 @@ fn members(s: AppState, t: Chrome, mut v: ui.View<Action>) {
         }
         v.scroll("member-list", ui.Box { h: .Fill }) { mut v =>
             v.col("member-groups", ui.Box { gap: 6.0 }) { mut v =>
+                if linked(s) {
+                    caption(mut v, "recent", "RECENT IN THIS CHANNEL", t)
+                    let shown: Vec<i64> = []
+                    for row in s.rows {
+                        if !shown.contains(row.author_id) {
+                            shown.push(row.author_id)
+                            member_row(s, row.author_id, "", t, mut v)
+                        }
+                    }
+                    return
+                }
                 caption(mut v, "mods", "MODERATORS", t)
                 member_row(s, 100, "●", t, mut v)
                 caption(mut v, "crew", "CREW", t)

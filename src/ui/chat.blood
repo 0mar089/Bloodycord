@@ -19,7 +19,7 @@ pub fn chat(s: AppState, t: Chrome, mut v: ui.View<Action>) {
             }
         } else {
             message_window(s, t, mut v)
-            composer(s, t, mut v)
+            if linked(s) { read_only_notice(t, mut v) } else { composer(s, t, mut v) }
         }
     }
 }
@@ -29,7 +29,7 @@ pub fn workspace_header(s: AppState, t: Chrome, mut v: ui.View<Action>) {
     v.row("header", ui.Box { h: .Fixed(48.0), style: header, align: .Center, gap: 5.0 }) { mut v =>
         let in_room = s.channel != 0 && s.panel != .Friends
         let name = if in_room { channel_name(s, s.channel) } else { tr(s, .Friends) }
-        let mark = if !in_room { "♙" } else if s.channel < 0 { "◉" } else { "#" }
+        let mark = if !in_room { "♙" } else if channel_kind(s, s.channel) == "dm" || channel_kind(s, s.channel) == "group" || s.channel < 0 { "◉" } else { "#" }
         label(mut v, "kind", mark, t.dim, 21.0, ui.FACE_SEMIBOLD)
         label(mut v, "room", name, t.ink, 16.0, ui.FACE_BOLD)
         let topic = preference(s, "topic:${s.channel}", "")
@@ -95,13 +95,13 @@ fn message_window(s: AppState, t: Chrome, mut v: ui.View<Action>) {
             v.col("feed", ui.Box { gap: 0.0 }) { mut v =>
                 if s.total == 0 {
                     heading(mut v, "empty", "#  ${channel_name(s, s.channel)}", t)
-                    caption(mut v, "start", "Start the conversation with a local message.", t)
+                    caption(mut v, "start", if linked(s) { "No messages to show here yet." } else { "Start the conversation with a local message." }, t)
                 }
                 let first = std.num.max(0i64, s.page - s.cache_start).to_u64()
                 let end = std.num.min(s.rows.len(), first + visible_count(s).to_u64())
                 if s.page == 0 && s.total > 0 {
                     v.row("history-edge", ui.Box { h: .Fixed(52.0), align: .Center, justify: .Center }) { mut v =>
-                        caption(mut v, "start", "This is the beginning of ${channel_name(s, s.channel)}.", t)
+                        caption(mut v, "start", if linked(s) { "Showing the latest messages." } else { "This is the beginning of ${channel_name(s, s.channel)}." }, t)
                     }
                 }
                 for i in first..end {
@@ -143,7 +143,7 @@ fn date_divider(mut v: ui.View<Action>, t: Chrome, id: i64, day: i64) {
 pub fn message_row(s: AppState, msg: bloodycord.models.CachedMessage, grouped: bool, t: Chrome, mut v: ui.View<Action>) {
     let id = msg.id
     let bg = if s.highlight == id { ui.Color.mix_srgb(t.base, t.accent, 0.15) }
-        else if msg.content.contains("@Omar") { t.mention }
+        else if msg.content.contains("@${person_name(s, 1)}") { t.mention }
         else { t.base }
     let line = v.style(ui.Style { bg: .Some(bg), hover_bg: .Some(t.raised), radius: 8.0, pad: ui.Insets.xy(8.0, 8.0) })
     v.row("message-${id}", ui.Box { gap: 16.0, style: line }) { mut v =>
@@ -281,6 +281,16 @@ fn poll_card(s: AppState, row: bloodycord.models.CachedMessage, t: Chrome, mut v
         if closed { caption(mut v, "closed", "Poll closed", t) }
         else if row.author_id == 1 {
             control(mut v, "close-poll", "Close poll", .Hug, t, false, .Pref("poll_closed:${id}", "1"))
+        }
+    }
+}
+
+fn read_only_notice(t: Chrome, mut v: ui.View<Action>) {
+    let bar = v.style(ui.Style { bg: .Some(t.composer), pad: ui.Insets.xy(14.0, 0.0), radius: 8.0 })
+    let bg = surface(mut v, t.base, 12.0, 0.0)
+    v.col("composer", ui.Box { style: bg }) { mut v =>
+        v.row("read-only", ui.Box { h: .Fixed(44.0), style: bar, align: .Center }) { mut v =>
+            label(mut v, "read-only-text", "Read-only: sending messages to Discord isn't available yet.", t.dim, 14.0, ui.FACE_REGULAR)
         }
     }
 }

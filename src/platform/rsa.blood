@@ -59,10 +59,13 @@ pub fn KeyPair.decrypt_base64(k: KeyPair, text: str) -> Vec<u8> needs { Native }
 
 /// Base64url SHA-256 of the public key: the fingerprint that Discord must return.
 pub fn KeyPair.fingerprint(k: KeyPair) -> str needs { Native } fails { CryptoError } {
-    let spki = k.spki()?
-    let digest: Vec<u8> = Vec.filled(32, 0)
-    if Native.sha256(spki, mut digest.slice_mut(0, 32)) != 0 { fail .Encoding }
-    base64url(digest)
+    base64url(digest(k.spki()?)?)
+}
+
+pub fn digest(data: [u8]) -> Vec<u8> needs { Native } fails { CryptoError } {
+    let out: Vec<u8> = Vec.filled(32, 0)
+    if Native.sha256(data, mut out.slice_mut(0, 32)) != 0 { fail .Encoding }
+    out
 }
 
 pub fn KeyPair.encrypt_for_test(k: KeyPair, data: [u8]) -> Vec<u8> needs { Native } fails { CryptoError } {
