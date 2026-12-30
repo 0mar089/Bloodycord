@@ -42,7 +42,7 @@ Bloodycord 是一个实验性的原生桌面客户端外壳，借鉴现代聊天
 - Headless storage/UI 测试和离屏 PNG smoke test。
 - 已使用 `wgpu-native v29.0.1.1` 验证 Linux GPU 构建。
 
-Linux 现已提供 QR 登录、系统密钥环存储和只读 Gateway 同步，包括服务器、分类、频道、私信、好友及每个频道最近 50 条消息。已通过本地测试服务器验证，尚未验证真实 Discord。
+Linux 现已提供 QR 登录、系统密钥环存储、Gateway 同步和文字消息发送，同步内容包括服务器、分类、频道、私信、好友及每个频道最近 50 条消息。已通过本地测试服务器验证，尚未验证真实 Discord。
 
 ## 为什么使用原生客户端？
 
@@ -117,14 +117,16 @@ blood test --show-output
 
 QR 登录通过 Blood 的 `tls.openssl` 使用系统 OpenSSL。令牌存储在系统密钥环中，不写入 SQLite。退出登录会删除本地凭据和 Discord 缓存，但不会撤销远程会话。Discord 可能封禁使用非官方客户端的账户。Blood 的 OpenSSL 适配层和 HTTP 包尚无外部审计。
 
-发送消息、语音、视频、屏幕共享、插件和 Rich Presence 尚不可用。参阅 [QR 登录](docs/QR_LOGIN.md)、[安全](docs/SEGURIDAD.md)和[限制](docs/LIMITACIONES.md)。
+附件、消息编辑、表情回应、语音、视频、屏幕共享、插件和 Rich Presence 尚不可用。参阅 [QR 登录](docs/QR_LOGIN.md)、[安全](docs/SEGURIDAD.md)和[限制](docs/LIMITACIONES.md)。
 
 ## 路线图
 
 1. 改善离线 UI 和交互测试覆盖率。
 2. 在所有支持的桌面平台上验证原生 renderer 构建。
-3. 在真实 Discord 上验证 QR 登录和只读同步。
+3. 在真实 Discord 上验证 QR 登录、同步和消息发送。
 4. 扩展同步并审查语音和媒体的原生依赖。
+
+各版本内容请查看[更新日志](CHANGELOG.zh-CN.md)，待完成的工作请查看[详细路线图](docs/ROADMAP.md)。
 
 ## 许可证
 

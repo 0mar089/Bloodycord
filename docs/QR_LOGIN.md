@@ -4,7 +4,7 @@ Bloodycord signs in with Discord's remote-auth protocol v2. A phone that already
 
 **Risk:** Discord does not allow unofficial clients or automated use of user accounts, and it can suspend the account. Test with a secondary account.
 
-**Status:** verified against `tools/fake_discord.py`, a loopback server. First test against Discord on 2026-12-30: the owner scanned the code and the phone confirmed the sign-in, but Discord asked for a CAPTCHA when Bloodycord exchanged the ticket. No token was received, so nothing after that step has been tested against Discord. The CAPTCHA page below was added after that test.
+**Status:** verified against `tools/fake_discord.py`, a loopback server. First test against Discord on 2026-12-30: the owner scanned the code and the phone confirmed the sign-in, but Discord asked for a CAPTCHA when Bloodycord exchanged the ticket. No token was received, so nothing after that step has been tested against Discord. The CAPTCHA page below was added after that test. Later that day the owner reported that sign-in works against real Discord.
 
 ## Flow
 

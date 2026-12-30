@@ -37,6 +37,7 @@ Choose your language for the full README:
 - [Discord measurements](docs/UI_PARITY.md)
 - [Architecture](docs/ARQUITECTURA.md)
 - [Limitations](docs/LIMITACIONES.md)
+- [Changelog](CHANGELOG.md)
 - [Roadmap](docs/ROADMAP.md)
 - [Contributing](CONTRIBUTING.md)
 - [Security notes](docs/SEGURIDAD.md)

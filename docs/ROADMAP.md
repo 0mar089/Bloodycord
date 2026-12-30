@@ -1,8 +1,36 @@
 # Roadmap
 
-1. Conectar `storage` a `sql.sqlite.Open` con creación de `~/.local/share/bloodycord/cache.db` y tablas `servers`, `channels`, `messages`.
-2. Añadir datos simulados y cargar la caché antes de cualquier red.
-3. Implementar transporte con WebSocket/HTTP solo detrás de una interfaz y FFI TLS auditado.
-4. Añadir lista virtualizada, markdown, replies, búsqueda y settings por incrementos pequeños.
-5. Investigar FFI a WebRTC y audio nativo antes de prometer voz/video.
-6. Instalar el renderer Linux y repetir benchmark de RSS, CPU y arranque.
+Pending work only. What is already done is in the [changelog](../CHANGELOG.md), and known limits are in [Limitations](LIMITACIONES.md).
+
+## Next: validate against real Discord
+
+Sign-in, chat and profile pictures work with a real account. Still to check:
+
+1. That a large server delivers live messages.
+2. Sending files, stickers and replies, loading older messages and opening a direct message.
+3. Record the result in [QR_LOGIN.md](QR_LOGIN.md) and fix what fails.
+
+## Discord features
+
+- Animated pictures, Lottie stickers and GIF search.
+- Paste or drop files into the chat, and save downloaded pictures on disk.
+- Edit, delete and react to messages. Threads.
+- Presence, server nicknames, the full member list and Discord's unread state.
+- Gateway resume and compression.
+
+## Interface
+
+- Compare the window with the official client and record the result in [UI_PARITY.md](UI_PARITY.md).
+- Color emoji inside the text field and real italics, which depend on what Blood's text engine supports.
+- Remaining offline Markdown, media and forum flows.
+
+## Checks and measurements
+
+- Close button of the GNOME window decoration on Wayland.
+- Real installation of the `.deb`, and other distributions.
+- Memory with a large account, startup time, and frame latency with long histories.
+
+## Decisions pending
+
+- Project license.
+- Voice, video and calls are outside the current scope. They need a reviewed native library for WebRTC and audio.

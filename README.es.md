@@ -126,6 +126,8 @@ Edición, reacciones, voz, vídeo, compartir pantalla, plugins y Rich Presence s
 3. Validar el QR y la sincronización y el envío contra Discord real.
 4. Ampliar la sincronización y revisar las dependencias nativas de voz y multimedia.
 
+Qué incluye cada versión: [historial de cambios](CHANGELOG.es.md). Trabajo pendiente: [roadmap detallado](docs/ROADMAP.md).
+
 ## Licencia
 
 Este repositorio pre-alpha todavía no tiene una licencia seleccionada. No lo copies ni redistribuyas como si tuviera una licencia concedida.

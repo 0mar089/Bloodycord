@@ -1,6 +1,6 @@
 # Limitaciones de la alpha de interfaz
 
-- El inicio de sesión por QR funciona contra un servidor local. Con Discord real, el móvil lo aprueba y Discord pide un CAPTCHA, que el usuario completa en su navegador. Falta comprobar que Discord acepte la respuesta. Solo funciona en Linux. [Estado](QR_LOGIN.md).
+- El inicio de sesión por QR funciona contra un servidor local. El propietario ha entrado con una cuenta real. Si Discord pide un CAPTCHA, el usuario lo completa en su navegador. Solo funciona en Linux. [Estado](QR_LOGIN.md).
 - Con una cuenta de Discord se envían mensajes de texto, respuestas, archivos y stickers. No edita, borra ni reacciona, y tampoco marca mensajes como leídos en Discord.
 - Un envío nunca se reintenta solo. Si falla, el texto vuelve al borrador.
 - Cada canal carga los 50 mensajes más recientes y **Load older messages** trae páginas anteriores. Al volver a abrir el canal o al reconectar, se queda otra vez con la última página.
