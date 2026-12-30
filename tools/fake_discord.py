@@ -106,6 +106,15 @@ async def history(request):
         return web.json_response({"message": "Missing Access"}, status=403)
     if channel != GENERAL:
         return web.json_response([text_message(MARA, "Hey! Are you around tonight?", 30, channel=channel)])
+    if "--long" in FLAGS:
+        # Two full pages, numbered, to try scrolling and older messages by hand.
+        first = 51 if "before" not in request.query else 1
+        base = 100 if "before" not in request.query else 300
+        page = [text_message(MARA if i % 2 else NIKO, f"Message number {first + i}.", base - i, i) for i in range(50)]
+        return web.json_response(page[::-1])
+    if "before" in request.query:
+        assert int(request.query["before"]) > 0
+        return web.json_response([text_message(MARA, "Older two.", 200, 41), text_message(NIKO, "Older one.", 201, 40)])
     lines = [(MARA, "The new build is up."), (NIKO, "Trying it now."), (NIKO, "QR sign-in worked on the first try."),
              (ME, "Nice. Keep the logs, please."), (MARA, "**Reminder:** standup moves to 10:00 tomorrow."), (NIKO, "Works for me.")]
     found = [text_message(who, line, 60 - i * 7, i) for i, (who, line) in enumerate(lines)]
@@ -130,6 +139,32 @@ def ready():
         "relationships": [{"id": MARA["id"], "type": 1, "user": MARA}, {"id": NIKO["id"], "type": 3, "user": NIKO}]}
 
 
+async def send_message(request):
+    if request.headers.get("Authorization") != TOKEN:
+        return web.json_response({"message": "401"}, status=401)
+    channel = request.match_info["channel"]
+    body = await request.json()
+    assert request.content_type == "application/json" and body["content"] and body["tts"] is False
+    if channel == "3000000000000000006":
+        return web.json_response({"message": "Missing Permissions"}, status=403)
+    extra = {}
+    if "message_reference" in body:
+        extra = {"type": 19, "message_reference": {"message_id": body["message_reference"]["message_id"]}}
+    state["sent"] = state.get("sent", 0) + 1
+    message = {**text_message(ME, body["content"], 0, 30 + state["sent"], channel=channel), **extra}
+    if state.get("socket") is not None and not state["socket"].closed:
+        state["sequence"] += 1
+        await state["socket"].send_json({"op": 0, "s": state["sequence"], "t": "MESSAGE_CREATE", "d": message})
+    return web.json_response(message)
+
+
+async def open_dm(request):
+    if request.headers.get("Authorization") != TOKEN:
+        return web.json_response({"message": "401"}, status=401)
+    assert (await request.json()) == {"recipients": [MARA["id"]]}
+    return web.json_response({"id": "4000000000000000001", "type": 1, "last_message_id": snowflake(30), "recipients": [MARA]})
+
+
 async def gateway(request):
     ws = web.WebSocketResponse(max_msg_size=0)
     await ws.prepare(request)
@@ -141,11 +176,14 @@ async def gateway(request):
         if packet["op"] == 1:
             state["beats"] += 1
             await ws.send_json({"op": 11})
+        elif packet["op"] == 37:
+            state.setdefault("watched", []).extend(packet["d"]["subscriptions"])
         elif packet["op"] == 2:
             if packet["d"]["token"] != TOKEN or "--revoked" in FLAGS:
                 await ws.close(code=4004)
                 break
             await ws.send_json({"op": 0, "s": 1, "t": "READY", "d": ready()})
+            state["socket"], state["sequence"] = ws, 3
             await asyncio.sleep(2)
             live = text_message(NIKO, "This one arrived live.", 0, 20)
             await ws.send_json({"op": 0, "s": 2, "t": "SOMETHING_NEW", "d": {"odd": True}})
@@ -154,7 +192,7 @@ async def gateway(request):
 
 
 async def stats(_request):
-    return web.json_response(state)
+    return web.json_response({"beats": state["beats"], "sent": state.get("sent", 0), "watched": state.get("watched", [])})
 
 
 FOLDER.mkdir(parents=True, exist_ok=True)
@@ -164,5 +202,7 @@ context.minimum_version = ssl.TLSVersion.TLSv1_3
 context.load_cert_chain(FOLDER / "leaf.pem", FOLDER / "leaf.key")
 app = web.Application()
 app.add_routes([web.get("/remote-auth/", remote_auth), web.post("/api/v9/users/@me/remote-auth/login", login),
-                web.get("/api/v9/channels/{channel}/messages", history), web.get("/gateway/", gateway), web.get("/stats", stats)])
+                web.get("/api/v9/channels/{channel}/messages", history),
+                web.post("/api/v9/channels/{channel}/messages", send_message),
+                web.post("/api/v9/users/@me/channels", open_dm), web.get("/gateway/", gateway), web.get("/stats", stats)])
 web.run_app(app, host="127.0.0.1", port=PORT, ssl_context=context, print=None)

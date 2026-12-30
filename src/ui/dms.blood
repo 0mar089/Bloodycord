@@ -85,18 +85,18 @@ fn friend_row(s: AppState, friend: CachedPerson, t: Chrome, mut v: ui.View<Actio
             let detail = match friend.relation { 3 => "Incoming friend request", 4 => "Outgoing friend request", 2 => "Blocked", _ => status }
             if !detail.is_empty() { line_text(mut v, "detail", detail, .Fill, t.muted, 14.0, FACE_REGULAR, 18.0) }
         }
-        let direct = direct_with(s, friend)
-        if direct != 0 { icon_button(mut v, "message", .Message, 24.0, "Message", t, false, .Channel(direct)) }
+        if linked(s) {
+            if friend.relation == 1 { icon_button(mut v, "message", .Message, 24.0, "Message", t, false, .OpenDm(id)) }
+        } else {
+            let direct = demo_direct(id)
+            if direct != 0 { icon_button(mut v, "message", .Message, 24.0, "Message", t, false, .Channel(direct)) }
+        }
         icon_button(mut v, "more", .More, 24.0, "More", t, false, .Profile(id))
     }
 }
 
-/// One-to-one conversation with a friend, or 0. Discord DMs are matched by name.
-fn direct_with(s: AppState, friend: CachedPerson) -> i64 {
-    if !linked(s) { return match friend.id { 100 => -1, 101 => -2, _ => 0 } }
-    for channel in s.channels { if channel.channel_type == "dm" && channel.name == friend.name { return channel.id } }
-    0
-}
+/// The local demo conversation with a sample friend, or 0.
+fn demo_direct(id: i64) -> i64 { match id { 100 => -1, 101 => -2, _ => 0 } }
 
 fn add_friend(s: AppState, t: Chrome, mut v: ui.View<Action>) {
     let body = v.style(ui.Style { pad: ui.Insets.all(24.0) })

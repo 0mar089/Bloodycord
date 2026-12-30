@@ -22,4 +22,6 @@ Los mensajes, canales y nombres sincronizados se guardan **sin cifrar** en `cach
 
 ## Cuenta
 
+La app solo escribe en Discord cuando pulsas enviar o **Message**, y no reintenta sola. Escribir desde un cliente no oficial aumenta el riesgo de suspensión frente a solo leer.
+
 Discord no permite clientes no oficiales con cuentas de usuario y puede suspenderlas. Bloodycord se identifica como `Bloodycord` en el Gateway. Usa una cuenta secundaria para probar.

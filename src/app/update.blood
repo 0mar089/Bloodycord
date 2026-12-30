@@ -128,7 +128,7 @@ fn mock_tick(mut s: AppState) needs { sql.Db } fails { sql.Error } {
 
 pub fn update(mut s: AppState, move msg: Action, mut cmds: ui.Cmds<Action>) needs { sql.Db, std.sys.Fs, std.sys.Env, std.sys.Process } fails { sql.Error } {
     if needs_discord_write(s, msg) {
-        s.info = "Bloodycord is read-only with Discord for now. Nothing was changed."
+        s.info = "Bloodycord can't do that on Discord yet. Nothing was changed."
         s.panel = .Chat
         return
     }
@@ -198,7 +198,12 @@ pub fn update(mut s: AppState, move msg: Action, mut cmds: ui.Cmds<Action>) need
             s.draft.push(text)
             save_pref(mut s, "draft:${s.channel}", s.draft.clone())?
         }
-        .Send => send_draft(mut s)?
+        .Send => { if linked(s) { send_to_discord(mut s)? } else { send_draft(mut s)? } }
+        .LoadOlder => load_older(mut s)?
+        .OpenDm(user) => {
+            if linked(s) && s.online { s.outbox.push(.OpenDm(user)) }
+            else { s.info = "Offline. Couldn't open the conversation." }
+        }
         .Page(delta) => {
             if delta < -1 {
                 s.follow = false

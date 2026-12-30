@@ -20,6 +20,10 @@ pub struct AppState {
     pub friends: Vec<CachedPerson> = [],
     /// Requests for the session worker, sent by the desktop loop.
     pub outbox: Vec<bloodycord.session.Command> = [],
+    /// Channel waiting for older messages, or 0.
+    pub older_busy: i64 = 0,
+    /// Channel whose first message is already loaded, or 0.
+    pub older_end: i64 = 0,
     pub panel: Panel = .Chat,
     pub settings: u64 = 0,
     pub members: bool = true,

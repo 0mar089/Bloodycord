@@ -1,5 +1,5 @@
 /// Runs the real session worker against `tools/fake_discord.py`. It is not part of the shipped app.
-/// Usage: PORT CA_FILE (sign-in|resume|sign-out|untrusted|window)
+/// Usage: PORT CA_FILE (sign-in|resume|dm|older|send|sign-out|untrusted|window)
 namespace bloodycord.session_check
 
 layer TestRoots(pem: str): std.sys.TlsRoots {
@@ -24,6 +24,11 @@ fn describe(notice: bloodycord.session.Notice) -> str {
         .Event(event) => match event { .Ready(_) => "event ready", .MessageAdded(m) => "event message: ${m.content}", _ => "event" }
         .History { messages, .. } => "history of ${messages.len()}"
         .HistoryFailed { reason, .. } => "history failed: ${reason}"
+        .Older { messages, .. } => "older: ${messages.len()}"
+        .DmOpened(channel) => "dm opened: ${channel.name}"
+        .DmFailed(reason) => "dm failed: ${reason}"
+        .Sent(message) => "sent: ${message.content}"
+        .SendFailed { reason, .. } => "send failed: ${reason}"
     }
 }
 
@@ -43,14 +48,44 @@ fn run(mode: str, at: bloodycord.tls_ws.Endpoints) -> u8
             let _ = commands.send(if mode == "sign-in" || mode == "untrusted" { .SignIn } else { .Start })
             let deadline = std.sys.Clock.now() + 12_000_000_000
             let good = false
+            let confirmed = false
             while std.sys.Clock.now() < deadline {
                 let notice = match notices.recv_timeout(200_000_000) { .Ok(found) => found, .Err(_) => continue }
                 std.sys.Stdio.eprintln(describe(notice))
                 bloodycord.apply_notice(mut s, notice)?
+                if notice is .Event(.Ready(_)) && mode == "send" {
+                    s.draft = "Sent from the check."
+                    s.reply = 5_000_000_000_000_000_001
+                    bloodycord.send_to_discord(mut s)?
+                }
+                if mode == "older" && notice is .History { .. } {
+                    // The fake history is short, so pretend it was a full page.
+                    s.older_end = 0
+                    bloodycord.load_older(mut s)?
+                }
+                if notice is .Older { .. } {
+                    good = s.total == 9 && s.older_end == s.channel
+                    break
+                }
+                if mode == "dm" && notice is .Event(.Ready(_)) {
+                    let effects = ui.Cmds.new<bloodycord.Action>()
+                    bloodycord.update(mut s, .OpenDm(1_000_000_000_000_000_002), mut effects)?
+                }
+                if mode == "dm" && notice is .DmOpened(channel) {
+                    good = s.channel == channel.id && channel.kind == "dm"
+                    break
+                }
+                if notice is .Sent(_) { confirmed = true }
+                if notice is .SendFailed { .. } { break }
+                if mode == "send" && notice is .Event(.MessageAdded(m)) && m.content == "Sent from the check." {
+                    let copies = sql"SELECT count(*) FROM messages WHERE content='Sent from the check.'".scalar<i64>()?
+                    good = confirmed && copies == 1
+                    break
+                }
                 if notice is .Event(.Ready(_)) && mode == "sign-out" { let _ = commands.send(.SignOut) }
                 if notice is .SignedOut && mode == "sign-out" { good = !bloodycord.linked(s); break }
                 if notice is .Failed(_) { good = mode == "untrusted"; break }
-                if notice is .Event(.MessageAdded(_)) && mode != "sign-out" { good = s.total == 8 && !s.welcome; break }
+                if notice is .Event(.MessageAdded(_)) && mode != "sign-out" && mode != "send" && mode != "older" && mode != "dm" { good = s.total == 8 && !s.welcome; break }
                 for command in std.mem.take(mut s.outbox) { let _ = commands.send(command.clone()) }
             }
             let secrets = sql"SELECT count(*) FROM ui_preferences WHERE value LIKE '%fake.session.token%'".scalar<i64>()?

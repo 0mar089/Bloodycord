@@ -129,10 +129,15 @@ fn feed_rows(s: AppState, t: Chrome, mut v: ui.View<Action>) {
                 icon(mut v, "mark", channel_icon(s, s.channel, channel_kind(s, s.channel)), 40.0, t.ink)
             }
             line_text(mut v, "welcome", channel_name(s, s.channel), .Fill, t.ink, 32.0, FACE_BOLD, 40.0)
+            let complete = !linked(s) || s.older_end == s.channel
             let text = if linked(s) && s.total == 0 { "No messages to show here yet." }
-                else if linked(s) { "Bloodycord shows the latest messages of this channel." }
-                else { "This is the start of ${channel_name(s, s.channel)}." }
+                else if complete { "This is the start of ${channel_name(s, s.channel)}." }
+                else if s.older_busy == s.channel { "Loading older messages…" }
+                else { "There may be older messages." }
             line_text(mut v, "start", text, .Fill, t.dim, 16.0, FACE_REGULAR, 22.0)
+            if !complete && s.total > 0 && s.older_busy != s.channel {
+                control(mut v, "load-older", "Load older messages", .Hug, t, false, .LoadOlder)
+            }
             if channel_kind(s, s.channel) == "forum" && !linked(s) {
                 control(mut v, "post", "New topic", .Hug, t, true, .Create("thread"))
             }

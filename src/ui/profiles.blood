@@ -49,6 +49,7 @@ pub fn profile_view(s: AppState, t: Chrome, mut v: ui.View<Action>) {
                 let real = if own { s.me } else { id }
                 section(mut v, "since", "On Discord since", std.time.format_date(std.time.civil_from_days(bloodycord.discord.created_at(real) / 86400)), t)
                 for friend in s.friends { if friend.id == id && friend.relation == 1 { section(mut v, "friend", "Relationship", "Friend", t) } }
+                for friend in s.friends { if friend.id == id && friend.relation == 1 { control(mut v, "dm", "Message", .Hug, t, true, .OpenDm(id)) } }
             } else { local_profile(s, id, t, mut v) }
         }
     }

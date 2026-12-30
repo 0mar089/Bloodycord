@@ -9,7 +9,7 @@ pub enum Picker { Closed, Emoji, Gif, Sticker }
 pub enum Action {
     Open(Panel), Close, Quit, EnterLocalPreview, SignIn, CancelSignIn, SignOut, Home, Server(i64), Channel(i64), Category(str), History(bool),
     ToggleSidebar, SidebarHover(bool), SidebarHoverElapsed(u64, bool), MessageHover(i64, bool),
-    Draft(str), Insert(str), Send, Page(i64), Jump(i64), Present, Members, MemberFilterToggle, MemberFilter(str),
+    Draft(str), Insert(str), Send, Page(i64), Jump(i64), Present, LoadOlder, OpenDm(i64), Members, MemberFilterToggle, MemberFilter(str),
     Pick(Picker), PickerFilter(str), ComposerTools, Preview, Query(str), SearchPage(i64), SortSearch,
     Menu(i64), Reply(i64), Edit(i64), Pin(i64), Delete(i64), Forward(i64), React(i64, str), Reveal(i64), Unread(i64),
     Profile(i64), FriendTab(u64), Settings(u64), Pref(str, str), Theme(u64), TryTheme(u64), RestoreTheme, ThemeExpired(u64),

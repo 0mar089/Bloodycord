@@ -93,6 +93,11 @@ fn store_message(tx: sql.Tx, m: bloodycord.discord.Message) needs { sql.Db } fai
     let content = m.content.clone()
     let at = bloodycord.discord.created_at(id)
     let _ = tx.exec(sql"INSERT INTO messages(id,channel_id,author_id,content,timestamp) SELECT $id,$channel,$author,$content,$at WHERE EXISTS (SELECT 1 FROM channels WHERE id=$channel) ON CONFLICT(id) DO UPDATE SET content=excluded.content")?
+    if m.reply != 0 {
+        let key = "reply:${id}"
+        let target = "${m.reply}"
+        let _ = tx.exec(sql"INSERT INTO ui_preferences(key,value) VALUES($key,$target) ON CONFLICT(key) DO UPDATE SET value=excluded.value")?
+    }
 }
 
 @derive(sql.Row)
@@ -130,7 +135,7 @@ pub fn forget_account(mut s: AppState) needs { sql.Db } fails { sql.Error } {
         let _ = tx.exec(sql"DELETE FROM channels WHERE id >= $EDGE OR server_id >= $EDGE")?
         let _ = tx.exec(sql"DELETE FROM servers WHERE id >= $EDGE")?
         let _ = tx.exec(sql"DELETE FROM people")?
-        let _ = tx.exec(sql"DELETE FROM ui_preferences WHERE key IN ('account','synced_channel') OR (key LIKE 'draft:%' AND CAST(substr(key,7) AS INTEGER) >= $EDGE) OR (key LIKE 'unread_server:%' AND CAST(substr(key,15) AS INTEGER) >= $EDGE) OR (key LIKE 'unread_channel:%' AND CAST(substr(key,16) AS INTEGER) >= $EDGE) OR (key LIKE 'mentions:%' AND CAST(substr(key,10) AS INTEGER) >= $EDGE) OR (key LIKE 'edited:%' AND CAST(substr(key,8) AS INTEGER) >= $EDGE)")?
+        let _ = tx.exec(sql"DELETE FROM ui_preferences WHERE key IN ('account','synced_channel') OR (key LIKE 'reply:%' AND CAST(substr(key,7) AS INTEGER) >= $EDGE) OR (key LIKE 'draft:%' AND CAST(substr(key,7) AS INTEGER) >= $EDGE) OR (key LIKE 'unread_server:%' AND CAST(substr(key,15) AS INTEGER) >= $EDGE) OR (key LIKE 'unread_channel:%' AND CAST(substr(key,16) AS INTEGER) >= $EDGE) OR (key LIKE 'mentions:%' AND CAST(substr(key,10) AS INTEGER) >= $EDGE) OR (key LIKE 'edited:%' AND CAST(substr(key,8) AS INTEGER) >= $EDGE)")?
     }?
     s.prefs = sql"SELECT key,value FROM ui_preferences ORDER BY key".query_as<Preference>()?
     s.me = 0
@@ -216,9 +221,47 @@ pub fn apply_notice(mut s: AppState, notice: bloodycord.session.Notice) needs { 
                 for message in messages { store_message(tx, message)? }
             }?
             for message in messages { remember(mut s, message.author)? }
-            if channel == s.channel { read_window(mut s, std.i64.MAX, true)? }
+            s.prefs = sql"SELECT key,value FROM ui_preferences ORDER BY key".query_as<Preference>()?
+            s.older_end = if messages.len() < bloodycord.api.PAGE_SIZE { channel } else { 0i64 }
+            if channel == s.channel { read_window(mut s, if s.follow { std.i64.MAX } else { s.page }, true)? }
         }
-        .HistoryFailed { channel, reason } => { if channel == s.channel { s.info = reason.clone() } }
+        .Older { channel, messages } => {
+            let before = s.total
+            sql.tx_write<()>() { mut tx => for message in messages { store_message(tx, message)? } }?
+            for message in messages { remember(mut s, message.author)? }
+            s.prefs = sql"SELECT key,value FROM ui_preferences ORDER BY key".query_as<Preference>()?
+            s.older_busy = 0
+            if messages.len() < bloodycord.api.PAGE_SIZE { s.older_end = channel }
+            if channel == s.channel {
+                // The rows on screen moved down by the number of older ones, and the scroll keeps them there.
+                let total = sql"SELECT count(*) FROM messages WHERE channel_id=$channel".scalar<i64>()?
+                read_window(mut s, if s.follow { std.i64.MAX } else { s.page + total - before }, true)?
+            }
+        }
+        .HistoryFailed { channel, reason } => {
+            if s.older_busy == channel { s.older_busy = 0 }
+            if channel == s.channel { s.info = reason.clone() }
+        }
+        // The Gateway echoes the same id later, so this does not duplicate.
+        .Sent(message) => {
+            apply_event(mut s, .MessageAdded(message.clone()))?
+            s.prefs = sql"SELECT key,value FROM ui_preferences ORDER BY key".query_as<Preference>()?
+        }
+        .DmOpened(channel) => {
+            let id = channel.id
+            apply_event(mut s, .ChannelSaved(channel.clone()))?
+            select_channel(mut s, id)?
+        }
+        .DmFailed(reason) => s.info = reason.clone()
+        .SendFailed { channel, content, reason } => {
+            s.info = reason.clone()
+            let key = "draft:${channel}"
+            // Restore the text unless the user already typed something else there.
+            if preference(s, key, "").is_empty() {
+                save_pref(mut s, key, content.clone())?
+                if channel == s.channel { s.draft = content.clone() }
+            }
+        }
     }
 }
 
@@ -250,6 +293,7 @@ fn apply_event(mut s: AppState, event: bloodycord.discord.Event) needs { sql.Db 
             if channel_kind(s, channel) == "" { return }
             let at_end = s.follow
             sql.tx_write<()>() { mut tx => store_message(tx, message)? }?
+            if message.reply != 0 { s.prefs = sql"SELECT key,value FROM ui_preferences ORDER BY key".query_as<Preference>()? }
             let server = server_of(s, channel)
             if channel == s.channel { read_window(mut s, if at_end { std.i64.MAX } else { s.page }, true)? }
             else if message.author.id != s.me {
@@ -296,15 +340,53 @@ pub fn request_history(mut s: AppState, id: i64) {
     let kind = channel_kind(s, id)
     if linked(s) && bloodycord.discord.is_synced(id) && (kind == "text" || kind == "dm" || kind == "group") {
         s.outbox.push(.History(id))
+        let server = server_of(s, id)
+        if bloodycord.discord.is_synced(server) { s.outbox.push(.Watch(server)) }
     }
+}
+
+/// Queues the page before the oldest saved message of the open channel.
+pub fn load_older(mut s: AppState) needs { sql.Db } fails { sql.Error } {
+    let channel = s.channel
+    if !can_chat(s, channel) || s.older_busy == channel || s.older_end == channel { return }
+    let oldest = sql"SELECT id FROM messages WHERE channel_id=$channel ORDER BY id LIMIT 1".scalar_opt<i64>()?
+    if oldest is .Some(before) {
+        s.older_busy = channel
+        s.outbox.push(.Older { channel, before })
+    }
+}
+
+/// Channels that accept text messages.
+pub fn can_chat(s: AppState, id: i64) -> bool {
+    let kind = channel_kind(s, id)
+    linked(s) && bloodycord.discord.is_synced(id) && (kind == "text" || kind == "dm" || kind == "group")
+}
+
+/// Hands the draft to the session worker. The message appears when Discord accepts it.
+pub fn send_to_discord(mut s: AppState) needs { sql.Db } fails { sql.Error } {
+    let content = s.draft.trim()
+    if content.is_empty() || !can_chat(s, s.channel) { return }
+    if !s.online {
+        s.info = "Offline. The message was not sent."
+        return
+    }
+    let channel = s.channel
+    s.outbox.push(.Send { channel, content, reply: s.reply })
+    save_pref(mut s, "draft:${channel}", "")?
+    s.picker = .Closed
+    s.follow = true
+    s.draft = ""
+    s.reply = 0
+    s.reply_text = ""
 }
 
 /// Actions that would only change this device while looking like a Discord change.
 pub fn needs_discord_write(s: AppState, action: Action) -> bool {
     if !linked(s) { return false }
     match action {
-        .Send | .Reply(_) | .Edit(_) | .Pin(_) | .Forward(_) | .React(_, _) | .Vote(_, _)
-        | .Create(_) | .Confirm | .Voice(_) | .StartMock => true
+        .Send => !can_chat(s, s.channel)
+        .Edit(_) | .Pin(_) | .Forward(_) | .React(_, _) | .Vote(_, _)
+        | .Create(_) | .Confirm | .Voice(_) | .StartMock | .AddFriend => true
         .Delete(id) => id != 0
         .Unread(_) => false
         _ => false

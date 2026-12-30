@@ -44,8 +44,11 @@ fn picker_popout(s: AppState, t: Chrome, mut v: ui.View<Action>) {
                 let head = v.style(ui.Style { pad: ui.Insets.all(16.0) })
                 v.col("picker-head", ui.Box { style: head, gap: 12.0 }) { mut v =>
                     v.row("picker-tabs", ui.Box { gap: 8.0 }) { mut v =>
-                        picker_tab(mut v, "GIFs", s.picker == .Gif, t, .Pick(.Gif))
-                        picker_tab(mut v, "Stickers", s.picker == .Sticker, t, .Pick(.Sticker))
+                        // The samples are local placeholders that must not reach Discord.
+                        if !linked(s) {
+                            picker_tab(mut v, "GIFs", s.picker == .Gif, t, .Pick(.Gif))
+                            picker_tab(mut v, "Stickers", s.picker == .Sticker, t, .Pick(.Sticker))
+                        }
                         picker_tab(mut v, "Emoji", s.picker == .Emoji, t, .Pick(.Emoji))
                     }
                     let spec = field_style(mut v, t, s.picker_filter.is_empty())

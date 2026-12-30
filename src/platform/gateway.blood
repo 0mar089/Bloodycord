@@ -38,6 +38,11 @@ pub fn identify(token: str) -> str {
     out.to_str() catch { _ => "" }
 }
 
+/// Op 37. Large servers only deliver messages to clients that subscribe to them.
+pub fn watch(server: i64) -> str {
+    "{\"op\":37,\"d\":{\"subscriptions\":{\"${server}\":{\"typing\":true,\"activities\":true,\"threads\":true}}}}"
+}
+
 pub fn heartbeat(sequence: Option<u64>) -> str {
     match sequence { .Some(n) => "{\"op\":1,\"d\":${n}}", .None => "{\"op\":1,\"d\":null}" }
 }

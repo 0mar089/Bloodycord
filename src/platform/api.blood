@@ -10,13 +10,78 @@ pub fn request(method: http.Method, url: str) -> http.ClientRequest {
     r
 }
 
-pub fn history(at: bloodycord.tls_ws.Endpoints, token: str, channel: i64) -> Vec<bloodycord.discord.Message>
+/// Discord returns at most this many messages per request.
+pub const PAGE_SIZE: u64 = 50
+
+/// The newest page, or the one before `before` when it is not 0.
+pub fn history(at: bloodycord.tls_ws.Endpoints, token: str, channel: i64, before: i64) -> Vec<bloodycord.discord.Message>
     needs { http.Client } fails { HistoryError } {
-    let r = request(.Get, "${at.api}/channels/${channel}/messages?limit=50")
+    let older = if before != 0 { "&before=${before}" } else { "" }
+    let r = request(.Get, "${at.api}/channels/${channel}/messages?limit=${PAGE_SIZE}${older}")
     r.headers.set("Authorization", token) catch { _ => fail .Unavailable }
     let reply = http.Client.execute(r) catch { _ => fail .Unavailable }
     if reply.status == 401 { fail .SignedOut }
     if reply.status == 403 || reply.status == 404 { fail .NoAccess }
     if !reply.is_ok() { fail .Unavailable }
     bloodycord.discord.history(reply.bytes()) catch { _ => fail .Unavailable }
+}
+
+pub enum SendError {
+    /// The HTTP status Discord refused with.
+    Refused(u16),
+    NoAccess,
+    RateLimited,
+    SignedOut,
+    Unavailable,
+}
+
+pub fn SendError.text(e: SendError) -> str {
+    match e {
+        .Refused(status) => "Discord rejected the message (HTTP ${status}). Messages are limited to 2000 characters."
+        .NoAccess => "You don't have permission to send messages here."
+        .RateLimited => "Discord is rate limiting you. Wait a few seconds."
+        .SignedOut => "Discord ended this session."
+        .Unavailable => "Couldn't confirm the message was sent. Check the channel before sending again."
+    }
+}
+
+fn send_body(content: str, reply: i64) -> str {
+    let out = std.bytes.Bytes.new()
+    out.push_str("{\"content\":")
+    std.json.push_str(mut out, content)
+    out.push_str(",\"tts\":false")
+    if reply != 0 { out.push_str(",\"message_reference\":{\"message_id\":\"${reply}\"}") }
+    out.push_str("}")
+    out.to_str() catch { _ => "" }
+}
+
+/// Sends one message the user typed. It is never retried automatically.
+pub fn send(at: bloodycord.tls_ws.Endpoints, token: str, channel: i64, content: str, reply: i64) -> bloodycord.discord.Message
+    needs { http.Client } fails { SendError } {
+    let r = request(.Post, "${at.api}/channels/${channel}/messages")
+    r.headers.set("Authorization", token) catch { _ => fail .Unavailable }
+    r.headers.set("Content-Type", "application/json") catch { _ => fail .Unavailable }
+    r.body = .Json { data: send_body(content, reply) }
+    let answer = http.Client.execute(r) catch { _ => fail .Unavailable }
+    if answer.status == 401 { fail .SignedOut }
+    if answer.status == 403 || answer.status == 404 { fail .NoAccess }
+    if answer.status == 429 { fail .RateLimited }
+    if !answer.is_ok() { fail .Refused(answer.status) }
+    bloodycord.discord.message(std.json.Cursor.new(answer.bytes())) catch { _ => fail .Unavailable }
+}
+
+/// Gets or creates the direct message with one person. Only a click may call this.
+pub fn open_dm(at: bloodycord.tls_ws.Endpoints, token: str, user: i64) -> bloodycord.discord.Channel
+    needs { http.Client } fails { SendError } {
+    let r = request(.Post, "${at.api}/users/@me/channels")
+    r.headers.set("Authorization", token) catch { _ => fail .Unavailable }
+    r.headers.set("Content-Type", "application/json") catch { _ => fail .Unavailable }
+    r.body = .Json { data: "{\"recipients\":[\"${user}\"]}" }
+    let answer = http.Client.execute(r) catch { _ => fail .Unavailable }
+    if answer.status == 401 { fail .SignedOut }
+    if answer.status == 403 || answer.status == 404 { fail .NoAccess }
+    if answer.status == 429 { fail .RateLimited }
+    if !answer.is_ok() { fail .Refused(answer.status) }
+    let found = bloodycord.discord.opened_dm(answer.bytes()) catch { _ => fail .Unavailable }
+    match found { .Some(channel) => channel, .None => fail .Unavailable }
 }

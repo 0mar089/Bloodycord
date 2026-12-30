@@ -18,6 +18,7 @@ Bloodycord signs in with Discord's remote-auth protocol v2. A phone that already
 | Exchange the ticket at `POST /users/@me/remote-auth/login` and decrypt the token | `qr_login.blood`, `src/platform/api.blood` |
 | Store the token in the keyring | `src/platform/keyring.blood` |
 | Connect to Gateway v9 and fill SQLite | `session.blood`, `gateway.blood`, `src/storage/sync.blood` |
+| After sign-in: history, sending and opening a direct message over REST; server subscription over the Gateway | `session.blood`, `api.blood` |
 
 The unofficial [protocol page](https://github.com/discord-userdoccers/discord-userdoccers/blob/main/pages/remote-authentication/desktop.mdx) describes a `nonce` field with the raw nonce. [Yapfast](https://github.com/yapfast/yapfast/blob/main/crates/yapfast-discord/src/remote_auth.rs) and [agent-messenger](https://github.com/agent-messenger/agent-messenger/pull/257) send `proof` with the hash, and Bloodycord does the same. If Discord closes the connection after `nonce_proof`, check this first.
 

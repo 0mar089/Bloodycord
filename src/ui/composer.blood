@@ -3,15 +3,16 @@ namespace bloodycord
 pub fn composer(s: AppState, t: Chrome, mut v: ui.View<Action>) {
     let outer = v.style(ui.Style { bg: .Some(t.base), pad: ui.Insets { left: 16.0, right: 16.0 } })
     v.col("composer", ui.Box { style: outer }) { mut v =>
-        if linked(s) { read_only_bar(t, mut v) }
+        // Attachments, GIFs, stickers, polls and sample mentions stay local, so an account hides them.
+        if linked(s) && !can_chat(s, s.channel) { closed_bar(t, mut v) }
         else {
-            if s.typing {
+            if s.typing && !linked(s) {
                 v.row("typing", ui.Box { h: .Fixed(24.0), align: .Center, gap: 8.0 }) { mut v =>
                     typing_dots(mut v, t)
                     line_text(mut v, "typing-text", "Niko is typing…", .Fill, t.dim, 13.0, FACE_REGULAR, 24.0)
                 }
             }
-            suggestions(s, t, mut v)
+            if !linked(s) { suggestions(s, t, mut v) }
             if s.preview && !s.draft.is_empty() { markdown_view(s.draft, 0, s.reveal == 0, 600.0, t, mut v) }
             let joined = s.reply != 0 || s.edit != 0
             if joined { reference_bar(s, t, mut v) }
@@ -33,10 +34,10 @@ fn typing_dots(mut v: ui.View<Action>, t: Chrome) {
     }
 }
 
-fn read_only_bar(t: Chrome, mut v: ui.View<Action>) {
+fn closed_bar(t: Chrome, mut v: ui.View<Action>) {
     let bar = v.style(ui.Style { bg: .Some(t.composer), pad: ui.Insets.xy(16.0, 0.0), radius: 8.0 })
     v.row("read-only", ui.Box { h: .Fixed(44.0), style: bar, align: .Center }) { mut v =>
-        line_text(mut v, "read-only-text", "Read-only: sending messages to Discord isn't available yet.", .Fill, t.placeholder, 16.0, FACE_REGULAR, 22.0)
+        line_text(mut v, "read-only-text", "Sending messages here isn't available yet.", .Fill, t.placeholder, 16.0, FACE_REGULAR, 22.0)
     }
 }
 
@@ -75,12 +76,12 @@ fn reference_bar(s: AppState, t: Chrome, mut v: ui.View<Action>) {
 fn format_bar(s: AppState, t: Chrome, square_top: bool, mut v: ui.View<Action>) {
     let style = top_bar_style(mut v, t, square_top, 12.0)
     v.row("format-tools", ui.Box { h: .Fixed(40.0), style, align: .Center }) { mut v =>
-        icon_button(mut v, "attach", .File, 20.0, "Attach local file", t, false, .Create("attachment"))
+        if !linked(s) { icon_button(mut v, "attach", .File, 20.0, "Attach local file", t, false, .Create("attachment")) }
         icon_button(mut v, "bold", .Bold, 20.0, "Insert bold text", t, false, .Insert("**bold**"))
         icon_button(mut v, "italic", .Italic, 20.0, "Insert emphasized text", t, false, .Insert("*italic*"))
         icon_button(mut v, "code", .Code, 20.0, "Insert code", t, false, .Insert("`code`"))
         icon_button(mut v, "spoiler", .Spoiler, 20.0, "Insert spoiler", t, false, .Insert("||spoiler||"))
-        icon_button(mut v, "poll", .List, 20.0, "Create a poll", t, false, .Create("poll"))
+        if !linked(s) { icon_button(mut v, "poll", .List, 20.0, "Create a poll", t, false, .Create("poll")) }
         icon_button(mut v, "preview", .Search, 20.0, "Preview formatting", t, s.preview, .Preview)
     }
 }
@@ -97,9 +98,9 @@ fn compose_row(s: AppState, t: Chrome, square_top: bool, mut v: ui.View<Action>)
         v.field("draft", "Message ${target}", s.draft, spec, |move text| .Draft(move text))
         v.on_input_masked(ui.InputMask.of(.Key), compose_keys)
         composer_button(mut v, "plus", .CirclePlus, "Attachments and formatting", s.composer_tools, t, .ComposerTools)
-        composer_button(mut v, "gift", .Gift, "Send a gift", false, t, .Stub("Gifts"))
-        composer_button(mut v, "gif", .Gif, "Open GIF picker", s.picker == .Gif, t, .Pick(.Gif))
-        composer_button(mut v, "sticker", .Sticker, "Open sticker picker", s.picker == .Sticker, t, .Pick(.Sticker))
+        if !linked(s) { composer_button(mut v, "gift", .Gift, "Send a gift", false, t, .Stub("Gifts")) }
+        if !linked(s) { composer_button(mut v, "gif", .Gif, "Open GIF picker", s.picker == .Gif, t, .Pick(.Gif)) }
+        if !linked(s) { composer_button(mut v, "sticker", .Sticker, "Open sticker picker", s.picker == .Sticker, t, .Pick(.Sticker)) }
         if s.draft.is_empty() { composer_button(mut v, "emoji", .Emoji, "Open emoji picker", s.picker == .Emoji, t, .Pick(.Emoji)) }
         else {
             let plain = v.style(ui.Style { bg: .Some(ui.Color.clear()) })
