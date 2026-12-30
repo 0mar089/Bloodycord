@@ -1,5 +1,12 @@
 # Progreso
 
+## Actualización de Blood y de la interfaz offline · 2026-12-30
+
+- Blood 0.0.27 queda fijado en el manifiesto y en CI. El render de prueba conserva SQLite en memoria y la ventana normal usa la caché en disco.
+- Bonfire es la paleta inicial. La interfaz incluye el plegado de la barra de canales, acciones por mensaje al pasar el puntero y tarjetas de perfil. Se usa la fuente del sistema.
+- `blood check`, 12 de 12 pruebas, build con wgpu-native v29 y render de dos frames completados. En X11, el cierre nativo, el botón **Quit** y `Ctrl+Q` devolvieron código 0.
+- Queda pendiente comprobar el botón de cierre del compositor GNOME en Wayland. La [comparación visual](docs/UI.md#visual-comparison-with-yapfast-051) recoge las diferencias con Yapfast 0.5.1. La Fase 3 sigue pendiente.
+
 ## Cierre de la reorganización · 2026-12-30
 
 1. **Binario e ignorados.** `bloodycord` está fuera del índice. `.gitignore` cubre el ejecutable, `out.png`, las capturas de prueba, `*.tmp`, `.env` y la caché SQLite con sus archivos auxiliares.
@@ -8,7 +15,7 @@
 4. **SQLite en memoria.** `--headless-render` es un flag propio de Bloodycord. El diagnóstico usa intencionalmente `sql.sqlite.Memory` para sembrar una base aislada y preservar la caché de usuario. [Detalles del diagnóstico](docs/INVESTIGACION.md#headless-render).
 5. **Verificación reproducida.** `blood check` pasó y `blood test` ejecutó 11 pruebas con 11 aprobadas y 0 fallos. El build GPU enlazó correctamente y el render de dos frames generó un PNG RGBA de 2560 × 1600. Blood deshabilitó la caché de resultados de pruebas para esta ejecución porque no pudo verificar las entradas del enlace nativo. Las pruebas se ejecutaron.
 
-El tag `v0.0.4-repo-organizado` sigue en `c527dac`. El cierre es documental y queda en local.
+El tag `v0.0.4-repo-organizado` sigue en `c527dac`. La verificación de la reorganización se registró después de ese tag.
 
 ## Reorganización del repositorio
 

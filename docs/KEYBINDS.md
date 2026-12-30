@@ -9,6 +9,7 @@
 | Ctrl+E | Focus the composer |
 | Page Up / Page Down | Previous / next message window |
 | Shift+Page Up | Jump to the unread marker or the oldest cached messages |
+| Ctrl+Q | Quit Bloodycord |
 | Escape | Close the current panel or return to present and clear unread |
 | Enter / Shift+Enter in composer | Send / insert a line break |
 
