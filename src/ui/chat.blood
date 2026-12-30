@@ -12,7 +12,11 @@ pub fn chat(s: AppState, t: Chrome, mut v: ui.View<Action>) {
             let card = surface(mut v, t.panel, 24.0, 12.0)
             v.col("voice-stage", ui.Box { h: .Fill, style: card, gap: 12.0 }) { mut v =>
                 heading(mut v, "stage-name", channel_name(s, s.channel), t)
-                caption(mut v, "stage-caption", "Simulated voice room", t)
+                caption(mut v, "stage-caption", "Voice channel · 2 people in room", t)
+                v.row("voice-people", ui.Box { gap: 12.0 }) { mut v =>
+                    voice_card(s, 100, t, mut v)
+                    voice_card(s, 101, t, mut v)
+                }
                 control(mut v, "join", if s.voice == s.channel { "Disconnect" } else { "Connect" }, .Hug, t, true, .Voice(if s.voice == s.channel { 0i64 } else { s.channel }))
                 control(mut v, "video", "Camera", .Hug, t, false, .Stub("Camera"))
                 control(mut v, "share", "Screen share", .Hug, t, false, .Stub("Screen share"))
@@ -24,13 +28,22 @@ pub fn chat(s: AppState, t: Chrome, mut v: ui.View<Action>) {
     }
 }
 
+fn voice_card(s: AppState, id: i64, t: Chrome, mut v: ui.View<Action>) {
+    let card = surface(mut v, t.raised, 12.0, 10.0)
+    v.col("voice-card-${id}", ui.Box { w: .Fixed(130.0), style: card, align: .Center, gap: 5.0 }) { mut v =>
+        avatar(mut v, "voice-avatar", person_name(s, id), 48.0, t, id)
+        label(mut v, "voice-person", person_name(s, id), t.ink, 14.0, ui.FACE_SEMIBOLD)
+        label(mut v, "voice-presence", member_status_dot(member_status(s, id)), member_status_color(member_status(s, id), t), 12.0, ui.FACE_BOLD)
+    }
+}
+
 pub fn workspace_header(s: AppState, t: Chrome, mut v: ui.View<Action>) {
     let header = v.style(ui.Style { bg: .Some(t.base), pad: ui.Insets.xy(14.0, 0.0) })
     v.row("header", ui.Box { h: .Fixed(48.0), style: header, align: .Center, gap: 5.0 }) { mut v =>
         let in_room = s.channel != 0 && s.panel != .Friends
         let name = if in_room { channel_name(s, s.channel) } else { tr(s, .Friends) }
         let mark = if !in_room { "♙" } else if channel_kind(s, s.channel) == "dm" || channel_kind(s, s.channel) == "group" || s.channel < 0 { "◉" } else { "#" }
-        label(mut v, "kind", mark, t.dim, 21.0, ui.FACE_SEMIBOLD)
+        toolbar_symbol(mut v, "kind", mark, t.dim)
         label(mut v, "room", name, t.ink, 16.0, ui.FACE_BOLD)
         let topic = preference(s, "topic:${s.channel}", "")
         if in_room && !topic.is_empty() && v.vp().w >= 1120.0 {

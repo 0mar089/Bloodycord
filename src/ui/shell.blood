@@ -20,7 +20,7 @@ pub fn shell(s: AppState, mut v: ui.View<Action>) {
                 if s.panel == .Profile { profile_popover(s, t, mut v) }
                 else if s.panel != .Chat && s.panel != .Friends { overlay(s, t, mut v) }
             }
-            if s.members && (s.panel == .Chat || s.panel == .Profile) && v.vp().w >= 1000.0 {
+            if s.members && s.server != 0 && (s.panel == .Chat || s.panel == .Profile) && v.vp().w >= 1000.0 {
                 members(s, t, mut v)
             }
         }
@@ -140,8 +140,16 @@ fn sidebar(s: AppState, t: Chrome, mut v: ui.View<Action>) {
 
 fn category(s: AppState, name: str, kinds: [str], t: Chrome, mut v: ui.View<Action>) {
     let collapsed = s.collapsed == name
+    let count = 0u64
+    for channel in s.channels {
+        if channel.server_id == s.server {
+            for kind in kinds {
+                if kind == channel.channel_type { count += 1 }
+            }
+        }
+    }
     let group_style = category_style(mut v, t)
-    v.button_box("category-${name}", if collapsed { "▸  ${name}" } else { "▾  ${name}" },
+    v.button_box("category-${name}", if collapsed { "▸  ${name}  ${count}" } else { "▾  ${name}  ${count}" },
         .Fill, .Fixed(30.0), group_style, .Category(name.clone()))
     if collapsed { return }
     for channel in s.channels {
@@ -223,6 +231,9 @@ fn channel_button(s: AppState, channel: bloodycord.models.CachedChannel, t: Chro
         }
     } else {
         sidebar_item(mut v, "channel-${id}", icon, name, t, active, .Channel(id))
+        if kind == "voice" {
+            voice_channel_people(s, id, t, mut v)
+        }
     }
     v.on_right_click(.ChannelSettings(id))
     v.on_input_masked(ui.InputMask.of(.Down), |move ev| {
@@ -238,8 +249,7 @@ fn sidebar_item(mut v: ui.View<Action>, key: str, icon: str, name: str, t: Chrom
     v.row(key, ui.Box { h: .Fixed(32.0), style, align: .Center, gap: 7.0 }) { mut v =>
         v.on_click(move action)
         v.describe_label(name)
-        let icon_style = ink(mut v, t.dim, 20.0, ui.FACE_REGULAR)
-        v.text_box("kind", icon, .Fixed(20.0), .Hug, icon_style)
+        toolbar_symbol(mut v, "kind", icon, if active { t.channel_open } else { t.dim })
         label(mut v, "name", name, if active { t.channel_open } else { t.channel_read }, 16.0,
             if active { ui.FACE_BOLD } else { ui.FACE_REGULAR })
     }
@@ -247,11 +257,11 @@ fn sidebar_item(mut v: ui.View<Action>, key: str, icon: str, name: str, t: Chrom
 
 fn members(s: AppState, t: Chrome, mut v: ui.View<Action>) {
     let bg = surface(mut v, t.panel, 14.0, 0.0)
-    v.col("members", ui.Box { w: .Fixed(240.0), h: .Fill, style: bg, gap: 7.0 }) { mut v =>
+    v.col("members", ui.Box { w: .Fixed(252.0), h: .Fill, style: bg, gap: 7.0 }) { mut v =>
         let header = surface(mut v, t.panel, 0.0, 0.0)
         v.row("roster-tools", ui.Box { h: .Fixed(32.0), style: header, align: .Center }) { mut v =>
             let title = ink(mut v, t.dim, 12.0, ui.FACE_BOLD)
-            v.text_box("members-title", tr(s, .Members), .Fill, .Hug, title)
+            v.text_box("members-title", if linked(s) { tr(s, .Members) } else { "${tr(s, .Members)} · 6" }, .Fill, .Hug, title)
             toolbar_button(mut v, "filter-toggle", "⌕", "Filter members", t, s.member_filter_open, .MemberFilterToggle)
         }
         if s.member_filter_open {
@@ -266,17 +276,21 @@ fn members(s: AppState, t: Chrome, mut v: ui.View<Action>) {
                     for row in s.rows {
                         if !shown.contains(row.author_id) {
                             shown.push(row.author_id)
-                            member_row(s, row.author_id, "", t, mut v)
+                            member_row(s, row.author_id, t, mut v)
                         }
                     }
                     return
                 }
-                caption(mut v, "mods", "MODERATORS", t)
-                member_row(s, 100, "●", t, mut v)
-                caption(mut v, "crew", "CREW", t)
-                member_row(s, 101, if s.presence == "Online" { "●" } else { "◐" }, t, mut v)
-                member_row(s, 102, "●", t, mut v)
-                member_row(s, 200, "○", t, mut v)
+                caption(mut v, "online", "ONLINE — 3", t)
+                member_row(s, 1, t, mut v)
+                member_row(s, 100, t, mut v)
+                member_row(s, 102, t, mut v)
+                caption(mut v, "idle", "IDLE — 1", t)
+                member_row(s, 101, t, mut v)
+                caption(mut v, "dnd", "DO NOT DISTURB — 1", t)
+                member_row(s, 200, t, mut v)
+                caption(mut v, "offline", "OFFLINE — 1", t)
+                member_row(s, 201, t, mut v)
                 if enabled(s, "activity") {
                     let card = surface(mut v, t.raised, 10.0, 8.0)
                     v.col("activity-card", ui.Box { style: card, gap: 4.0 }) { mut v =>
@@ -290,15 +304,60 @@ fn members(s: AppState, t: Chrome, mut v: ui.View<Action>) {
     }
 }
 
-fn member_row(s: AppState, id: i64, dot: str, t: Chrome, mut v: ui.View<Action>) {
+/// Empty for Discord accounts, because presence is not synchronized.
+fn member_status(s: AppState, id: i64) -> str {
+    if linked(s) { return "" }
+    match id {
+        1 => preference(s, "presence", "Online")
+        100 | 102 => "Online"
+        101 => "Idle"
+        200 => "Do not disturb"
+        _ => "Offline"
+    }
+}
+
+fn member_status_dot(status: str) -> str {
+    match status {
+        "Online" => "●"
+        "Idle" => "◐"
+        "Do not disturb" => "−"
+        _ => "○"
+    }
+}
+
+fn member_status_color(status: str, t: Chrome) -> ui.Color {
+    match status {
+        "Online" => t.success
+        "Idle" => t.mention
+        "Do not disturb" => t.danger
+        _ => t.dim
+    }
+}
+
+fn member_row(s: AppState, id: i64, t: Chrome, mut v: ui.View<Action>) {
     let name = person_name(s, id)
     if s.member_filter.is_empty() || name.contains(s.member_filter) {
+        let status = member_status(s, id)
         let style = list_row_style(mut v, t, false)
         v.row("member-${id}", ui.Box { h: .Fixed(32.0), style, align: .Center, gap: 8.0 }) { mut v =>
             avatar(mut v, "face", name, 32.0, t, id)
             let name_style = ink(mut v, t.ink, 16.0, ui.FACE_REGULAR)
             v.text_box("name", name, .Fill, .Hug, name_style)
-            label(mut v, "presence", dot, if dot == "●" { t.success } else { t.dim }, 12.0, ui.FACE_REGULAR)
+            if !status.is_empty() { label(mut v, "presence", member_status_dot(status), member_status_color(status, t), 12.0, ui.FACE_REGULAR) }
+        }
+    }
+}
+
+fn voice_channel_people(s: AppState, id: i64, t: Chrome, mut v: ui.View<Action>) {
+    if linked(s) || channel_name(s, id) != "voice" { return }
+    let people = [100i64, 101i64]
+    for person in people {
+        let name = person_name(s, person)
+        v.row("voice-${id}-${person}", ui.Box { h: .Fixed(26.0), pad: ui.Insets.xy(26.0, 0.0), align: .Center, gap: 6.0 }) { mut v =>
+            avatar(mut v, "voice-face", name, 22.0, t, person)
+            label(mut v, "voice-name", name, t.dim, 13.0, ui.FACE_REGULAR)
+            v.space()
+            label(mut v, "voice-status", if s.voice == id { "LIVE" } else { "" }, t.success, 10.0, ui.FACE_BOLD)
         }
     }
 }
