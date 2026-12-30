@@ -4,10 +4,10 @@ Pending work only. What is already done is in the [changelog](../CHANGELOG.md), 
 
 ## Next: validate against real Discord
 
-Sign-in, chat and profile pictures work with a real account. Still to check:
+Sign-in, chat, profile pictures, server icons, stickers and GIFs work with a real account. Still to check:
 
 1. That a large server delivers live messages.
-2. Sending files, stickers, GIFs and replies, GIF search, animated pictures, loading older messages and opening a direct message.
+2. Sending files, stickers, GIFs and replies, GIF search, loading older messages and opening a direct message.
 3. Typing notices, statuses, the member list, and changing your own status and custom status.
 4. Record the result in [QR_LOGIN.md](QR_LOGIN.md) and fix what fails.
 

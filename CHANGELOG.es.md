@@ -43,8 +43,8 @@
 
 - `blood check`, 46 de 46 pruebas y `scripts/check-session.sh` contra un servidor local, con sustitutos del navegador y de `secret-tool`.
 - Primera prueba con Discord real el 30/12/2026: el móvil aprobó el QR y después Discord pidió un CAPTCHA. La página para completarlo se añadió más tarde.
-- Ese mismo día, más tarde, el propietario inició sesión en Discord real, chateó y vio las fotos de perfil de los demás.
-- **Sin confirmar en Discord real:** la nueva biblioteca TLS (aquel inicio de sesión usó OpenSSL), el envío de archivos, stickers y GIF, la búsqueda de GIF, las imágenes animadas, los mensajes en directo en servidores grandes, el aviso de escritura, los estados, la lista de miembros y el cambio de tu propio estado.
+- Ese mismo día, más tarde, el propietario inició sesión en Discord real, chateó y vio las fotos de perfil de los demás. En una versión posterior confirmó que los stickers, los GIF y las fotos de los servidores funcionan.
+- **Sin confirmar en Discord real:** la nueva biblioteca TLS (aquel inicio de sesión usó OpenSSL), el envío de archivos, stickers y GIF, la búsqueda de GIF, los mensajes en directo en servidores grandes, el aviso de escritura, los estados, la lista de miembros y el cambio de tu propio estado.
 - El `.deb` se comprobó con una instalación simulada en Ubuntu 24.04, no con una real.
 - El paquete portátil abrió su ventana en Ubuntu 26.04 y Debian 13, en entornos aislados con gráficos por software. **Sin comprobar:** Fedora, Arch, openSUSE, KDE, tarjetas NVIDIA y el inicio de sesión en Discord desde él.
 

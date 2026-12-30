@@ -37,7 +37,7 @@ sign in, open a large server, look at its member list, change the own status, se
 - No `tls.Unaudited`. No automatic CAPTCHA solving: only the person completes it.
 - Identify as Bloodycord. Do not imitate the official client to avoid detection.
 - Yapfast is GPL-3.0: use it for protocol facts, do not copy its code.
-- On 2026-12-30 the owner reported that sign-in, chat and profile pictures work against real Discord. Sending files and stickers, live messages in large servers, typing, statuses and the member list are not confirmed there yet.
+- On 2026-12-30 the owner reported that sign-in, chat, profile pictures, server icons, stickers and GIFs work against real Discord. Sending files, stickers and GIFs, GIF search, live messages in large servers, typing, statuses and the member list are not confirmed there yet.
 
 ## Environment
 

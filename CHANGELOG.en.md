@@ -43,8 +43,8 @@
 
 - `blood check`, 46 of 46 tests and `scripts/check-session.sh` against a local server, with stand-ins for the browser and `secret-tool`.
 - First test with real Discord on 2026-12-30: the phone approved the QR code, and Discord then asked for a CAPTCHA. The CAPTCHA page was added afterwards.
-- Later that day the owner signed in to real Discord, chatted and saw other people's profile pictures.
-- **Not confirmed on real Discord:** the new TLS library (that sign-in used OpenSSL), sending files, stickers and GIFs, GIF search, animated pictures, live messages in large servers, typing notices, statuses, the member list and changing your own status.
+- Later that day the owner signed in to real Discord, chatted and saw other people's profile pictures. In a later version, the owner confirmed that stickers, GIFs and server icons work.
+- **Not confirmed on real Discord:** the new TLS library (that sign-in used OpenSSL), sending files, stickers and GIFs, GIF search, live messages in large servers, typing notices, statuses, the member list and changing your own status.
 - The `.deb` was checked with a simulated installation on Ubuntu 24.04, not a real one.
 - The portable package opened its window on Ubuntu 26.04 and Debian 13 in isolated environments with software graphics. **Not tested:** Fedora, Arch, openSUSE, KDE, NVIDIA cards, or signing in to Discord from it.
 
