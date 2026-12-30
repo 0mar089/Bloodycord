@@ -93,6 +93,12 @@ El build de Linux también necesita clang 19 o posterior, `libssl-dev`, `libharf
 
 `./scripts/package-deb.sh` crea en `target/` un `.deb` que incluye `wgpu-native` y declara todas las dependencias, también `secret-tool` y `zenity`. Se instala con `sudo apt install ./ARCHIVO.deb`. Solo se ha comprobado en Ubuntu 24.04.
 
+### Paquete portátil para otros Linux
+
+`./scripts/package-portable.sh` crea en `target/` un `.AppImage` y un `.tar.gz` con todas las bibliotecas dentro, además de `secret-tool` y sustitutos de `zenity` y `xdg-open`. No hay que instalar nada: abre el AppImage, o descomprime la carpeta y ejecuta `./bloodycord`.
+
+El sistema tiene que aportar glibc 2.38 o posterior, un controlador gráfico con Vulkan y, para conservar la sesión, un servicio de llavero como GNOME Keyring o KWallet. Comprobado en Ubuntu 24.04 y 26.04 y en Debian 13, los dos últimos en entornos aislados con gráficos por software. Ubuntu 22.04 y Alpine no sirven. [Detalles](docs/PAQUETES.md).
+
 ### Build GPU en Linux
 
 ```sh

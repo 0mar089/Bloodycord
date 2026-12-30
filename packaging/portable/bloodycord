@@ -1,0 +1,46 @@
+#!/bin/sh
+# Starts the portable Bloodycord. Also the AppImage's AppRun.
+here=$(dirname -- "$(readlink -f -- "$0")")
+
+# The C library cannot travel with the program, because the graphics drivers use the system's.
+need=@GLIBC@
+have=$(getconf GNU_LIBC_VERSION 2>/dev/null | sed 's/^glibc //')
+if [ -z "$have" ] || [ "$(printf '%s\n%s\n' "$need" "$have" | sort -V | head -n 1)" != "$need" ]; then
+    echo "Bloodycord needs glibc $need or later. This system has ${have:-another C library}." >&2
+    exit 1
+fi
+
+# The graphics drivers share these libraries with the program, so the system's copy comes first.
+missing=
+for file in "$here"/lib/shared/*.so*; do
+    name=${file##*/}
+    found=
+    for dir in /lib64 /usr/lib64 /lib/x86_64-linux-gnu /usr/lib/x86_64-linux-gnu /lib /usr/lib; do
+        [ -e "$dir/$name" ] && found=1 && break
+    done
+    [ -n "$found" ] || { LC_ALL=C PATH="$PATH:/sbin:/usr/sbin" ldconfig -p 2>/dev/null | grep -qF "$name (libc6,x86-64" && found=1; }
+    [ -n "$found" ] || missing=1
+    [ -n "$found" ] || use="${use:-}$name "
+done
+if [ -n "$missing" ]; then
+    # Only the libraries that the system lacks, so that the browser it opens is not affected.
+    extra=$(mktemp -d "${XDG_RUNTIME_DIR:-/tmp}/bloodycord.XXXXXX") || exit 1
+    for name in $use; do ln -s "$here/lib/shared/$name" "$extra/$name"; done
+    trap 'rm -rf "$extra"' EXIT
+    trap 'exit 143' TERM INT HUP
+    export LD_LIBRARY_PATH="${LD_LIBRARY_PATH:+$LD_LIBRARY_PATH:}$extra"
+fi
+
+# The text engine does not start without a sans-serif font.
+if [ ! -f /etc/fonts/fonts.conf ] || [ -z "$(find -L /usr/share/fonts /usr/local/share/fonts "${HOME:-/}/.fonts" \
+    "${XDG_DATA_HOME:-${HOME:-/}/.local/share}/fonts" -name '*.[ot]t[fc]' -print 2>/dev/null | head -n 1)" ]; then
+    export FONTCONFIG_FILE="$here/fonts.conf"
+fi
+
+# The system's own tools come first here too.
+export PATH="${PATH:-/usr/local/bin:/usr/bin:/bin}:$here/tools"
+if [ -n "$missing" ]; then
+    "$here/bin/bloodycord" "$@"
+    exit
+fi
+exec "$here/bin/bloodycord" "$@"

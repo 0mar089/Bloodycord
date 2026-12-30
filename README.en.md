@@ -93,6 +93,12 @@ The Linux build also needs clang 19 or newer, `libssl-dev`, `libharfbuzz-dev`, `
 
 `./scripts/package-deb.sh` creates a `.deb` in `target/` that includes `wgpu-native` and declares every dependency, `secret-tool` and `zenity` among them. Install it with `sudo apt install ./FILE.deb`. It has been checked on Ubuntu 24.04 only.
 
+### Portable package for other Linux systems
+
+`./scripts/package-portable.sh` creates an `.AppImage` and a `.tar.gz` in `target/` with every library inside, plus `secret-tool` and replacements for `zenity` and `xdg-open`. Nothing has to be installed: open the AppImage, or unpack the folder and run `./bloodycord`.
+
+The system still has to provide glibc 2.38 or later, a graphics driver with Vulkan and, to stay signed in, a keyring service such as GNOME Keyring or KWallet. Checked on Ubuntu 24.04 and 26.04 and Debian 13, the last two in isolated environments with software graphics. Ubuntu 22.04 and Alpine are too old or incompatible. [Details](docs/PAQUETES.md).
+
 ### Linux GPU build
 
 ```sh

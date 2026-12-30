@@ -26,6 +26,7 @@
 **打包与平台**
 
 - `.deb` 软件包声明了所有依赖，包括密钥环工具和文件对话框。
+- 便携的 `.AppImage` 和 `.tar.gz`，内含所需的库、密钥环工具和文件对话框，适用于其他使用 glibc 2.38 或更高版本的 Linux。[详情](docs/PAQUETES.md)。
 - 提供 Linux、macOS 和 Windows 构建脚本。macOS 的 CI 任务需要手动启动。
 - 提供英文、西班牙文和中文 README。
 
@@ -36,6 +37,7 @@
 - 当天稍晚，项目所有者登录了真实的 Discord，进行了聊天，并看到了其他人的头像。
 - **尚未在真实 Discord 上确认：** 发送文件和贴纸，以及大型服务器中的实时消息。
 - `.deb` 仅在 Ubuntu 24.04 上通过模拟安装检查，没有实际安装。
+- 便携包在 Ubuntu 26.04 和 Debian 13 的隔离环境中（软件渲染）成功打开窗口。**未测试：** Fedora、Arch、openSUSE、KDE、NVIDIA 显卡，以及用它登录 Discord。
 
 ## v0.0.5-ui-parity · 2026-12-30
 

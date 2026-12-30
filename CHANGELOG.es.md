@@ -26,6 +26,7 @@
 **Paquete y plataformas**
 
 - Paquete `.deb` que declara todas las dependencias, incluidos la herramienta del llavero y el diálogo de archivos.
+- `.AppImage` y `.tar.gz` portátiles con las bibliotecas, la herramienta del llavero y un diálogo de archivos dentro, para otros Linux con glibc 2.38 o posterior. [Detalles](docs/PAQUETES.md).
 - Scripts de compilación para Linux, macOS y Windows. La comprobación de macOS en CI se inicia a mano.
 - README en inglés, español y chino.
 
@@ -36,6 +37,7 @@
 - Ese mismo día, más tarde, el propietario inició sesión en Discord real, chateó y vio las fotos de perfil de los demás.
 - **Sin confirmar en Discord real:** el envío de archivos y stickers, y los mensajes en directo en servidores grandes.
 - El `.deb` se comprobó con una instalación simulada en Ubuntu 24.04, no con una real.
+- El paquete portátil abrió su ventana en Ubuntu 26.04 y Debian 13, en entornos aislados con gráficos por software. **Sin comprobar:** Fedora, Arch, openSUSE, KDE, tarjetas NVIDIA y el inicio de sesión en Discord desde él.
 
 ## v0.0.5-ui-parity · 30/12/2026
 

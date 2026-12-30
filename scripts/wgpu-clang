@@ -10,9 +10,11 @@ if [ -z "$compiler" ]; then
     fi
 fi
 
-# scripts/package-deb.sh sets this to use the renderer bundled in the package.
+# The packaging scripts set this to use the renderer bundled in the package.
 if [ -n "${BLOODYCORD_RUNPATH:-}" ]; then
     set -- -Wno-unused-command-line-argument "-Wl,-rpath,$BLOODYCORD_RUNPATH" "$@"
+    # scripts/package-portable.sh asks for the older kind, which also covers indirect libraries.
+    [ -z "${BLOODYCORD_RPATH:-}" ] || set -- "-Wl,--disable-new-dtags" "$@"
 fi
 
 exec "$compiler" -DUI_LINUX_HAS_WGPU=1 "$@"

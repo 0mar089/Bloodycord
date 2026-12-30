@@ -27,7 +27,7 @@ Sign-in, chat and profile pictures work with a real account. Still to check:
 ## Checks and measurements
 
 - Close button of the GNOME window decoration on Wayland.
-- Real installation of the `.deb`, and other distributions.
+- The portable package on real desktops: Fedora, Arch, openSUSE, KDE and NVIDIA. [Current state](PAQUETES.md).
 - Memory with a large account, startup time, and frame latency with long histories.
 
 ## Decisions pending

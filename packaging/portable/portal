@@ -1,0 +1,5 @@
+#!/bin/sh
+# Stands in for zenity and xdg-open where the system has neither.
+here=$(dirname -- "$(dirname -- "$(readlink -f -- "$0")")")
+export LD_LIBRARY_PATH="$here/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}:$here/lib/shared" GIO_MODULE_DIR="$here/none"
+exec "$here/libexec/portal" "${0##*/}" "$@"

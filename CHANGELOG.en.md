@@ -26,6 +26,7 @@
 **Packaging and platforms**
 
 - `.deb` package that declares every dependency, including the keyring tool and the file dialog.
+- Portable `.AppImage` and `.tar.gz` with the libraries, the keyring tool and a file dialog inside, for other Linux systems with glibc 2.38 or later. [Details](docs/PAQUETES.md).
 - Build scripts for Linux, macOS and Windows. The macOS CI job is started by hand.
 - README in English, Spanish and Chinese.
 
@@ -36,6 +37,7 @@
 - Later that day the owner signed in to real Discord, chatted and saw other people's profile pictures.
 - **Not confirmed on real Discord:** sending files and stickers, and live messages in large servers.
 - The `.deb` was checked with a simulated installation on Ubuntu 24.04, not a real one.
+- The portable package opened its window on Ubuntu 26.04 and Debian 13 in isolated environments with software graphics. **Not tested:** Fedora, Arch, openSUSE, KDE, NVIDIA cards, or signing in to Discord from it.
 
 ## v0.0.5-ui-parity · 2026-12-30
 
