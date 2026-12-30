@@ -5,7 +5,7 @@
 | Ctrl+K | Quick switcher |
 | Ctrl+F | Local search |
 | Ctrl+/ | Shortcut panel |
-| Ctrl+Shift+T | Reset the palette to Bonfire |
+| Ctrl+Shift+T | Reset the palette to Ember |
 | Ctrl+E | Focus the composer |
 | Page Up / Page Down | Previous / next message window |
 | Shift+Page Up | Jump to the unread marker or the oldest cached messages |

@@ -1,6 +1,6 @@
 # Offline desktop UI
 
-The GPU build opens a native Blood window backed by a local SQLite database. It shares the general navigation pattern of [Yapfast 0.5.0](https://github.com/yapfast/yapfast/releases/tag/v0.5.0), [0.5.1](https://github.com/yapfast/yapfast/releases/tag/v0.5.1) and the [0.6 nightly](https://github.com/yapfast/yapfast/releases/tag/v0.6.0-nightly.20261222.32). Bonfire is the default palette. Bloodstone and the other built-in palettes remain available in Appearance.
+The GPU build opens a native Blood window backed by a local SQLite database. It shares the general navigation pattern of [Yapfast 0.5.0](https://github.com/yapfast/yapfast/releases/tag/v0.5.0), [0.5.1](https://github.com/yapfast/yapfast/releases/tag/v0.5.1) and the [0.6 nightly](https://github.com/yapfast/yapfast/releases/tag/v0.6.0-nightly.20261222.32). Ember is the default palette. Saved theme choices remain active, and Bonfire and Bloodstone are available in the theme gallery.
 
 | Area | Available in this build |
 | --- | --- |
@@ -15,22 +15,20 @@ Open Home for the people views. Choose **workbench** for a sample poll and a for
 
 Settings → Advanced starts the simulated event stream and displays the process RSS, CPU sample, database file size, loaded message count and time to initialize the cache. See [Limitations](LIMITACIONES.md) for scope.
 
-## Visual comparison with Yapfast 0.5.1
+## Conversation layout reference
 
-The comparison uses a fresh Bloodycord fixture rendered with `--headless-render out.png --frames 2` and the [DM screenshot shipped at Yapfast v0.5.1](https://github.com/yapfast/yapfast/blob/v0.5.1/assets/images/yapfast.png). Bloodycord shows a server channel, while the reference shows a group DM.
+This revision follows the main desktop conversation from Yapfast v0.5.1. The source walkthrough covered window composition, the channel header, sidebar rows, server rail, account strip, timeline grouping, member roster, composer, and theme settings. [Yapfast desktop source at v0.5.1](https://github.com/yapfast/yapfast/tree/v0.5.1/crates/yapfast-iced/src)
 
-| Area | Bloodycord preview | Difference from the reference |
-| --- | --- | --- |
-| Color and type | Bonfire uses graphite backgrounds, a blue accent and 16 px system sans. Authors are bold and timestamps are 12 px. | The reference screenshot uses a darker palette with amber highlights. Yapfast uses DM Sans by default. |
-| Layout | 72 px rail, 240 px side panels, 48 px channel header and a 44 px composer input. The titlebar includes local navigation and **Quit**. | The reference puts conversation controls in a single header and combines its composer tools in one bar. |
-| Chat and members | 40 px message avatars, 32 px member avatars, initials and local status dots. Hover actions open the existing message menu. | The reference uses artwork, account avatars and a richer conversation timeline. |
-| Channel folding | **Fold channels** reduces the sidebar to 34 px. The pointer opens it after 120 ms and closes it after 300 ms. The workspace reflows when the sidebar opens. | [Yapfast PR #119](https://github.com/yapfast/yapfast/pull/119) describes an overlay with channel icons, DM avatars and voice stacks. Bloodycord uses a reopen button in the folded strip and a separate member toggle. |
-| Profile and Appearance | Avatar clicks open a 360 px profile card inside the workspace. Appearance has theme rows and live hex fields. | The profile card opens at the workspace edge. Yapfast's [Appearance documentation](https://github.com/yapfast/yapfast/blob/main/docs/client/settings.md) describes 150 px theme tiles, custom fonts and a ColourPad editor. |
+| Area | Bloodycord implementation |
+| --- | --- |
+| Window | A single channel header with search, pins, members, inbox and an overflow menu. The account controls sit at the base of the sidebar. |
+| Timeline | An opening note, UTC date separators, consecutive messages grouped by author, compact spacing and hover actions. A fresh workspace includes an original sample conversation. |
+| Composer | One input bar for attachments, formatting, GIFs, stickers, emoji and send. Formatting controls open on demand. |
+| Appearance | Ember uses charcoal and amber, with original color-coded server and profile marks. Themes are shown in 150 px preview cards. The system font remains in use. |
+| Remaining differences | The reference screenshot shows a group DM with downloaded artwork. Bloodycord uses local fixtures and its own marks, keeps configurable hex fields, and reflows the content when the channel sidebar opens. The settings editor, positioning of overlays, and secondary views still differ. |
 
-DM Sans was unavailable on the test machine. This build uses Blood's system font and keeps the existing 12–24 px text size setting.
+The implementation is written in Blood using the app's existing state and actions. Channel folding and its 120/300 ms delays are based on the behavior described in [Yapfast PR #119](https://github.com/yapfast/yapfast/pull/119). Theme previews follow the layout described in [Yapfast Appearance settings](https://github.com/yapfast/yapfast/blob/v0.5.1/docs/client/settings.md).
 
 ### Verification on Linux
 
-With Blood 0.0.27 and wgpu-native v29, the desktop window opened at 1280 × 800 under Xvfb. The X11 window-manager close event, **Quit** and **Ctrl+Q** each returned exit code 0. Pointer tests confirmed that the channel sidebar opens and closes, the message actions appear over the message body, and clicking an avatar opens the profile card. The close button on the GNOME Wayland window decoration still needs a separate check.
-
-`blood check` passed, `blood test` passed all 12 tests, and the GPU build and two-frame RGBA render succeeded. The render measured 2560 × 1600 pixels.
+With Blood 0.0.27 and wgpu-native v29, the desktop window opens at 1280 × 800 under Xvfb. The X11 close event and Ctrl+Q return exit code 0. `blood check` and all 12 tests passed. The GPU build and the two-frame offscreen render produced a 2560 × 1600 RGBA PNG. The GNOME Wayland decoration close button still needs separate verification.

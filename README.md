@@ -40,12 +40,12 @@ This repository is deliberately small. It is not a finished Discord client and i
 - A native window layout with a server rail, channel sidebar, message area and member panel.
 - A file-backed SQLite cache at `~/.local/share/bloodycord/cache.db`.
 - Versioned migrations for `servers`, `channels` and `messages`.
-- Deterministic local seed data: 2 servers, 4 channels and 20 messages.
+- The base cache fixture has two servers, four channels and 20 messages. A fresh UI workspace adds local sample conversations.
 - Typed cache loading into the first UI state before any network work.
 - Headless storage tests for seed/load and migration idempotency.
 - Separate modules for app, UI, theme, gateway, API, models, storage, cache and performance.
 
-The native GPU build has been verified with `wgpu-native v29.0.1.1`. The offline UI includes navigation, local chat and DMs, message actions, search, drafts, profiles, settings, 21 palettes and a simulated event stream. See the [UI inventory](docs/UI.md) and [remaining gaps](docs/LIMITACIONES.md).
+The native GPU build has been verified with `wgpu-native v29.0.1.1`. The offline UI includes navigation, local chat and DMs, message actions, search, drafts, profiles, settings, 22 palettes and a simulated event stream. See the [UI inventory](docs/UI.md) and [remaining gaps](docs/LIMITACIONES.md).
 
 ### Performance goals
 
@@ -148,12 +148,12 @@ El proyecto es pre-alpha. No es un cliente completo de Discord y no afirma serlo
 - Ventana nativa con rail de servidores, sidebar de canales, mensajes y miembros.
 - Caché SQLite en `~/.local/share/bloodycord/cache.db`.
 - Migraciones versionadas para `servers`, `channels` y `messages`.
-- Seed local determinista: 2 servidores, 4 canales y 20 mensajes.
+- La caché de prueba contiene dos servidores, cuatro canales y 20 mensajes. Un espacio de trabajo nuevo añade conversaciones locales de ejemplo.
 - Carga tipada de la caché en el primer estado de la UI, antes de la red.
 - Tests headless de seed/load e idempotencia de migraciones.
 - Módulos separados para app, UI, tema, gateway, API, modelos, storage, caché y rendimiento.
 
-El build GPU se verificó con `wgpu-native v29.0.1.1`. La interfaz offline incluye navegación, chat, DMs, búsqueda, borradores, perfiles, ajustes, 21 paletas y eventos simulados. Consulta el [inventario de la interfaz](docs/UI.md) y las [limitaciones](docs/LIMITACIONES.md).
+El build GPU se verificó con `wgpu-native v29.0.1.1`. La interfaz offline incluye navegación, chat, DMs, búsqueda, borradores, perfiles, ajustes, 22 paletas y eventos simulados. Consulta el [inventario de la interfaz](docs/UI.md) y las [limitaciones](docs/LIMITACIONES.md).
 
 ### Arranque rápido
 
