@@ -1,6 +1,7 @@
 # Third-party notices
 
-- Bloodycord uses the Blood compiler and first-party packages pinned in `package.lock`. Blood's upstream license is MIT. [Blood 0.0.27 license](https://github.com/anomalyco/blood/blob/v0.0.27/LICENSE)
+- Bloodycord uses the Blood compiler and first-party packages pinned in `package.lock`. Blood's upstream license is MIT. [Blood 0.0.28 license](https://github.com/anomalyco/blood/blob/v0.0.28/LICENSE)
+- The program includes [AWS-LC](https://github.com/aws/aws-lc) 5.19.0, linked by Blood's `tls.awslc`. Licenses in `packaging/licenses/AWS-LC.txt`.
 - The optional Linux GPU build links a system-installed `wgpu-native` v29 library. The repository does not vendor that binary or its headers. The `.deb` built by `scripts/package-deb.sh` does include the library, with its MIT license from `packaging/wgpu-native-LICENSE`. Consult the license and notices accompanying the chosen upstream distribution. [wgpu-native v29.0.1.1](https://github.com/gfx-rs/wgpu-native/tree/v29.0.1.1)
 - The portable package built by `scripts/package-portable.sh` also includes unmodified Ubuntu libraries (such as OpenSSL, HarfBuzz, FreeType, Fontconfig, GLib and libsecret) and `secret-tool`. Several are LGPL and stay as separate, replaceable files. Each license is in the package's `licenses` folder, and `licenses/packages.txt` names the exact source packages, available from [Ubuntu](https://launchpad.net/ubuntu).
 - The AppImage starts with the [AppImage type 2 runtime](https://github.com/AppImage/type2-runtime) 20251108. License: MIT, with the notices of its own components, in `packaging/portable/type2-runtime-LICENSE`.

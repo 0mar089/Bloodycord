@@ -20,7 +20,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/anomalyco/blood"><img src="https://img.shields.io/badge/Blood-0.0.27-7b61ff" alt="Blood 0.0.27"></a>
+  <a href="https://github.com/anomalyco/blood"><img src="https://img.shields.io/badge/Blood-0.0.28-7b61ff" alt="Blood 0.0.28"></a>
   <a href="docs/LIMITACIONES.md"><img src="https://img.shields.io/badge/estado-pre--alpha-f0b232" alt="Pre-alpha"></a>
   <a href="https://github.com/0mar089/Bloodycord/actions"><img src="https://github.com/0mar089/Bloodycord/actions/workflows/ci.yml/badge.svg" alt="Estado de CI"></a>
 </p>
@@ -56,15 +56,15 @@ El paquete `ui` de Blood ofrece backends nativos para Linux, macOS y Windows.
 
 | Plataforma | Estado | Requisitos |
 |---|---|---|
-| Linux x86-64 | Verificado localmente y en CI | Blood 0.0.27, Clang, Vulkan, `wgpu-native v29` y dependencias Linux de Blood |
-| Windows 10/11 x86-64 | Build y tests correctos en CI | Blood 0.0.27, Clang, lld-link, MSVC Build Tools y Windows SDK |
-| macOS | Objetivo CI manual | Blood 0.0.27 y Xcode Command Line Tools 16.3+ |
+| Linux x86-64 | Verificado localmente y en CI | Blood 0.0.28, Clang, Vulkan, `wgpu-native v29` y dependencias Linux de Blood |
+| Windows 10/11 x86-64 | Build y tests correctos en CI | Blood 0.0.28, Clang, lld-link, MSVC Build Tools y Windows SDK |
+| macOS | Objetivo CI manual | Blood 0.0.28 y Xcode Command Line Tools 16.3+ |
 
 El workflow de macOS se puede lanzar desde GitHub Actions → **Run workflow**. El wrapper `wgpu-native` de Linux no se utiliza en macOS ni Windows.
 
 ## Empezar
 
-Instala Blood 0.0.27 para tu sistema. Para abrir una ventana real en Linux, instala también `wgpu-native v29` y los paquetes nativos indicados en la [guía de `pkg/ui` de Blood](https://github.com/anomalyco/blood/blob/dev/pkg/ui/README.md).
+Instala Blood 0.0.28 para tu sistema. Para abrir una ventana real en Linux, instala también `wgpu-native v29` y los paquetes nativos indicados en la [guía de `pkg/ui` de Blood](https://github.com/anomalyco/blood/blob/dev/pkg/ui/README.md).
 
 ```sh
 git clone https://github.com/0mar089/Bloodycord.git
@@ -85,9 +85,9 @@ En Windows PowerShell:
 .\bloodycord.exe
 ```
 
-Pulsa **Entrar sin conexión** para la demo o **Mostrar código QR** en Linux. El login requiere OpenSSL 3. Para conservar sesiones necesitas `secret-tool` y un llavero Secret Service; sin él, la sesión dura hasta cerrar la app.
+Pulsa **Entrar sin conexión** para la demo o **Mostrar código QR** en Linux. El login requiere OpenSSL 3 para la clave de la sesión QR. Para conservar sesiones necesitas `secret-tool` y un llavero Secret Service; sin él, la sesión dura hasta cerrar la app.
 
-El build de Linux también necesita clang 19 o posterior, `libssl-dev`, `libharfbuzz-dev`, `libpng-dev`, `libjpeg-dev`, `libwebp-dev`, `libavformat-dev` y `libavcodec-dev`. Los stickers Lottie se mueven si está instalado `librlottie0-1`.
+La primera compilación descarga AWS-LC de `anoma.ly` y comprueba su SHA-256. El build de Linux también necesita clang 19 o posterior, `libssl-dev`, `libharfbuzz-dev`, `libpng-dev`, `libjpeg-dev`, `libwebp-dev`, `libavformat-dev` y `libavcodec-dev`. Los stickers Lottie se mueven si está instalado `librlottie0-1`.
 
 ### Paquete para Debian y Ubuntu
 
@@ -121,7 +121,7 @@ Mantén los cambios acotados, conserva los namespaces del paquete y ejecuta las 
 
 ## Seguridad y alcance
 
-El QR usa OpenSSL del sistema mediante `tls.openssl` de Blood. El token va al llavero del sistema, nunca a SQLite. Cerrar sesión borra las credenciales locales y la caché de Discord, pero no revoca la sesión remota. Discord puede suspender cuentas que usan clientes no oficiales. El adaptador OpenSSL y el paquete HTTP de Blood no tienen auditoría externa.
+Las conexiones usan AWS-LC, incluido en el programa mediante `tls.awslc` de Blood. La clave de la sesión QR usa OpenSSL del sistema. El token va al llavero del sistema, nunca a SQLite. Cerrar sesión borra las credenciales locales y la caché de Discord, pero no revoca la sesión remota. Discord puede suspender cuentas que usan clientes no oficiales. El adaptador de AWS-LC y el paquete HTTP de Blood no tienen auditoría externa.
 
 Edición, reacciones, voz, vídeo, compartir pantalla, plugins y Rich Presence siguen pendientes. Consulta [QR](docs/QR_LOGIN.md), [seguridad](docs/SEGURIDAD.md) y [limitaciones](docs/LIMITACIONES.md).
 

@@ -144,7 +144,7 @@ fn settings_page(s: AppState, t: Chrome, mut v: ui.View<Action>) {
         }
         _ => {
             label(mut v, "version", "Bloodycord · ${bloodycord.app.VERSION}", t.ink, 17.0, FACE_SEMIBOLD)
-            caption(mut v, "about", "Blood 0.0.27 · License pending", t)
+            caption(mut v, "about", "Blood 0.0.28 · License pending", t)
             control(mut v, "updates", "Check for updates", .Hug, t, false, .Stub("Automatic updates"))
         }
     }

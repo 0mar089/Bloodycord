@@ -10,8 +10,9 @@
 
 ## Red
 
-- TLS 1.3 con OpenSSL 3 del sistema (`tls.openssl`), con verificación de certificado y nombre. No se usan `tls.Unaudited` ni conexiones sin cifrar.
-- La adaptación de Blood sobre OpenSSL y su paquete `http` son recientes y no tienen auditoría externa.
+- TLS 1.3 con AWS-LC (`tls.awslc`), incluido en el ejecutable, con verificación de certificado y nombre. No se usan `tls.Unaudited` ni conexiones sin cifrar.
+- La adaptación de Blood sobre AWS-LC y su paquete `http` son recientes y no tienen auditoría externa.
+- AWS-LC no se actualiza con el sistema: sus parches de seguridad llegan al actualizar Blood y volver a compilar. La clave RSA de la sesión QR sigue usando OpenSSL 3 del sistema.
 - `std.crypto` solo interviene en la clave de aceptación de WebSocket, que no es una credencial, y en utilidades internas del paquete TLS.
 - La huella que devuelve Discord se compara con la clave propia antes de mostrar el QR.
 - Las redirecciones HTTP están desactivadas.

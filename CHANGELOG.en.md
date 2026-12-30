@@ -27,21 +27,24 @@
 - Emoji in color in messages and reactions. The picker has 1906 emoji with search, categories and recent ones.
 - Message times and dates use the local time zone.
 - Vector icons, pixel scrolling, unread counts and direct message previews.
+- One wheel step moves the chat 120 px instead of 24, with a short animation.
 - Fixed letters being lost when several keys arrived in one frame, and the newest message being cut off.
+- Fixed the wheel not getting back to the newest message after scrolling up through a long history.
 
 **Packaging and platforms**
 
 - `.deb` package that declares every dependency, including the keyring tool and the file dialog.
 - Portable `.AppImage` and `.tar.gz` with the libraries, the keyring tool and a file dialog inside, for other Linux systems with glibc 2.38 or later. [Details](docs/PAQUETES.md).
+- Updated to Blood 0.0.28. TLS now uses AWS-LC, built into the program, instead of the system OpenSSL.
 - Build scripts for Linux, macOS and Windows. The macOS CI job is started by hand.
 - README in English, Spanish and Chinese.
 
 **Verification**
 
-- `blood check`, 45 of 45 tests and `scripts/check-session.sh` against a local server, with stand-ins for the browser and `secret-tool`.
+- `blood check`, 46 of 46 tests and `scripts/check-session.sh` against a local server, with stand-ins for the browser and `secret-tool`.
 - First test with real Discord on 2026-12-30: the phone approved the QR code, and Discord then asked for a CAPTCHA. The CAPTCHA page was added afterwards.
 - Later that day the owner signed in to real Discord, chatted and saw other people's profile pictures.
-- **Not confirmed on real Discord:** sending files, stickers and GIFs, GIF search, animated pictures, live messages in large servers, typing notices, statuses, the member list and changing your own status.
+- **Not confirmed on real Discord:** the new TLS library (that sign-in used OpenSSL), sending files, stickers and GIFs, GIF search, animated pictures, live messages in large servers, typing notices, statuses, the member list and changing your own status.
 - The `.deb` was checked with a simulated installation on Ubuntu 24.04, not a real one.
 - The portable package opened its window on Ubuntu 26.04 and Debian 13 in isolated environments with software graphics. **Not tested:** Fedora, Arch, openSUSE, KDE, NVIDIA cards, or signing in to Discord from it.
 

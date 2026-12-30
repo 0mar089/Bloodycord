@@ -20,7 +20,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/anomalyco/blood"><img src="https://img.shields.io/badge/Blood-0.0.27-7b61ff" alt="Blood 0.0.27"></a>
+  <a href="https://github.com/anomalyco/blood"><img src="https://img.shields.io/badge/Blood-0.0.28-7b61ff" alt="Blood 0.0.28"></a>
   <a href="docs/LIMITACIONES.md"><img src="https://img.shields.io/badge/status-pre--alpha-f0b232" alt="Pre-alpha"></a>
   <a href="https://github.com/0mar089/Bloodycord/actions"><img src="https://github.com/0mar089/Bloodycord/actions/workflows/ci.yml/badge.svg" alt="Build status"></a>
 </p>
@@ -56,15 +56,15 @@ Blood's `ui` package provides native backends for Linux, macOS and Windows.
 
 | Platform | Status | Requirements |
 |---|---|---|
-| Linux x86-64 | Verified locally and in CI | Blood 0.0.27, Clang, Vulkan, `wgpu-native v29` and Blood's Linux UI dependencies |
-| Windows 10/11 x86-64 | Build and tests passing in CI | Blood 0.0.27, Clang, lld-link, MSVC Build Tools and Windows SDK |
-| macOS | Manual GitHub Actions target | Blood 0.0.27 and Xcode Command Line Tools 16.3+ |
+| Linux x86-64 | Verified locally and in CI | Blood 0.0.28, Clang, Vulkan, `wgpu-native v29` and Blood's Linux UI dependencies |
+| Windows 10/11 x86-64 | Build and tests passing in CI | Blood 0.0.28, Clang, lld-link, MSVC Build Tools and Windows SDK |
+| macOS | Manual GitHub Actions target | Blood 0.0.28 and Xcode Command Line Tools 16.3+ |
 
 The macOS workflow is available through GitHub Actions → **Run workflow**. Linux's `wgpu-native` wrapper is not used on macOS or Windows.
 
 ## Get started
 
-Install Blood 0.0.27 for your operating system. For a real Linux window, install `wgpu-native v29` and the native packages listed in Blood's [`pkg/ui` guide](https://github.com/anomalyco/blood/blob/dev/pkg/ui/README.md).
+Install Blood 0.0.28 for your operating system. For a real Linux window, install `wgpu-native v29` and the native packages listed in Blood's [`pkg/ui` guide](https://github.com/anomalyco/blood/blob/dev/pkg/ui/README.md).
 
 ```sh
 git clone https://github.com/0mar089/Bloodycord.git
@@ -85,9 +85,9 @@ On Windows PowerShell:
 .\bloodycord.exe
 ```
 
-Choose **Continue offline** for the demo, or **Show QR code** on Linux. Sign-in requires OpenSSL 3. Persistent sessions need `secret-tool` and a Secret Service keyring; otherwise the session lasts until the app closes.
+Choose **Continue offline** for the demo, or **Show QR code** on Linux. Sign-in requires OpenSSL 3 for the QR session key. Persistent sessions need `secret-tool` and a Secret Service keyring; otherwise the session lasts until the app closes.
 
-The Linux build also needs clang 19 or newer, `libssl-dev`, `libharfbuzz-dev`, `libpng-dev`, `libjpeg-dev`, `libwebp-dev`, `libavformat-dev` and `libavcodec-dev`. Lottie stickers move when `librlottie0-1` is installed.
+The first build downloads AWS-LC from `anoma.ly` and checks its SHA-256. The Linux build also needs clang 19 or newer, `libssl-dev`, `libharfbuzz-dev`, `libpng-dev`, `libjpeg-dev`, `libwebp-dev`, `libavformat-dev` and `libavcodec-dev`. Lottie stickers move when `librlottie0-1` is installed.
 
 ### Debian and Ubuntu package
 
@@ -121,7 +121,7 @@ Keep changes focused, preserve the package namespaces and run the checks before 
 
 ## Security and scope
 
-QR sign-in uses system OpenSSL through Blood's `tls.openssl`. Tokens go to the OS keyring, never SQLite. Signing out clears local credentials and Discord cache but does not revoke the remote session. Discord may suspend accounts using unofficial clients. The Blood OpenSSL adapter and HTTP package have no external audit.
+Connections use AWS-LC, built into the program through Blood's `tls.awslc`. The QR session key uses system OpenSSL. Tokens go to the OS keyring, never SQLite. Signing out clears local credentials and Discord cache but does not revoke the remote session. Discord may suspend accounts using unofficial clients. The Blood AWS-LC adapter and HTTP package have no external audit.
 
 Editing, reactions, voice, video, screen sharing, plugins and Rich Presence remain unavailable. See [QR login](docs/QR_LOGIN.md), [security](docs/SEGURIDAD.md) and [limitations](docs/LIMITACIONES.md).
 

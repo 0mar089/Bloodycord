@@ -1,6 +1,6 @@
 # Arquitectura
 
-`bloodycord.blood` opens SQLite before starting `src/app/desktop.blood`. Blood 0.0.27 requires a pure UI event callback for the external UI package, so the callback queues actions and the desktop loop applies them with the database open. The next frame reads the updated application state.
+`bloodycord.blood` opens SQLite before starting `src/app/desktop.blood`. Blood 0.0.28 requires a pure UI event callback for the external UI package, so the callback queues actions and the desktop loop applies them with the database open. The next frame reads the updated application state.
 
 | Módulo | Responsabilidad actual | Próximo límite |
 |---|---|---|
