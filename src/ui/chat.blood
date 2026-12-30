@@ -26,7 +26,7 @@ pub fn chat(s: AppState, t: Chrome, mut v: ui.View<Action>) {
 
 pub fn workspace_header(s: AppState, t: Chrome, mut v: ui.View<Action>) {
     let header = v.style(ui.Style { bg: .Some(t.base), pad: ui.Insets.xy(14.0, 0.0) })
-    v.row("header", ui.Box { h: .Fixed(50.0), style: header, align: .Center, gap: 5.0 }) { mut v =>
+    v.row("header", ui.Box { h: .Fixed(48.0), style: header, align: .Center, gap: 5.0 }) { mut v =>
         let in_room = s.channel != 0 && s.panel != .Friends
         let name = if in_room { channel_name(s, s.channel) } else { tr(s, .Friends) }
         let mark = if !in_room { "♙" } else if s.channel < 0 { "◉" } else { "#" }
@@ -145,7 +145,7 @@ pub fn message_row(s: AppState, msg: bloodycord.models.CachedMessage, grouped: b
     let bg = if s.highlight == id { ui.Color.mix_srgb(t.base, t.accent, 0.15) }
         else if msg.content.contains("@Omar") { t.mention }
         else { t.base }
-    let line = v.style(ui.Style { bg: .Some(bg), hover_bg: .Some(t.raised), radius: 8.0, pad: ui.Insets.xy(8.0, if grouped { 0.0 } else { 3.0 }) })
+    let line = v.style(ui.Style { bg: .Some(bg), hover_bg: .Some(t.raised), radius: 8.0, pad: ui.Insets.xy(8.0, 8.0) })
     v.row("message-${id}", ui.Box { gap: 16.0, style: line }) { mut v =>
         v.on_right_click(.Menu(id))
         if !enabled(s, "hide_avatars") {

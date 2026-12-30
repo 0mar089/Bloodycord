@@ -168,7 +168,26 @@ fn channel_button(s: AppState, channel: bloodycord.models.CachedChannel, t: Chro
         else if kind == "voice" { if s.voice == id { "  2" } else { "  0" } }
         else if s.channel == id && s.unread != 0 { "  ●" }
         else { "" }
-    sidebar_item(mut v, "channel-${id}", icon, "${channel.name}${suffix}", t, s.channel == id, .Channel(id))
+    let active = s.channel == id
+    let name = "${channel.name}${suffix}"
+    if kind == "dm" {
+        let person = if id == -1 { 100i64 } else if id == -2 { 101i64 } else { id }
+        let style = list_row_style(mut v, t, active)
+        v.row("channel-${id}", ui.Box { h: .Fixed(32.0), style, align: .Center, gap: 7.0 }) { mut v =>
+            v.on_click(.Channel(id))
+            v.describe_label(name)
+            let (mark, badge) = avatar_badge(mut v, channel.name, 24.0, t, person)
+            v.text_box("dm-avatar", mark, .Fixed(24.0), .Fixed(24.0), badge)
+            let title = ink(mut v, if active { t.channel_open } else { t.channel_read }, 16.0, ui.FACE_REGULAR)
+            v.text_box("name", name, .Fill, .Hug, title)
+            if id == -1 || id == -2 {
+                let dot = surface(mut v, if id == -1 { t.success } else { t.dim }, 0.0, 3.0)
+                v.rect("dm-presence", ui.Box { w: .Fixed(6.0), h: .Fixed(6.0), style: dot })
+            }
+        }
+    } else {
+        sidebar_item(mut v, "channel-${id}", icon, name, t, active, .Channel(id))
+    }
     v.on_right_click(.ChannelSettings(id))
     v.on_input_masked(ui.InputMask.of(.Down), |move ev| {
         match ev.kind {
@@ -183,9 +202,9 @@ fn sidebar_item(mut v: ui.View<Action>, key: str, icon: str, name: str, t: Chrom
     v.row(key, ui.Box { h: .Fixed(32.0), style, align: .Center, gap: 7.0 }) { mut v =>
         v.on_click(move action)
         v.describe_label(name)
-        let icon_style = ink(mut v, t.dim, 19.0, ui.FACE_REGULAR)
+        let icon_style = ink(mut v, t.dim, 20.0, ui.FACE_REGULAR)
         v.text_box("kind", icon, .Fixed(20.0), .Hug, icon_style)
-        label(mut v, "name", name, if active { t.channel_open } else { t.channel_read }, 15.0,
+        label(mut v, "name", name, if active { t.channel_open } else { t.channel_read }, 16.0,
             if active { ui.FACE_BOLD } else { ui.FACE_REGULAR })
     }
 }
