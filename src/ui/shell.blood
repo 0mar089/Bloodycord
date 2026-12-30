@@ -213,8 +213,7 @@ fn sidebar_item(mut v: ui.View<Action>, key: str, icon: str, name: str, t: Chrom
     v.row(key, ui.Box { h: .Fixed(32.0), style, align: .Center, gap: 7.0 }) { mut v =>
         v.on_click(move action)
         v.describe_label(name)
-        let icon_style = ink(mut v, t.dim, 20.0, ui.FACE_REGULAR)
-        v.text_box("kind", icon, .Fixed(20.0), .Hug, icon_style)
+        toolbar_symbol(mut v, "kind", icon, if active { t.channel_open } else { t.dim })
         label(mut v, "name", name, if active { t.channel_open } else { t.channel_read }, 16.0,
             if active { ui.FACE_BOLD } else { ui.FACE_REGULAR })
     }

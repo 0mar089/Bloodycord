@@ -43,7 +43,7 @@ pub fn workspace_header(s: AppState, t: Chrome, mut v: ui.View<Action>) {
         let in_room = s.channel != 0 && s.panel != .Friends
         let name = if in_room { channel_name(s, s.channel) } else { tr(s, .Friends) }
         let mark = if !in_room { "♙" } else if s.channel < 0 { "◉" } else { "#" }
-        label(mut v, "kind", mark, t.dim, 21.0, ui.FACE_SEMIBOLD)
+        toolbar_symbol(mut v, "kind", mark, t.dim)
         label(mut v, "room", name, t.ink, 16.0, ui.FACE_BOLD)
         let topic = preference(s, "topic:${s.channel}", "")
         if in_room && !topic.is_empty() && v.vp().w >= 1120.0 {
