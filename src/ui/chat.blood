@@ -4,8 +4,8 @@ pub const REACTIONS: [str; 4] = ["♥", "★", "👍", "🔥"]
 
 pub fn chat(s: AppState, t: Chrome, mut v: ui.View<Action>) {
     v.col("chat", ui.Box { h: .Fill }) { mut v =>
-        let header = surface(mut v, t.base, 12.0, 0.0)
-        v.row("header", ui.Box { style: header, align: .Center, gap: 6.0 }) { mut v =>
+        let header = v.style(ui.Style { bg: .Some(t.base), pad: ui.Insets.xy(16.0, 0.0) })
+        v.row("header", ui.Box { h: .Fixed(48.0), style: header, align: .Center, gap: 6.0 }) { mut v =>
             let name = channel_name(s, s.channel)
             label(mut v, "channel", "#  ${name}", t.ink, 19.0, ui.FACE_SEMIBOLD)
             let topic = preference(s, "topic:${s.channel}", "")
@@ -90,8 +90,8 @@ fn message_window(s: AppState, t: Chrome, mut v: ui.View<Action>) {
 pub fn message_row(s: AppState, msg: bloodycord.models.CachedMessage, grouped: bool, t: Chrome, mut v: ui.View<Action>) {
     let id = msg.id
     let bg = if s.highlight == id || msg.content.contains("@Omar") { ui.Color.mix_srgb(t.base, t.accent, 0.15) } else { t.base }
-    let line = v.style(ui.Style { bg: .Some(bg), hover_bg: .Some(t.raised), radius: 8.0, pad: ui.Insets.xy(8.0, 4.0) })
-    v.row("message-${id}", ui.Box { gap: 8.0, style: line }) { mut v =>
+    let line = v.style(ui.Style { bg: .Some(bg), hover_bg: .Some(t.raised), radius: 8.0, pad: ui.Insets.xy(8.0, 8.0) })
+    v.row("message-${id}", ui.Box { gap: 16.0, style: line }) { mut v =>
         v.on_right_click(.Menu(id))
         if !enabled(s, "hide_avatars") {
             if grouped { v.spacer("avatar-gap", .Fixed(34.0), .Fixed(1.0)) }

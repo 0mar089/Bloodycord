@@ -40,6 +40,7 @@ pub fn composer(s: AppState, t: Chrome, mut v: ui.View<Action>) {
         }
         v.row("compose-row", ui.Box { align: .Center, gap: 7.0 }) { mut v =>
             let spec = field_style(mut v, t)
+            spec.h = .Fixed(44.0)
             let channel = channel_name(s, s.channel)
             v.field("draft", "Message #${channel}", s.draft, spec, |move text| .Draft(move text))
             v.on_input_masked(ui.InputMask.of(.Key), compose_keys)
