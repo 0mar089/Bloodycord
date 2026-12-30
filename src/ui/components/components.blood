@@ -73,13 +73,31 @@ pub fn control(mut v: ui.View<Action>, key: str, value: str, w: ui.Sizing, t: Ch
     v.button_box(key, value, w, .Fixed(34.0), style, move action)
 }
 pub fn field_style(mut v: ui.View<Action>, t: Chrome) -> ui.FieldSpec {
+    field_surface(mut v, t, t.rail, 38.0)
+}
+
+pub fn composer_field(mut v: ui.View<Action>, t: Chrome) -> ui.FieldSpec {
+    field_surface(mut v, t, t.composer, 44.0)
+}
+
+fn field_surface(mut v: ui.View<Action>, t: Chrome, bg: ui.Color, height: f32) -> ui.FieldSpec {
     let style = v.style(ui.Style {
-        bg: .Some(t.rail), color: .Some(t.ink), caret_ink: .Some(t.accent),
+        bg: .Some(bg), color: .Some(t.ink), caret_ink: .Some(t.accent),
         radius: 8.0, border: .Some(t.edge), border_w: 1.0,
         pad: ui.Insets.xy(10.0, 6.0), font: ui.Font.sized(t.size, ui.FACE_REGULAR),
     })
-    ui.FieldSpec { style, h: .Fixed(38.0) }
+    ui.FieldSpec { style, h: .Fixed(height) }
 }
+pub fn avatar(mut v: ui.View<Action>, key: str, name: str, size: f32, t: Chrome, own: bool, move action: Action) {
+    let fill = ui.Color.mix_srgb(t.rail, t.accent, if own { 0.7 } else { 0.38 })
+    let style = v.style(ui.Style {
+        bg: .Some(fill), hover_bg: .Some(ui.Color.mix_srgb(fill, t.accent, 0.35)),
+        radius: size / 2.0, text_align: .Some(.Center), text_trim: .Cap,
+        color: .Some(t.ink), font: ui.Font.sized(16.0, ui.FACE_BOLD),
+    })
+    v.button_box(key, initials(name), .Fixed(size), .Fixed(size), style, move action)
+}
+
 pub fn initials(name: str) -> str {
     if name.is_empty() { "?" } else {
         let mut_end = name.floor_char_boundary(1)

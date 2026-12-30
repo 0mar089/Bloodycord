@@ -67,7 +67,7 @@ fn message_window(s: AppState, t: Chrome, mut v: ui.View<Action>) {
         }
         v.scroll("history-window", ui.Box { h: .Fill, style: feed }) { mut v =>
             v.on_input_masked(ui.InputMask.of(.Wheel), scroll_messages)
-            v.col("feed", ui.Box { gap: if enabled(s, "compact") { 2.0 } else { 6.0 } }) { mut v =>
+            v.col("feed", ui.Box { gap: if enabled(s, "compact") { 2.0 } else { 16.0 } }) { mut v =>
                 if s.total == 0 {
                     heading(mut v, "empty", "#  ${channel_name(s, s.channel)}", t)
                     caption(mut v, "start", "Start the conversation with a local message.", t)
@@ -94,10 +94,10 @@ pub fn message_row(s: AppState, msg: bloodycord.models.CachedMessage, grouped: b
     v.row("message-${id}", ui.Box { gap: 16.0, style: line }) { mut v =>
         v.on_right_click(.Menu(id))
         if !enabled(s, "hide_avatars") {
-            if grouped { v.spacer("avatar-gap", .Fixed(34.0), .Fixed(1.0)) }
+            if grouped { v.spacer("avatar-gap", .Fixed(40.0), .Fixed(1.0)) }
             else {
                 let name = person_name(s, msg.author_id)
-                control(mut v, "avatar", initials(name), .Fixed(34.0), t, msg.author_id == 1, .Profile(msg.author_id))
+                avatar(mut v, "avatar", name, 40.0, t, msg.author_id == 1, .Profile(msg.author_id))
             }
         }
         v.col("text", ui.Box { gap: 3.0 }) { mut v =>

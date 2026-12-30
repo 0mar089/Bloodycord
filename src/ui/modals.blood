@@ -78,7 +78,9 @@ fn dialog_content(s: AppState, t: Chrome, mut v: ui.View<Action>) {
         .Menu => message_menu(s, t, mut v)
         .Delete => {
             caption(mut v, "confirm", "Your message will be removed from the local cache.", t)
-            control(mut v, "delete", "Delete message", .Hug, t, true, .Confirm)
+            let destructive = t
+            destructive.accent = t.danger
+            control(mut v, "delete", "Delete message", .Hug, destructive, true, .Confirm)
         }
         .Create => create_view(s, t, mut v)
         .Help => {

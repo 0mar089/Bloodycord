@@ -100,7 +100,7 @@ fn sidebar(s: AppState, t: Chrome, mut v: ui.View<Action>) {
         }
         v.row("account", ui.Box { align: .Center, gap: 6.0 }) { mut v =>
             let me = person_name(s, 1)
-            control(mut v, "my-profile", initials(me), .Fixed(35.0), t, true, .Profile(1))
+            avatar(mut v, "my-profile", me, 32.0, t, true, .Profile(1))
             v.col("identity", ui.Box { gap: 1.0 }) { mut v =>
                 label(mut v, "me", me, t.ink, 14.0, ui.FACE_SEMIBOLD)
                 caption(mut v, "presence", preference(s, "presence", "Online"), t)
@@ -142,7 +142,13 @@ fn channel_button(s: AppState, channel: bloodycord.models.CachedChannel, t: Chro
         else if kind == "voice" { if s.voice == id { "  2" } else { "  0" } }
         else if s.channel == id && s.unread != 0 { "  ●" }
         else { "" }
-    control(mut v, "channel-${id}", "${icon}  ${channel.name}${suffix}", .Fill, t, s.channel == id, .Channel(id))
+    let style = list_row_style(mut v, t, s.channel == id)
+    v.row("channel-${id}", ui.Box { h: .Fixed(32.0), style, align: .Center, gap: 8.0 }) { mut v =>
+        v.on_click(.Channel(id))
+        let icon_style = ink(mut v, t.dim, 20.0, ui.FACE_REGULAR)
+        v.text_box("kind", icon, .Fixed(20.0), .Hug, icon_style)
+        label(mut v, "channel-name", "${channel.name}${suffix}", t.ink, 16.0, ui.FACE_REGULAR)
+    }
     v.on_right_click(.ChannelSettings(id))
     v.on_input_masked(ui.InputMask.of(.Down), |move ev| {
         match ev.kind {
@@ -183,8 +189,22 @@ fn members(s: AppState, t: Chrome, mut v: ui.View<Action>) {
 fn member_row(s: AppState, id: i64, dot: str, t: Chrome, mut v: ui.View<Action>) {
     let name = person_name(s, id)
     if s.member_filter.is_empty() || name.contains(s.member_filter) {
-        control(mut v, "member-${id}", "${dot}  ${name}", .Fill, t, false, .Profile(id))
+        let style = list_row_style(mut v, t, false)
+        v.row("member-${id}", ui.Box { h: .Fixed(32.0), style, align: .Center, gap: 8.0 }) { mut v =>
+            avatar(mut v, "face", name, 32.0, t, id == 1, .Profile(id))
+            let name_style = ink(mut v, t.ink, 16.0, ui.FACE_REGULAR)
+            v.text_box("name", name, .Fill, .Hug, name_style)
+            label(mut v, "presence", dot, if dot == "●" { t.success } else { t.dim }, 12.0, ui.FACE_REGULAR)
+        }
     }
+}
+
+fn list_row_style(mut v: ui.View<Action>, t: Chrome, active: bool) -> ui.StyleId {
+    v.style(ui.Style {
+        bg: .Some(if active { ui.Color.mix_srgb(t.panel, t.accent, 0.27) } else { t.panel }),
+        hover_bg: .Some(t.raised), pressed_bg: .Some(ui.Color.mix_srgb(t.panel, t.accent, 0.35)),
+        pad: ui.Insets.xy(8.0, 0.0), radius: 6.0,
+    })
 }
 
 pub fn toggle_pref(s: AppState, key: str, name: str, t: Chrome, mut v: ui.View<Action>) {
