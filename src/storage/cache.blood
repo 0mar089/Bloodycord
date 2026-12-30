@@ -61,6 +61,13 @@ pub fn prepare_local() needs { sql.Db } fails { sql.Error } {
                 CREATE TRIGGER servers_pictures AFTER DELETE ON servers BEGIN DELETE FROM emotes WHERE server_id=OLD.id; DELETE FROM stickers WHERE server_id=OLD.id; END;",
         },
     ])?
+    let _ = sql.migrate([
+        sql.Migration {
+            version: 7,
+            name: "usernames_and_requests",
+            up: "ALTER TABLE people ADD COLUMN username TEXT NOT NULL DEFAULT ''; ALTER TABLE channels ADD COLUMN waiting INTEGER NOT NULL DEFAULT 0;",
+        },
+    ])?
 }
 
 pub fn refresh_navigation(mut s: AppState) needs { sql.Db } fails { sql.Error } {
@@ -70,11 +77,11 @@ pub fn refresh_navigation(mut s: AppState) needs { sql.Db } fails { sql.Error } 
     s.stickers = sql"SELECT id,server_id,name,format FROM stickers ORDER BY server_id,id".query_as<bloodycord.models.CachedSticker>()?
     if linked(s) {
         s.servers = sql"SELECT id,name,icon_url FROM servers WHERE id >= $edge ORDER BY id".query_as<bloodycord.models.CachedServer>()?
-        s.channels = sql"SELECT id,server_id,name,type AS channel_type,position,parent,icon FROM channels WHERE id >= $edge ORDER BY CASE type WHEN 'voice' THEN 1 ELSE 0 END,position,id".query_as<bloodycord.models.CachedChannel>()?
+        s.channels = sql"SELECT id,server_id,name,type AS channel_type,position,parent,icon,waiting FROM channels WHERE id >= $edge ORDER BY CASE type WHEN 'voice' THEN 1 ELSE 0 END,position,id".query_as<bloodycord.models.CachedChannel>()?
         return
     }
     s.servers = sql"SELECT id,name,icon_url FROM servers WHERE id > 0 AND id < $edge ORDER BY id".query_as<bloodycord.models.CachedServer>()?
-    s.channels = sql"SELECT id,server_id,name,type AS channel_type,position,parent,icon FROM channels WHERE id < $edge ORDER BY CASE WHEN server_id < 0 THEN -id ELSE id END,id".query_as<bloodycord.models.CachedChannel>()?
+    s.channels = sql"SELECT id,server_id,name,type AS channel_type,position,parent,icon,waiting FROM channels WHERE id < $edge ORDER BY CASE WHEN server_id < 0 THEN -id ELSE id END,id".query_as<bloodycord.models.CachedChannel>()?
 }
 
 /// Clears unread state for one channel.

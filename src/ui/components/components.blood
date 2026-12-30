@@ -7,9 +7,14 @@ pub const FACE_SEMIBOLD: u8 = 18
 pub const FACE_BOLD: u8 = 19
 pub const FACE_ITALIC: u8 = 20
 pub const FACE_ICONS: u8 = 21
+/// Chinese, Japanese and Korean, which DM Sans doesn't have.
+pub const FACE_CJK: u8 = 22
 
-pub fn load_fonts(mut win: ui.Window) needs { ui.WindowHost, bloodycord.assets.Native } {
+/// `family` is the font that the person chose, or empty.
+pub fn load_fonts(mut win: ui.Window, family: str) needs { ui.WindowHost, bloodycord.assets.Native } {
+    for name in ["Noto Sans CJK SC", "Noto Sans CJK JP", "WenQuanYi Micro Hei", "Hiragino Sans", "Microsoft YaHei"] { if win.font(FACE_CJK, name, 0) { break } }
     for i in 0..6u8 {
+        if !family.is_empty() && i < 4 && win.font(FACE_REGULAR + i, family, i) { continue }
         let path = bloodycord.assets.font_path(i.to_u32())
         if !path.is_empty() && win.font(FACE_REGULAR + i, path, 0) { continue }
         for family in ["DM Sans", "Inter", "Segoe UI", "Avenir Next", "sans-serif"] {

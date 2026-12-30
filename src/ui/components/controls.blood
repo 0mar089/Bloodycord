@@ -1,0 +1,90 @@
+/// Buttons and small parts shared by the account bar, friends, profiles and settings.
+namespace bloodycord
+
+@derive(Copy, Eq)
+pub enum Look { Primary, Plain, Ghost, Danger }
+
+/// A button that can carry an icon and be switched off. A disabled one takes no clicks.
+pub fn push_button(mut v: ui.View<Action>, key: str, name: str, look: Look, w: ui.Sizing, h: f32, mark: Option<Icon>, usable: bool, t: Chrome, move action: Action) {
+    let (bg, hover, color) = match look {
+        .Primary => (t.accent, t.accent_hover, t.on_accent)
+        .Plain => (t.button, t.button_hover, t.ink)
+        .Ghost => (ui.Color.clear(), t.row_hover, t.ink)
+        .Danger => (t.danger, t.danger_hover, rgb(0xffffff))
+    }
+    let small = h < 32.0
+    let style = v.style(ui.Style {
+        bg: .Some(bg), hover_bg: .Some(if usable { hover } else { bg }), radius: 8.0, opacity: if usable { 1.0 } else { 0.5 },
+        pad: ui.Insets.xy(if small { 10.0 } else { 14.0 }, 0.0),
+    })
+    v.row(key, ui.Box { w, h: .Fixed(h), style, align: .Center, justify: .Center, gap: 6.0 }) { mut v =>
+        if usable { v.on_click(move action) }
+        v.describe_label(name)
+        if mark is .Some(which) { icon(mut v, "mark", which, if small { 14.0 } else { 16.0 }, color) }
+        line_text(mut v, "name", name, .Hug, color, if small { 13.0 } else { 14.0 }, FACE_MEDIUM, 18.0)
+    }
+}
+
+/// A round button with its own ground.
+pub fn round_button(mut v: ui.View<Action>, key: str, which: Icon, side: f32, glyph: f32, hint: str, bg: ui.Color, hover: ui.Color, color: ui.Color, usable: bool, move action: Action) {
+    let style = v.style(ui.Style { bg: .Some(bg), hover_bg: .Some(if usable { hover } else { bg }), radius: side / 2.0 })
+    v.row(key, ui.Box { w: .Fixed(side), h: .Fixed(side), style, align: .Center, justify: .Center }) { mut v =>
+        if usable { v.on_click(move action) }
+        v.describe_label(hint)
+        icon(mut v, "icon", which, glyph, color)
+    }
+}
+
+/// Text that wraps, for explanations and biographies.
+pub fn body_text(mut v: ui.View<Action>, key: str, value: str, color: ui.Color, size: f32, line: f32) {
+    let font = ui.Font.sized(size, FACE_REGULAR)
+    font.line_height = line
+    font.trim_line_height = false
+    let style = v.style(ui.Style { color: .Some(color), font })
+    v.text_box(key, value, .Fill, .Hug, style)
+}
+
+/// Choices side by side, where one is always chosen.
+pub fn segments(mut v: ui.View<Action>, key: str, names: Vec<str>, chosen: u64, t: Chrome, pick: |u64| -> Action) {
+    let ground = v.style(ui.Style { bg: .Some(t.input), radius: 8.0, pad: ui.Insets.all(3.0) })
+    v.row(key, ui.Box { h: .Fixed(38.0), style: ground, gap: 2.0 }) { mut v =>
+        for i in 0..names.len() {
+            let active = i == chosen
+            let style = v.style(ui.Style {
+                bg: .Some(if active { t.selected } else { ui.Color.clear() }), hover_bg: .Some(if active { t.selected } else { t.row_hover }),
+                radius: 6.0,
+            })
+            v.row("choice-${i}", ui.Box { w: .Fill, h: .Fixed(32.0), style, align: .Center, justify: .Center }) { mut v =>
+                v.on_click(pick(i))
+                v.describe_label(names[i])
+                line_text(mut v, "name", names[i], .Hug, if active { t.ink } else { t.dim }, 13.0, if active { FACE_SEMIBOLD } else { FACE_MEDIUM }, 18.0)
+            }
+        }
+    }
+}
+
+/// Search box with the magnifier inside it.
+pub fn search_field(mut v: ui.View<Action>, key: str, hint: str, value: str, h: f32, t: Chrome, send: |move str| -> Action) {
+    let box_style = v.style(ui.Style { bg: .Some(t.input), border: .Some(t.field_line), border_w: 1.0, radius: 8.0, pad: ui.Insets { left: 12.0, right: 6.0 } })
+    v.row("${key}-box", ui.Box { h: .Fixed(h), style: box_style, align: .Center, gap: 8.0 }) { mut v =>
+        icon(mut v, "glass", .Search, 16.0, t.muted)
+        v.field(key, hint, value, bare_field(mut v, t, value.is_empty(), 14.0, h - 4.0), send)
+    }
+}
+
+/// A field without ground or border, for boxes that draw their own.
+pub fn bare_field(mut v: ui.View<Action>, t: Chrome, empty: bool, size: f32, h: f32) -> ui.FieldSpec {
+    let style = v.style(ui.Style {
+        bg: .Some(ui.Color.clear()), color: .Some(if empty { t.placeholder } else { t.ink }), caret_ink: .Some(t.ink),
+        pad: ui.Insets.xy(0.0, std.num.max(0.0, (h - size * 1.33) / 2.0)), font: ui.Font.sized(size, FACE_REGULAR),
+    })
+    ui.FieldSpec { style, h: .Fixed(h) }
+}
+
+/// A card for menus and popovers that are placed by their caller.
+pub fn float_style(mut v: ui.View<Action>, t: Chrome, pad: f32) -> ui.StyleId {
+    v.style(ui.Style {
+        overlay: true, bg: .Some(t.menu), border: .Some(t.edge), border_w: 1.0, radius: 8.0, pad: ui.Insets.all(pad), clip_children: true,
+        shadow_blur: 16.0, shadow_dy: 8.0, shadow_alpha: 0.3,
+    })
+}

@@ -1,0 +1,12 @@
+/// Desktop notifications through `notify-send`, which every freedesktop notification service supports.
+namespace bloodycord.notify
+
+/// Notification services read the text as markup, so its signs have to be written out.
+pub fn plain(text: str) -> str { text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;") }
+
+/// Returns whether notify-send could be started, without waiting for the desktop.
+/// The title goes after `--`, so a name can never be an option.
+pub fn send(title: str, text: str) -> bool needs { std.sys.Process } {
+    if !std.os.linux() { return false }
+    bloodycord.browser.launch(std.sys.argv_command(["notify-send", "--app-name=Bloodycord", "--", title.clone(), plain(text)]))
+}

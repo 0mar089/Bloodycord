@@ -1,0 +1,235 @@
+/// REST calls about people: relationships, message requests, profiles, notes and linked accounts.
+/// Only the session worker runs them, because only it has the token. None is retried by itself.
+namespace bloodycord.social
+
+/// What to do with a person.
+@derive(Copy, Eq, Show)
+pub enum Change { Request, Accept, Remove, Block }
+
+/// A picture of an own profile: left alone, taken away or replaced by a file.
+@derive(Eq, Show)
+pub enum Art { Keep, Clear, File(str) }
+
+/// The changed parts of an own profile. `.None` leaves a part as it is, and an empty text clears it.
+@derive(Eq, Show)
+pub struct Edit {
+    /// The server whose profile changes, or 0 for the main one.
+    pub server: i64 = 0,
+    pub name: Option<str> = .None, pub pronouns: Option<str> = .None, pub bio: Option<str> = .None,
+    pub accent: Option<u32> = .None,
+    pub avatar: Art = .Keep, pub banner: Art = .Keep,
+}
+
+@derive(Eq, Show)
+pub enum Ask {
+    Relate { id: i64, change: Change },
+    /// A friend request to somebody whose id is not known.
+    Invite(str),
+    AnswerRequest { channel: i64, accept: bool },
+    Profile { id: i64, server: i64 },
+    Memo { id: i64, text: str },
+    Save { me: i64, edit: Edit },
+    Links,
+    ShowLink { kind: str, id: str, shown: bool },
+    DropLink { kind: str, id: str },
+    /// The page where the person links an account of this service.
+    LinkPage(str),
+    DropGrant(str),
+}
+
+@derive(Eq, Show)
+pub enum Reply {
+    /// It worked and there is nothing else to say.
+    Done(Ask),
+    Failed { ask: Ask, reason: str },
+    Profile(bloodycord.discord.Profile),
+    /// The profile as it is after saving.
+    Saved(bloodycord.discord.Profile),
+    Links { links: Vec<bloodycord.discord.Linked>, grants: Vec<bloodycord.discord.Grant> },
+    Page(str),
+}
+
+pub enum Problem { SignedOut, NoAccess, Missing, RateLimited, Captcha, Refused(str), Unreadable(str), TooLarge, Unavailable }
+
+pub fn Problem.text(p: Problem) -> str {
+    match p {
+        .SignedOut => "Discord ended this session."
+        .NoAccess => "Discord doesn't allow that."
+        .Missing => "Discord couldn't find that."
+        .RateLimited => "Discord is rate limiting you. Wait a few seconds."
+        .Captcha => "Discord asks for a CAPTCHA before this. Do it once in the official client, then try again."
+        .Refused(why) => why.clone()
+        .Unreadable(name) => "Couldn't read ${name}."
+        .TooLarge => "That picture is too large. Discord accepts up to 10 MB."
+        .Unavailable => "Discord didn't answer. Nothing was changed as far as Bloodycord knows."
+    }
+}
+
+/// Whether an answer can take long enough to stop the Gateway's heartbeats.
+pub fn is_heavy(ask: Ask) -> bool { match ask { .Save { edit, .. } => edit.avatar is .File(_) || edit.banner is .File(_), _ => false } }
+
+pub fn offline(ask: Ask) -> Reply { .Failed { ask: ask.clone(), reason: "Offline. Nothing was changed." } }
+
+/// Runs one request. The second value is false when Discord ended the session.
+pub fn run(at: bloodycord.tls_ws.Endpoints, token: str, ask: Ask) -> (Reply, bool) needs { http.Client, std.sys.Fs } {
+    try { (answer(at, token, ask)?, true) }
+    catch { why => (.Failed { ask: ask.clone(), reason: why.text() }, !(why is .SignedOut)) }
+}
+
+fn answer(at: bloodycord.tls_ws.Endpoints, token: str, ask: Ask) -> Reply needs { http.Client, std.sys.Fs } fails { Problem } {
+    match ask {
+        .Relate { id, change } => {
+            let path = "/users/@me/relationships/${id}"
+            let _ = match change {
+                .Request => call(at, token, .Put, path, "{}")?
+                .Accept => call(at, token, .Put, path, "{\"confirm_stranger_request\":true}")?
+                .Block => call(at, token, .Put, path, "{\"type\":2}")?
+                .Remove => call(at, token, .Delete, path, "")?
+            }
+        }
+        .Invite(name) => { let _ = call(at, token, .Post, "/users/@me/relationships", object([("username", quoted(name)), ("discriminator", "null")]))? }
+        .AnswerRequest { channel, accept } => {
+            let path = "/channels/${channel}/recipients/@me"
+            let _ = if accept { call(at, token, .Put, path, "{\"consent_status\":2}")? } else { call(at, token, .Delete, path, "")? }
+        }
+        .Profile { id, server } => return .Profile(profile(at, token, id, server)?)
+        .Memo { id, text } => { let _ = call(at, token, .Put, "/users/@me/notes/${id}", object([("note", quoted(text))]))? }
+        .Save { me, edit } => { save(at, token, edit)?; return .Saved(profile(at, token, me, edit.server)?) }
+        .Links => {
+            let links = bloodycord.discord.connections(call(at, token, .Get, "/users/@me/connections", "")?) catch { _ => fail .Unavailable }
+            let grants = bloodycord.discord.grants(call(at, token, .Get, "/oauth2/tokens", "")?) catch { _ => fail .Unavailable }
+            return .Links { links, grants }
+        }
+        .ShowLink { kind, id, shown } => { let _ = call(at, token, .Patch, "/users/@me/connections/${part(kind)}/${part(id)}", object([("visibility", if shown { "1" } else { "0" })]))? }
+        .DropLink { kind, id } => { let _ = call(at, token, .Delete, "/users/@me/connections/${part(kind)}/${part(id)}", "")? }
+        .LinkPage(kind) => {
+            let page = std.json.Cursor.new(call(at, token, .Get, "/connections/${part(kind)}/authorize", "")?).str_or("url", "") catch { _ => fail .Unavailable }
+            if !page.starts_with("https://") { fail .Unavailable }
+            return .Page(page)
+        }
+        .DropGrant(id) => { let _ = call(at, token, .Delete, "/oauth2/tokens/${part(id)}", "")? }
+    }
+    .Done(ask.clone())
+}
+
+fn part(text: str) -> str {
+    let out = ""
+    std.enc.push_percent(mut out, text, .Component)
+    out
+}
+
+pub fn quoted(text: str) -> str {
+    let out = std.bytes.Bytes.new()
+    std.json.push_str(mut out, text)
+    out.to_str() catch { _ => "\"\"" }
+}
+
+/// A JSON object whose values are already encoded.
+pub fn object(fields: Vec<(str, str)>) -> str {
+    let out = "{"
+    for i in 0..fields.len() { out.push("${if i > 0 { "," } else { "" }}\"${fields[i].0}\":${fields[i].1}") }
+    out.push("}")
+    out
+}
+
+fn call(at: bloodycord.tls_ws.Endpoints, token: str, method: http.Method, path: str, body: str) -> Vec<u8> needs { http.Client } fails { Problem } {
+    let r = bloodycord.api.request(method, "${at.api}${path}")
+    r.timeout.total_ms = if body.len() > 100_000 { 300_000 } else { 15_000 }
+    r.headers.set("Authorization", token) catch { _ => fail .Unavailable }
+    if !body.is_empty() {
+        r.headers.set("Content-Type", "application/json") catch { _ => fail .Unavailable }
+        r.body = .Json { data: body.clone() }
+    }
+    let answer = http.Client.execute(r) catch { _ => fail .Unavailable }
+    if answer.is_ok() {
+        let out: Vec<u8> = []
+        out.push_bytes(answer.bytes())
+        return out
+    }
+    fail problem(answer.status, answer.bytes())
+}
+
+/// Why Discord refused. Its codes get plain words, and other refusals keep Discord's own.
+pub fn problem(status: u16, body: [u8]) -> Problem {
+    if status == 401 { return .SignedOut }
+    if status == 429 { return .RateLimited }
+    if status == 413 { return .TooLarge }
+    let c = std.json.Cursor.new(body)
+    let captcha = c.opt_field("captcha_key") catch { _ => .None }
+    if captcha is .Some(_) { return .Captcha }
+    let known = match c.i64_or("code", 0) catch { _ => 0i64 } {
+        80000 => "This person doesn't accept friend requests."
+        80001 => "You can't add someone you blocked, or who blocked you."
+        80002 => "You can't send a friend request to yourself."
+        80003 => "You can't send a friend request to yourself."
+        80004 => "No user has that username. Check the spelling."
+        80007 => "You are already friends."
+        30002 => "You have reached the maximum number of friends."
+        _ => ""
+    }
+    if !known.is_empty() { return .Refused(known) }
+    let words = detail(body)
+    if words.is_empty() { words = c.str_or("message", "") catch { _ => "" } }
+    if !words.is_empty() && status == 400 { return .Refused(words) }
+    match status { 403 => .NoAccess, 404 => .Missing, _ => if words.is_empty() { .Unavailable } else { .Refused(words) } }
+}
+
+/// The first message about one field, which says more than "Invalid Form Body".
+fn detail(body: [u8]) -> str {
+    let text = std.bytes.to_str(body) catch { _ => return "" }
+    let from = text.find("\"_errors\"") catch { _ => return "" }
+    let start = text.find_from("[", from) catch { _ => return "" }
+    let list = std.json.Cursor.new(body[start..body.len()])
+    let first = list.next_elem() catch { _ => .None }
+    let .Some(item) = first else { return "" }
+    item.str_or("message", "") catch { _ => "" }
+}
+
+fn profile(at: bloodycord.tls_ws.Endpoints, token: str, id: i64, server: i64) -> bloodycord.discord.Profile needs { http.Client } fails { Problem } {
+    let place = if server == 0 { "" } else { "&guild_id=${server}" }
+    let body = call(at, token, .Get, "/users/${id}/profile?with_mutual_guilds=true&with_mutual_friends=true&with_mutual_friends_count=false${place}", "")?
+    let found = bloodycord.discord.profile(body, server) catch { _ => fail .Unavailable }
+    // Without a note Discord answers "not found".
+    let memo = call(at, token, .Get, "/users/@me/notes/${id}", "") catch { why => if why is .Missing { [] } else { return found } }
+    found.memo = std.json.Cursor.new(memo).str_or("note", "") catch { _ => "" }
+    found
+}
+
+/// Discord takes a profile in two parts, each with its own address.
+fn save(at: bloodycord.tls_ws.Endpoints, token: str, edit: Edit) needs { http.Client, std.sys.Fs } fails { Problem } {
+    // Both are prepared first, so that an unreadable file changes nothing.
+    let (person, more) = bodies(edit)?
+    let main = edit.server == 0
+    if person != "{}" { let _ = call(at, token, .Patch, if main { "/users/@me" } else { "/guilds/${edit.server}/members/@me" }, person)? }
+    if more != "{}" { let _ = call(at, token, .Patch, if main { "/users/@me/profile" } else { "/guilds/${edit.server}/profile/@me" }, more)? }
+}
+
+/// The name and avatar, and everything else.
+pub fn bodies(edit: Edit) -> (str, str) needs { std.sys.Fs } fails { Problem } {
+    let person: Vec<(str, str)> = []
+    let more: Vec<(str, str)> = []
+    if edit.name is .Some(name) { person.push((if edit.server == 0 { "global_name" } else { "nick" }, if name.is_empty() { "null" } else { quoted(name) })) }
+    if art(edit.avatar)? is .Some(data) { person.push(("avatar", data)) }
+    if edit.pronouns is .Some(text) { more.push(("pronouns", quoted(text))) }
+    if edit.bio is .Some(text) { more.push(("bio", quoted(text))) }
+    if edit.accent is .Some(color) { more.push(("accent_color", "${color}")) }
+    if art(edit.banner)? is .Some(data) { more.push(("banner", data)) }
+    (object(person), object(more))
+}
+
+const MOST_ART: u64 = 10_485_760
+
+fn art(what: Art) -> Option<str> needs { std.sys.Fs } fails { Problem } {
+    match what {
+        .Keep => .None
+        .Clear => .Some("null")
+        .File(path) => {
+            let name = bloodycord.api.file_name(path)
+            let kind = bloodycord.api.file_type(path)
+            if !kind.starts_with("image/") { fail .Refused("${name} is not a PNG, JPEG, WebP or GIF picture.") }
+            let bytes = std.sys.Fs.read_regular_bounded(path, MOST_ART + 1) catch { _ => fail .Unreadable(name) }
+            if bytes.len() > MOST_ART { fail .TooLarge }
+            .Some("\"data:${kind};base64,${std.enc.base64_str(bytes.view_of(), .Standard)}\"")
+        }
+    }
+}

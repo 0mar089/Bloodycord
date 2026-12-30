@@ -33,11 +33,48 @@ pub fn parse_shortcut(text: str) -> Option<Shortcut> {
     if key is .Some(k) { .Some(Shortcut { key: k, mods }) } else { .None }
 }
 
+/// The keys of a shortcut, as the settings write them.
+pub fn shortcut_of(s: AppState, i: u64) -> str { preference(s, "key:${i}", DEFAULT_KEYS[i]) }
+
+/// A pressed key in the same form, or an empty text when it cannot be a shortcut.
+pub fn shortcut_text(key: ui.KeyIn, mods: ui.Mods) -> str {
+    let name = match key {
+        .PageUp => "PageUp"
+        .PageDown => "PageDown"
+        .Char { ch } => if ch > 32 && ch < 127 && ch != 43 { std.text.ascii_lower_str(std.text.from_scalar(ch)) } else { "" }
+        _ => ""
+    }
+    if name.is_empty() { return "" }
+    let first = if mods.cmd || mods.ctrl { "Ctrl+" } else { "" }
+    let named = name.len() > 1
+    // A letter alone would take that letter away from every text field.
+    if first.is_empty() && !mods.opt && !named { return "" }
+    "${first}${if mods.shift { "Shift+" } else { "" }}${if mods.opt { "Alt+" } else { "" }}${name}"
+}
+
+/// While the settings wait for a new shortcut, every key that could be one goes there.
+/// They belong to the settings' own layer, because a window over the rest keeps the keyboard.
+fn record_keys(mut v: ui.View<Action>) {
+    v.key(.Escape, ui.Mods {}, .Options(.StopRecord))
+    // Blood reports Ctrl as cmd on Linux too.
+    for mods in [ui.Mods {}, ui.Mods { shift: true }, ui.Mods { cmd: true }, ui.Mods { cmd: true, shift: true }, ui.Mods { opt: true }] {
+        v.key(.PageUp, mods, .Options(.Pressed(.PageUp, mods)))
+        v.key(.PageDown, mods, .Options(.Pressed(.PageDown, mods)))
+        if !mods.cmd && !mods.opt { continue }
+        for ch in 33..127u32 {
+            // Letters arrive in lower case, and "+" separates the parts of a shortcut.
+            if ch == 43 || (ch >= 65 && ch <= 90) { continue }
+            v.key(.Char { ch }, mods, .Options(.Pressed(.Char { ch }, mods)))
+        }
+    }
+}
+
 pub fn install_keys(s: AppState, mut v: ui.View<Action>) {
+    if s.options.recording is .Some(_) { return }
     v.key(.Escape, ui.Mods {}, .Close)
     v.key(.Char { ch: 113 }, ui.Mods { cmd: true }, .Quit)
     for i in 0..SHORTCUTS.len() {
-        let value = preference(s, "key:${i}", DEFAULT_KEYS[i])
+        let value = shortcut_of(s, i)
         if parse_shortcut(value) is .Some(binding) {
             let action: Action = match i {
                 0 => .Open(.Switcher)

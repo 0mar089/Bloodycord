@@ -1,0 +1,168 @@
+/// The friends screen: its header, the lists and the page that sends a request.
+namespace bloodycord
+
+pub fn friends(s: AppState, t: Chrome, mut v: ui.View<Action>) {
+    if s.friend_tab == 2 { requests(s, t, mut v); return }
+    friends_header(s, t, mut v)
+    rule(mut v, "friends-rule", t)
+    match s.friend_tab {
+        4 => add_friend(s, t, mut v)
+        3 => person_list(s, "Blocked", people_with(s, [2i64], s.people.filter), "You haven't blocked anybody.", t, mut v)
+        0 => person_list(s, "All friends", people_with(s, [1i64], s.people.filter), "Your friends will show up here.", t, mut v)
+        _ => {
+            let around: Vec<CachedPerson> = []
+            for one in people_with(s, [1i64], s.people.filter) { if is_around(s, one.id) { around.push(one.clone()) } }
+            person_list(s, "Online", around, if linked(s) && !s.online { "You are offline, so nobody's status is known." } else { "None of your friends are online right now." }, t, mut v)
+        }
+    }
+}
+
+fn friends_header(s: AppState, t: Chrome, mut v: ui.View<Action>) {
+    let header = v.style(ui.Style { bg: .Some(t.base), pad: ui.Insets { left: 16.0, right: 16.0 } })
+    v.row("friends-header", ui.Box { h: .Fixed(49.0), style: header, align: .Center, gap: 8.0 }) { mut v =>
+        icon(mut v, "mark", .Members, 22.0, t.channel_read)
+        line_text(mut v, "friends-title", tr(s, .Friends), .Hug, t.ink, 16.0, FACE_SEMIBOLD, 20.0)
+        if v.vp().w >= 1000.0 { v.row("dot-room", ui.Box { w: .Fixed(12.0), h: .Fixed(24.0), align: .Center, justify: .Center }) { mut v =>
+            let dot = surface(mut v, t.muted, 0.0, 2.0)
+            v.rect("dot", ui.Box { w: .Fixed(4.0), h: .Fixed(4.0), style: dot })
+        } }
+        for (name, tab) in [("Online", 1u64), ("All", 0u64), ("Pending", 2u64), ("Blocked", 3u64)] { header_tab(mut v, name, s.friend_tab == tab, t, .FriendTab(tab)) }
+        push_button(mut v, "add-friend-tab", "Add Friend", if s.friend_tab == 4 { .Plain } else { .Primary }, .Hug, 32.0, .None, true, t, .FriendTab(4))
+        v.space()
+        if !linked(s) { icon_button(mut v, "new-group", .Message, 20.0, "New group", t, false, .Create("group")) }
+    }
+}
+
+fn header_tab(mut v: ui.View<Action>, name: str, active: bool, t: Chrome, move action: Action) {
+    let style = v.style(ui.Style { bg: .Some(if active { t.selected } else { ui.Color.clear() }), hover_bg: .Some(if active { t.selected } else { t.row_hover }), radius: 6.0, pad: ui.Insets.xy(12.0, 0.0) })
+    v.row("tab-${name}", ui.Box { w: .Hug, h: .Fixed(32.0), style, align: .Center }) { mut v =>
+        v.on_click(move action)
+        v.describe_label("${name}${if active { ", open" } else { "" }}")
+        line_text(mut v, "name", name, .Hug, if active { t.ink } else { t.dim }, 15.0, FACE_MEDIUM, 20.0)
+    }
+}
+
+fn person_list(s: AppState, title: str, people: Vec<CachedPerson>, empty: str, t: Chrome, mut v: ui.View<Action>) {
+    let top = v.style(ui.Style { pad: ui.Insets { left: 24.0, right: 24.0, top: 16.0 } })
+    v.col("friend-top", ui.Box { style: top, gap: 8.0 }) { mut v =>
+        search_field(mut v, "friend-search", "Search", s.people.filter, 40.0, t, |move text| .People(.Filter(move text)))
+        v.row("friend-count", ui.Box { h: .Fixed(42.0), align: .Center }) { mut v =>
+            line_text(mut v, "count", "${title} — ${people.len()}", .Fill, t.dim, 14.0, FACE_SEMIBOLD, 18.0)
+        }
+    }
+    let body = v.style(ui.Style { pad: ui.Insets { left: 24.0, right: 24.0, bottom: 16.0 } })
+    v.scroll("friend-list-${s.friend_tab}", ui.Box { h: .Fill, style: body }) { mut v =>
+        v.col("friend-rows", ui.Box {}) { mut v =>
+            for friend in people { friend_row(s, friend, t, mut v) }
+            if people.is_empty() {
+                v.col("nobody", ui.Box { h: .Fixed(120.0), align: .Center, justify: .Center }) { mut v =>
+                    line_text(mut v, "text", if s.people.filter.trim().is_empty() { empty } else { "Nobody matches “${clip_text(s.people.filter, 30)}”." }, .Hug, t.muted, 15.0, FACE_REGULAR, 20.0)
+                }
+            }
+        }
+    }
+}
+
+fn friend_row(s: AppState, friend: CachedPerson, t: Chrome, mut v: ui.View<Action>) {
+    let id = friend.id
+    let blocked = friend.relation == 2
+    let key = "friend-${id}"
+    let hot = v.hover_within(v.scope_id().child(key))
+    let line = surface(mut v, t.edge, 0.0, 0.0)
+    v.rect("line-${id}", ui.Box { h: .Fixed(1.0), style: line })
+    let style = v.style(ui.Style { bg: .Some(ui.Color.clear()), hover_bg: .Some(t.row_hover), radius: 8.0, pad: ui.Insets.xy(10.0, 0.0) })
+    v.row(key, ui.Box { h: .Fixed(bloodycord.tokens.FRIEND_H), style, align: .Center, gap: 12.0 }) { mut v =>
+        v.on_click(if blocked || (!linked(s) && direct_with(s, id) == 0) { .Profile(id) } else { message_person(id, s) })
+        v.on_right_click(.People(.Menu(id)))
+        v.describe_label(friend.name)
+        let status = if blocked { "" } else { member_status(s, id) }
+        status_avatar(s, mut v, "face", friend.name, 32.0, status, if hot { t.row_hover } else { t.base }, t, id)
+        v.col("texts", ui.Box {}) { mut v =>
+            v.row("names", ui.Box { align: .Center, gap: 6.0 }) { mut v =>
+                line_text(mut v, "name", clip_text(friend.name, 40), .Hug, t.ink, 16.0, FACE_BOLD, 20.0)
+                if hot && !friend.username.is_empty() && !blocked { line_text(mut v, "handle", clip_text(friend.username, 32), .Fill, t.muted, 13.0, FACE_REGULAR, 18.0) }
+            }
+            let problem = s.people.failed.lookup(id) ?? ""
+            if !problem.is_empty() { line_text(mut v, "problem", problem, .Fill, rgb(bloodycord.tokens.DO_NOT_DISTURB), 13.0, FACE_REGULAR, 18.0) }
+            else {
+                let detail = if blocked { friend.username.clone() } else if member_note(s, id).is_empty() { status_label(status) } else { member_note(s, id) }
+                if !detail.is_empty() { note_line(s, mut v, "detail", detail, 90, t.muted, 13.0, 18.0) }
+            }
+        }
+        let busy = s.people.busy.contains(id)
+        if blocked { push_button(mut v, "unblock", if busy { "Unblocking…" } else { "Unblock" }, .Plain, .Hug, 28.0, .None, !busy, t, .People(.Change(id, .Remove))) }
+        else {
+            v.row("buttons", ui.Box { w: .Hug, align: .Center, gap: 10.0 }) { mut v =>
+                let talk = linked(s) || direct_with(s, id) != 0
+                round_button(mut v, "message", .Message, 36.0, 20.0, "Message", t.panel, t.button_hover, t.dim, talk, message_person(id, s))
+                round_button(mut v, "more", .MoreVertical, 36.0, 20.0, "More", t.panel, t.button_hover, t.dim, !busy, .People(.Menu(id)))
+            }
+        }
+    }
+}
+
+fn add_friend(s: AppState, t: Chrome, mut v: ui.View<Action>) {
+    let body = v.style(ui.Style { pad: ui.Insets { left: 30.0, right: 30.0, top: 20.0, bottom: 20.0 } })
+    v.col("add-friend", ui.Box { style: body, gap: 8.0 }) { mut v =>
+        line_text(mut v, "title", "Add Friend", .Fill, t.ink, 20.0, FACE_BOLD, 24.0)
+        line_text(mut v, "help", if linked(s) { "Enter the person's Discord username." } else { "This saves a pending request in the local demo." }, .Fill, t.dim, 15.0, FACE_SEMIBOLD, 20.0)
+        let bad = !s.people.error.is_empty()
+        let red = rgb(bloodycord.tokens.DO_NOT_DISTURB)
+        let good = rgb(bloodycord.tokens.ONLINE)
+        let frame = v.style(ui.Style { bg: .Some(t.input), border: .Some(if bad { red } else { t.field_line }), border_w: 1.0, radius: 8.0, pad: ui.Insets { left: 14.0, right: 12.0 } })
+        let busy = !s.people.sending.is_empty()
+        v.row("form", ui.Box { h: .Fixed(58.0), style: frame, align: .Center, gap: 12.0 }) { mut v =>
+            v.field("friend-name", "Enter a username", s.people.name, bare_field(mut v, t, s.people.name.is_empty(), 16.0, 52.0), |move text| .People(.Name(move text)))
+            v.on_input_masked(ui.InputMask.of(.Key), |move event| { match event.kind { .Key { key: .Enter, .. } => .Send(.People(.Invite)), _ => .Pass } })
+            push_button(mut v, "send-request", if busy { "Sending…" } else { "Send Friend Request" }, .Primary, .Hug, 32.0, .None, !busy && !s.people.name.trim().is_empty(), t, .People(.Invite))
+        }
+        if bad { body_text(mut v, "error", s.people.error, red, 13.0, 18.0) }
+        else if busy { line_text(mut v, "wait", "Asking Discord…", .Fill, t.muted, 13.0, FACE_REGULAR, 18.0) }
+        else if !s.people.sent.is_empty() {
+            line_text(mut v, "sent", if linked(s) { "Request sent to ${s.people.sent}." } else { "Request to ${s.people.sent} saved in the local demo." }, .Fill, good, 13.0, FACE_REGULAR, 18.0)
+            v.describe_live_polite()
+        }
+    }
+}
+
+/// What can be done with a person. It opens from a right click and from the "More" buttons.
+pub fn person_menu(s: AppState, t: Chrome, mut v: ui.View<Action>) {
+    let id = s.selected
+    let relation = relation_of(s, id)
+    let me = is_me(s, id)
+    let copy = option_on(s, "developer") && !(me && enabled(s, "streamer"))
+    let height: f32 = 48.0 + (if me { 0.0 } else { 32.0 * 3.0 + 32.0 + 18.0 }) + (if copy && !me { 41.0 } else if copy { 32.0 } else { 0.0 })
+    context_menu(s, height, t, mut v) { mut v =>
+        menu_item(mut v, "profile", "Profile", .User, false, t, .FullProfile(id, 0))
+        if !me {
+            if relation != 2 && (linked(s) || direct_with(s, id) != 0) { menu_item(mut v, "message", "Message", .Message, false, t, message_person(id, s)) }
+            menu_item(mut v, "nickname", "Change Nickname", .Edit, false, t, .People(.Nickname(id)))
+            menu_line(mut v, "line-a", t)
+            match relation {
+                1 => menu_item(mut v, "remove", "Remove Friend", .UserX, true, t, .People(.Change(id, .Remove)))
+                3 | 5 => menu_item(mut v, "accept", "Accept Request", .UserCheck, false, t, .People(.Change(id, .Accept)))
+                4 => menu_item(mut v, "cancel", "Cancel Request", .UserX, false, t, .People(.Change(id, .Remove)))
+                0 => menu_item(mut v, "add", "Add Friend", .UserPlus, false, t, .People(.Change(id, .Request)))
+                _ => ()
+            }
+            if relation == 2 { menu_item(mut v, "unblock", "Unblock", .Shield, false, t, .People(.Change(id, .Remove))) }
+            else { menu_item(mut v, "block", "Block", .Shield, true, t, .People(.Change(id, .Block))) }
+        }
+        if copy {
+            if !me { menu_line(mut v, "line-b", t) }
+            menu_item(mut v, "copy-id", "Copy User ID", .IdCard, false, t, .Copy("${if me && linked(s) { s.me } else { id }}"))
+        }
+    }
+}
+
+/// A name that only the reader sees. It stays on this computer.
+pub fn nickname_form(s: AppState, t: Chrome, mut v: ui.View<Action>) {
+    let id = s.selected
+    body_text(mut v, "help", "Only you see this name, on this computer. Discord doesn't get it.", t.dim, 14.0, 20.0)
+    pref_field(s, "nickname:${id}", "Nickname", t, mut v)
+    v.row("nickname-buttons", ui.Box { gap: 8.0 }) { mut v =>
+        v.space()
+        push_button(mut v, "clear", "Reset", .Ghost, .Hug, 32.0, .None, !preference(s, "nickname:${id}", "").is_empty(), t, .Pref("nickname:${id}", ""))
+        push_button(mut v, "done", "Done", .Primary, .Hug, 32.0, .None, true, t, .Close)
+    }
+}

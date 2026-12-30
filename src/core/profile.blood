@@ -1,0 +1,180 @@
+/// Profiles, linked accounts and authorized apps, as Discord's REST answers describe them.
+/// Only decoding happens here.
+namespace bloodycord.discord
+
+@derive(Eq, Show)
+pub struct Badge { pub id: str = "", pub note: str = "", pub icon: str = "", pub page: str = "" }
+
+/// An account on another service.
+@derive(Eq, Show)
+pub struct Linked {
+    pub kind: str, pub id: str = "", pub name: str = "", pub verified: bool = false,
+    /// Only known for the own account: whether its profile shows it.
+    pub on_profile: bool = true,
+}
+
+@derive(Eq, Show)
+pub struct Mutual { pub id: i64, pub nick: str = "" }
+
+/// What someone changed for one server. Empty fields fall back to the main profile.
+@derive(Eq, Show)
+pub struct Membership {
+    pub server: i64 = 0, pub nick: str = "", pub avatar: str = "", pub banner: str = "", pub bio: str = "", pub pronouns: str = "",
+    pub roles: Vec<i64> = [],
+    /// Date in ISO form, such as 2024-05-02.
+    pub joined: str = "",
+}
+
+@derive(Eq, Show)
+pub struct Profile {
+    pub who: Person,
+    pub bio: str = "", pub pronouns: str = "", pub banner: str = "",
+    /// Colors chosen by the person: the banner's, and the two of a profile theme.
+    pub accent: Option<u32> = .None, pub theme: Vec<u32> = [],
+    pub member: Membership = Membership {},
+    pub badges: Vec<Badge> = [], pub links: Vec<Linked> = [],
+    pub servers: Vec<Mutual> = [], pub friends: Vec<Person> = [],
+    pub nitro: bool = false,
+    pub memo: str = "",
+}
+
+pub fn Profile.shown_bio(p: Profile) -> str { if p.member.bio.is_empty() { p.bio.clone() } else { p.member.bio.clone() } }
+pub fn Profile.shown_pronouns(p: Profile) -> str { if p.member.pronouns.is_empty() { p.pronouns.clone() } else { p.member.pronouns.clone() } }
+pub fn Profile.shown_banner(p: Profile) -> str { if p.member.banner.is_empty() { p.banner.clone() } else { p.member.banner.clone() } }
+
+fn color_of(c: std.json.Cursor, key: str) -> Option<u32> fails { std.json.Bad } {
+    if c.opt_field(key)? is .None { return .None }
+    let value = c.i64_or(key, -1) catch { _ => -1i64 }
+    if value < 0 || value > 0xffffff { .None } else { .Some(value.to_u32()) }
+}
+
+fn linked_accounts(c: std.json.Cursor, key: str) -> Vec<Linked> fails { std.json.Bad } {
+    let out: Vec<Linked> = []
+    each<std.json.Bad>(c, key) { item => if linked_account(item)? is .Some(found) { out.push(found) } }?
+    out
+}
+
+fn linked_account(item: std.json.Cursor) -> Option<Linked> fails { std.json.Bad } {
+    let kind = item.opt_str("type")? ?? ""
+    // Contact sync is not an account that anybody shows.
+    if kind.is_empty() || kind == "contacts" { return .None }
+    // Discord sends a number here, and older answers a boolean.
+    let number = item.i64_or("visibility", 1) catch { _ => -1i64 }
+    let shown = if number >= 0 { number == 1 } else { item.bool_or("visibility", true) catch { _ => true } }
+    .Some(Linked { kind, id: item.opt_str("id")? ?? "", name: item.opt_str("name")? ?? "", verified: item.bool_or("verified", false)?, on_profile: shown })
+}
+
+/// `GET /users/{id}/profile`. `server` is the server it was asked for, or 0.
+pub fn profile(body: [u8], server: i64) -> Profile fails { std.json.Bad } {
+    let c = std.json.Cursor.new(body)
+    let user = c.field("user")?
+    let who = person(user)?
+    let id = who.id
+    let out = Profile { who, bio: user.opt_str("bio")? ?? "", banner: picture(user, "banner", "banners", id)?, accent: color_of(user, "accent_color")? }
+    if c.opt_field("user_profile")? is .Some(more) {
+        out.bio = more.opt_str("bio")? ?? out.bio
+        out.pronouns = more.opt_str("pronouns")? ?? ""
+        let banner = picture(more, "banner", "banners", id)?
+        if !banner.is_empty() { out.banner = banner }
+        if color_of(more, "accent_color")? is .Some(color) { out.accent = .Some(color) }
+        each<std.json.Bad>(more, "theme_colors") { item => out.theme.push(item.as_u64()?.to_u32() & 0xffffff) }?
+    }
+    if server != 0 { out.member = membership(c, server, id)? }
+    each<std.json.Bad>(c, "badges") { item =>
+        out.badges.push(Badge { id: item.opt_str("id")? ?? "", note: item.opt_str("description")? ?? "", icon: item.opt_str("icon")? ?? "", page: item.opt_str("link")? ?? "" })
+    }?
+    out.links = linked_accounts(c, "connected_accounts")?
+    each<std.json.Bad>(c, "mutual_guilds") { item => out.servers.push(Mutual { id: id_of(item, "id")?, nick: item.opt_str("nick")? ?? "" }) }?
+    each<std.json.Bad>(c, "mutual_friends") { item => out.friends.push(person(item)?) }?
+    out.nitro = (c.i64_or("premium_type", 0) catch { _ => 0i64 }) > 0
+    out
+}
+
+fn membership(c: std.json.Cursor, server: i64, id: i64) -> Membership fails { std.json.Bad } {
+    let out = Membership { server }
+    let folder = "guilds/${server}/users/${id}"
+    if c.opt_field("guild_member")? is .Some(member) {
+        out.nick = member.opt_str("nick")? ?? ""
+        out.avatar = server_picture(member, "avatar", "${folder}/avatars")?
+        let joined = member.opt_str("joined_at")? ?? ""
+        out.joined = joined.split("T")[0].clone()
+        each<std.json.Bad>(member, "roles") { item => out.roles.push(std.num.parse_i64(item.as_str()?) catch { _ => 0i64 }) }?
+    }
+    if c.opt_field("guild_member_profile")? is .Some(more) {
+        out.bio = more.opt_str("bio")? ?? ""
+        out.pronouns = more.opt_str("pronouns")? ?? ""
+        out.banner = server_picture(more, "banner", "${folder}/banners")?
+    }
+    out
+}
+
+fn server_picture(c: std.json.Cursor, key: str, folder: str) -> str fails { std.json.Bad } {
+    let hash = c.opt_str(key)? ?? ""
+    if hash.is_empty() { "" } else { "${folder}/${hash}" }
+}
+
+/// `GET /users/@me/connections`.
+pub fn connections(body: [u8]) -> Vec<Linked> fails { std.json.Bad } {
+    let out: Vec<Linked> = []
+    let list = std.json.Cursor.new(body)
+    loop {
+        let .Some(item) = list.next_elem()? else { break }
+        if linked_account(item)? is .Some(found) { out.push(found) }
+    }
+    out
+}
+
+/// An application that the account let in. `id` is the permission's id, which takes it back.
+@derive(Eq, Show)
+pub struct Grant { pub id: str, pub name: str = "", pub note: str = "", pub icon: str = "", pub scopes: Vec<str> = [] }
+
+/// `GET /oauth2/tokens`.
+pub fn grants(body: [u8]) -> Vec<Grant> fails { std.json.Bad } {
+    let out: Vec<Grant> = []
+    let list = std.json.Cursor.new(body)
+    loop {
+        let .Some(item) = list.next_elem()? else { break }
+        let app = item.field("application")?
+        let found = Grant { id: item.opt_str("id")? ?? "", name: app.opt_str("name")? ?? "Unknown app", note: app.opt_str("description")? ?? "", icon: picture(app, "icon", "app-icons", id_of(app, "id")?)? }
+        each<std.json.Bad>(item, "scopes") { scope => found.scopes.push(scope.as_str()?) }?
+        if !found.id.is_empty() { out.push(found) }
+    }
+    out
+}
+
+/// Services by Discord's name for them, with the name that people know.
+const SERVICES: [(str, str); 26] = [
+    ("amazon-music", "Amazon Music"), ("battlenet", "Battle.net"), ("bluesky", "Bluesky"), ("bungie", "Bungie.net"), ("crunchyroll", "Crunchyroll"),
+    ("domain", "Domain"), ("ebay", "eBay"), ("epicgames", "Epic Games"), ("facebook", "Facebook"), ("github", "GitHub"), ("instagram", "Instagram"),
+    ("leagueoflegends", "League of Legends"), ("mastodon", "Mastodon"), ("paypal", "PayPal"), ("playstation", "PlayStation Network"), ("reddit", "Reddit"),
+    ("riotgames", "Riot Games"), ("roblox", "Roblox"), ("skype", "Skype"), ("spotify", "Spotify"), ("steam", "Steam"), ("tiktok", "TikTok"),
+    ("twitch", "Twitch"), ("twitter", "X"), ("xbox", "Xbox"), ("youtube", "YouTube"),
+]
+
+/// The ones that Discord links through a page in the browser.
+pub const LINKABLE: [str; 14] = ["bluesky", "crunchyroll", "ebay", "epicgames", "facebook", "github", "paypal", "reddit", "spotify", "steam", "twitch", "twitter", "xbox", "youtube"]
+
+pub fn service_name(kind: str) -> str {
+    for (known, name) in SERVICES { if known == kind { return name.clone() } }
+    kind.clone()
+}
+
+/// The public page of a linked account, or an empty text.
+pub fn service_page(link: Linked) -> str {
+    let part = ""
+    let by_id = link.kind == "steam" || link.kind == "youtube" || link.kind == "spotify"
+    std.enc.push_percent(mut part, if by_id { link.id } else { link.name }, .Component)
+    if part.is_empty() { return "" }
+    match link.kind {
+        "steam" => "https://steamcommunity.com/profiles/${part}"
+        "twitch" => "https://www.twitch.tv/${part}"
+        "github" => "https://github.com/${part}"
+        "youtube" => "https://www.youtube.com/channel/${part}"
+        "twitter" => "https://twitter.com/${part}"
+        "reddit" => "https://www.reddit.com/u/${part}"
+        "spotify" => "https://open.spotify.com/user/${part}"
+        "tiktok" => "https://www.tiktok.com/@${part}"
+        "bluesky" => "https://bsky.app/profile/${part}"
+        _ => ""
+    }
+}

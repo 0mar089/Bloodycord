@@ -23,17 +23,23 @@ fn picker_popout(s: AppState, t: Chrome, mut v: ui.View<Action>) {
         v.key(.Escape, ui.Mods {}, .Close)
         backdrop(mut v, 0.0, .Close)
         let right: f32 = if roster_open(s, v.vp().w) { bloodycord.tokens.MEMBERS_W + 8.0 } else { 8.0 }
-        let place = v.style(ui.Style { blocks_input: false, pad: ui.Insets { right, bottom: 74.0 } })
+        let bottom: f32 = 74.0
+        // Beside the emoji of the custom status when that dialog asked for it.
+        if s.note_open {
+            right = std.num.max(8.0, v.vp().w / 2.0 + NOTE_W / 2.0 - 66.0 - PICKER_W)
+            bottom = std.num.max(8.0, v.vp().h / 2.0 + 20.0 - PICKER_H)
+        }
+        let place = v.style(ui.Style { blocks_input: false, pad: ui.Insets { right, bottom } })
         v.col("picker-place", ui.Box { h: .Fill, style: place, align: .End, justify: .End }) { mut v =>
             let card = card_style(mut v, t.panel, t, 8.0, 0.0)
             v.col("picker", ui.Box { w: .Fixed(PICKER_W), h: .Fixed(std.num.min(PICKER_H, v.vp().h - 140.0)), style: card }) { mut v =>
                 let head = v.style(ui.Style { pad: ui.Insets.all(16.0) })
                 v.col("picker-head", ui.Box { style: head, gap: 12.0 }) { mut v =>
-                    v.row("picker-tabs", ui.Box { gap: 8.0 }) { mut v =>
+                    if !s.note_open { v.row("picker-tabs", ui.Box { gap: 8.0 }) { mut v =>
                         picker_tab(mut v, "GIFs", s.picker == .Gif, t, .Pick(.Gif))
                         picker_tab(mut v, "Stickers", s.picker == .Sticker, t, .Pick(.Sticker))
                         picker_tab(mut v, "Emoji", s.picker == .Emoji, t, .Pick(.Emoji))
-                    }
+                    } }
                     let spec = field_style(mut v, t, s.picker_filter.is_empty())
                     let hint = match s.picker { .Gif => if linked(s) { "Search GIFs" } else { "Search sample GIFs" }, .Sticker => "Search stickers", _ => "Search emoji" }
                     v.field("picker-filter", hint, s.picker_filter, spec, |move q| .PickerFilter(move q))

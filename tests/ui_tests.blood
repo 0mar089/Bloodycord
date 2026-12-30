@@ -10,7 +10,7 @@ test "native scene builds the chat and the settings overlay headless" {
         let first = scene.node_count()
         assert first > 35
         s.panel = .Settings
-        s.settings = 9
+        s.options.section = .Themes
         scene.invalidate()
         let _ = scene.step_outline_with(s, mut host, ui.OutlineText {}, shell)
         assert scene.node_count() > first + 45

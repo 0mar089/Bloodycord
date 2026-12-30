@@ -40,7 +40,10 @@ pub enum SendError {
 
 /// What the person asked to send.
 @derive(Eq, Show)
-pub struct Outgoing { pub channel: i64, pub content: str = "", pub reply: i64 = 0, pub files: Vec<str> = [], pub sticker: i64 = 0 }
+pub struct Outgoing { pub channel: i64, pub content: str = "", pub reply: i64 = 0, pub files: Vec<str> = [], pub sticker: i64 = 0,
+    /// Whether a reply notifies its author.
+    pub ping: bool = true,
+}
 
 pub fn SendError.text(e: SendError) -> str {
     match e {
@@ -60,6 +63,7 @@ fn send_body(what: Outgoing) -> str {
     std.json.push_str(mut out, what.content)
     out.push_str(",\"tts\":false")
     if what.reply != 0 { out.push_str(",\"message_reference\":{\"message_id\":\"${what.reply}\"}") }
+    if what.reply != 0 && !what.ping { out.push_str(",\"allowed_mentions\":{\"parse\":[\"users\",\"roles\",\"everyone\"],\"replied_user\":false}") }
     if what.sticker != 0 { out.push_str(",\"sticker_ids\":[\"${what.sticker}\"]") }
     if !what.files.is_empty() {
         out.push_str(",\"attachments\":[")

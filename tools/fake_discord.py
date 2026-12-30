@@ -269,6 +269,47 @@ async def typing(request):
     return web.Response(status=204)
 
 
+async def people(request):
+    """Friendships, notes, profiles and linked accounts. Keeps what it was told, so that the next answer shows it."""
+    if request.headers.get("Authorization") != TOKEN:
+        return web.json_response({"message": "401"}, status=401)
+    path, body = request.path.removeprefix("/api/v9"), await request.text()
+    sent = json.loads(body) if body else None
+    # Pictures travel inside the JSON. Their hash is enough to compare them.
+    shown = {k: "sha256:" + hashlib.sha256(base64.b64decode(v.split(",", 1)[1])).hexdigest() if str(v).startswith("data:image/") else v for k, v in (sent or {}).items()}
+    if request.method != "GET":
+        state.setdefault("people", []).append([request.method, path, shown])
+    mine = state.setdefault("mine", {"global_name": "Omar", "bio": "Before", "pronouns": ""})
+    done = web.Response(status=204)
+    if path == "/users/@me/relationships":
+        if sent["username"] == "captcha":
+            return web.json_response({"captcha_key": ["captcha-required"], "captcha_sitekey": "fake-sitekey", "captcha_service": "hcaptcha"}, status=400)
+        return done if sent["username"] == "vera" else web.json_response({"code": 80004, "message": "No users with DiscordTag exist"}, status=400)
+    if path.startswith("/users/@me/notes/"):
+        notes = state.setdefault("notes", {})
+        if request.method == "PUT":
+            notes[path] = sent["note"]
+            return done
+        return web.json_response({"note": notes[path]}) if path in notes else web.json_response({"code": 10013, "message": "Unknown User"}, status=404)
+    if path.endswith("/profile") and request.method == "GET":
+        who = path.split("/")[2]
+        assert who in (ME["id"], MARA["id"]) and request.query["with_mutual_friends"] == "true"
+        if who == ME["id"]:
+            return web.json_response({"user": ME | {"global_name": mine["global_name"]}, "user_profile": {"bio": mine["bio"], "pronouns": mine["pronouns"]}, "premium_type": 0})
+        return web.json_response({"user": MARA, "user_profile": {"bio": "Night shift", "pronouns": "she/her"}, "mutual_guilds": [{"id": GUILD, "nick": None}], "mutual_friends": [NIKO],
+                                  "badges": [{"id": "b", "description": "Tester", "icon": "badge0"}], "connected_accounts": [{"type": "github", "id": "1", "name": "mara", "verified": True}]})
+    if path in ("/users/@me", "/users/@me/profile"):
+        mine.update({k: v for k, v in sent.items() if k in mine})
+        return web.json_response({})
+    if path == "/users/@me/connections":
+        return web.json_response([{"type": "github", "id": "77", "name": "omar", "verified": True, "visibility": 1}])
+    if path == "/connections/github/authorize":
+        return web.json_response({"url": "https://github.example/authorize"})
+    if path == "/oauth2/tokens":
+        return web.json_response([{"id": "88", "scopes": ["identify"], "application": {"id": "9", "name": "Night Bot", "description": "", "icon": None}}])
+    return done
+
+
 def member_list():
     def row(who, status, **more):
         return {"member": {"user": who, "roles": [], "presence": {"status": status, "activities": [], **more}}}
@@ -328,7 +369,7 @@ async def gateway(request):
 async def stats(_request):
     return web.json_response({"beats": state["beats"], "sent": state.get("sent", 0), "pictures": state.get("pictures", []), "gifs": state.get("gifs", []),
                               "files": {k: hashlib.sha256(v).hexdigest() for k, v in state.get("files", {}).items()}, "watched": state.get("watched", []),
-                              "presence": state.get("presence", []), "typing": state.get("typing", []), "changes": state.get("changes", [])})
+                              "presence": state.get("presence", []), "typing": state.get("typing", []), "changes": state.get("changes", []), "people": state.get("people", [])})
 
 
 FOLDER.mkdir(parents=True, exist_ok=True)
@@ -343,5 +384,7 @@ app.add_routes([web.get("/remote-auth/", remote_auth), web.post("/api/v9/users/@
                 web.get("/api/v9/users/@me/settings-proto/1", settings), web.patch("/api/v9/users/@me/settings-proto/1", settings),
                 web.post("/api/v9/channels/{channel}/typing", typing),
                 web.post("/api/v9/users/@me/channels", open_dm), web.get("/gateway/", gateway), web.get("/stats", stats),
-                web.get("/cdn/{path:.+}", picture), web.get("/api/v9/sticker-packs", sticker_packs), web.get("/api/v9/gifs/{what}", gifs)])
+                web.get("/cdn/{path:.+}", picture), *(web.route("*", "/api/v9" + path, people) for path in (
+                    "/users/@me", "/users/@me/profile", "/users/@me/relationships", "/users/@me/relationships/{id}", "/users/@me/notes/{id}", "/users/{id}/profile",
+                    "/users/@me/connections", "/users/@me/connections/{kind}/{id}", "/connections/{kind}/authorize", "/oauth2/tokens", "/oauth2/tokens/{id}", "/channels/{id}/recipients/@me")), web.get("/api/v9/sticker-packs", sticker_packs), web.get("/api/v9/gifs/{what}", gifs)])
 web.run_app(app, host="127.0.0.1", port=PORT, ssl_context=context, print=None)

@@ -4,7 +4,15 @@ namespace bloodycord.discord
 
 /// `status` is a name from `status_name`. `note` is the custom status or the activity, on one line.
 @derive(Eq, Show)
-pub struct Presence { pub id: i64, pub status: str, pub note: str = "" }
+pub struct Presence { pub id: i64, pub status: str, pub note: str = "", pub said: str = "", pub doing: Vec<Activity> = [] }
+
+/// A game, song or stream. `image` is on one of Discord's hosts, or empty.
+@derive(Eq, Show)
+pub struct Activity {
+    pub verb: str = "", pub name: str = "", pub details: str = "", pub state: str = "", pub image: str = "",
+    /// When it started, in Unix milliseconds, or 0.
+    pub since: u64 = 0,
+}
 
 /// Discord's word for a status, as Bloodycord shows it.
 pub fn status_name(word: str) -> str {
@@ -33,9 +41,28 @@ fn join_note(name: str, id: str, text: str) -> str {
     "${mark} ${text}".trim().replace("\n", " ")
 }
 
-fn note_of(c: std.json.Cursor) -> str fails { std.json.Bad } {
+/// Only pictures that Discord itself serves. Others would show the reader's address to somebody else.
+fn activity_image(c: std.json.Cursor) -> str fails { std.json.Bad } {
+    let .Some(assets) = c.opt_field("assets")? else { return "" }
+    let image = assets.opt_str("large_image")? ?? ""
+    if image.starts_with("mp:") { return "https://media.discordapp.net/${image[3..image.len()]}" }
+    let app = id_of(c, "application_id")?
+    if image.is_empty() || image.contains(":") || app == 0 { "" } else { "app-assets/${app}/${image}.png" }
+}
+
+fn activity(c: std.json.Cursor, kind: u64) -> Activity fails { std.json.Bad } {
+    let since: u64 = 0
+    if c.opt_field("timestamps")? is .Some(times) { since = times.u64_or("start", 0) catch { _ => 0u64 } }
+    Activity {
+        verb: match kind { 1 => "Streaming", 2 => "Listening to", 3 => "Watching", 5 => "Competing in", _ => "Playing" },
+        name: c.opt_str("name")? ?? "", details: c.opt_str("details")? ?? "", state: c.opt_str("state")? ?? "", image: activity_image(c)?, since,
+    }
+}
+
+/// The custom status and what the person does.
+fn note_of(c: std.json.Cursor) -> (str, Vec<Activity>) fails { std.json.Bad } {
     let custom = ""
-    let doing = ""
+    let doing: Vec<Activity> = []
     each<std.json.Bad>(c, "activities") { item =>
         let name = item.opt_str("name")? ?? ""
         let kind = item.u64_or("type", 0)?
@@ -44,17 +71,19 @@ fn note_of(c: std.json.Cursor) -> str fails { std.json.Bad } {
             let id = ""
             if item.opt_field("emoji")? is .Some(emoji) { mark = emoji.opt_str("name")? ?? ""; id = emoji.opt_str("id")? ?? "" }
             custom = join_note(mark, id, item.opt_str("state")? ?? "")
-        } else if doing.is_empty() && !name.is_empty() {
-            doing = match kind { 1 => "Streaming ${name}", 2 => "Listening to ${name}", 3 => "Watching ${name}", 5 => "Competing in ${name}", _ => "Playing ${name}" }
-        }
+        } else if !name.is_empty() { doing.push(activity(item, kind)?) }
     }?
-    if custom.is_empty() { doing } else { custom }
+    (custom, doing)
 }
+
+/// The custom status, or else the first activity.
+fn one_line(said: str, doing: Vec<Activity>) -> str { if !said.is_empty() || doing.is_empty() { said.clone() } else { "${doing[0].verb} ${doing[0].name}" } }
 
 pub fn presence(c: std.json.Cursor) -> Presence fails { std.json.Bad } {
     let id = id_of(c, "user_id")?
     if id == 0 { if c.opt_field("user")? is .Some(user) { id = id_of(user, "id")? } }
-    Presence { id, status: status_of(c)?, note: note_of(c)? }
+    let (said, doing) = note_of(c)?
+    Presence { id, status: status_of(c)?, note: one_line(said, doing), said, doing }
 }
 
 fn presences(c: std.json.Cursor, key: str, mut out: Vec<Presence>) fails { std.json.Bad } {
@@ -101,6 +130,8 @@ pub struct ListRow {
     pub shown: str = "",
     pub status: str = "",
     pub note: str = "",
+    pub said: str = "",
+    pub doing: Vec<Activity> = [],
 }
 
 @derive(Eq, Show)
@@ -124,7 +155,10 @@ fn list_row(c: std.json.Cursor) -> ListRow fails { std.json.Bad } {
     let row = ListRow { who: who.clone(), shown: if nick.is_empty() { who.name.clone() } else { nick }, status: "Offline" }
     if member.opt_field("presence")? is .Some(found) {
         row.status = status_of(found)?
-        row.note = note_of(found)?
+        let (said, doing) = note_of(found)?
+        row.note = one_line(said, doing)
+        row.said = said
+        row.doing = doing
     }
     row
 }

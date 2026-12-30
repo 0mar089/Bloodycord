@@ -4,6 +4,9 @@ pub fn overlay(s: AppState, t: Chrome, mut v: ui.View<Action>) {
     match s.panel {
         .Settings => settings_modal(s, t, mut v)
         .Menu => message_menu(s, t, mut v)
+        .PersonMenu => person_menu(s, t, mut v)
+        .FullProfile => full_profile(s, t, mut v)
+        .Nickname => dialog(s, "Nickname for ${s.names.lookup(s.selected) ?? person_name(s, s.selected)}", 440.0, 320.0, t, mut v) { mut v => nickname_form(s, t, mut v) }
         .RailMenu => rail_menu(s, t, mut v)
         .Switcher => search_popout(s, "Where would you like to go?", t, mut v)
         .Search => search_popout(s, "Search messages", t, mut v)
@@ -99,7 +102,7 @@ fn dialog_content(s: AppState, t: Chrome, mut v: ui.View<Action>) {
             }
             caption(mut v, "escape", "Escape · close panel / mark read at present", t)
             caption(mut v, "enter", "Enter · send   /   Shift+Enter · new line", t)
-            control(mut v, "customize", "Customize shortcuts", .Hug, t, false, .Settings(7))
+            control(mut v, "customize", "Customize shortcuts", .Hug, t, false, .Settings(.Keybinds))
         }
         .Browse => browse_channels(s, t, mut v)
         .Events => {

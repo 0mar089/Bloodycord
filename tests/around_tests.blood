@@ -44,7 +44,9 @@ test "op 3 carries the status and escapes the custom status" {
 
 test "presence tells phones, custom statuses and activities apart" {
     let .PresencesSaved(found) = decoded(r#"{"op":0,"s":1,"t":"PRESENCE_UPDATE","d":{"user":{"id":"5"},"status":"online","client_status":{"mobile":"online"},"activities":[{"type":0,"name":"Chess"},{"type":4,"name":"Custom Status","state":"away\nsoon","emoji":{"name":"🔥"}}]}}"#)? else { assert false; return }
-    assert found[0] == bloodycord.discord.Presence { id: 5, status: "Mobile", note: "🔥 away soon" }
+    assert found[0].id == 5 && found[0].status == "Mobile" && found[0].note == "🔥 away soon"
+    // A profile shows both, each in its place.
+    assert found[0].said == "🔥 away soon" && found[0].doing.len() == 1 && found[0].doing[0].name == "Chess"
     let .PresencesSaved(more) = decoded(r#"{"op":0,"s":1,"t":"READY_SUPPLEMENTAL","d":{"merged_presences":{"guilds":[[{"user_id":"7","status":"idle","activities":[{"type":2,"name":"Spotify"}]}]],"friends":[{"user_id":"5","status":"dnd","client_status":{"desktop":"dnd","mobile":"online"},"activities":[]}]}}}"#)? else { assert false; return }
     assert more.len() == 2 && more[0].note == "Listening to Spotify" && more[1].status == "Do not disturb"
 }
@@ -168,8 +170,11 @@ test "status choices reach Discord and custom statuses split their emoji" {
         s.now_ms = 1_000
         update(mut s, .NoteOpen, mut effects)?
         update(mut s, .NoteClear(30), mut effects)?
-        update(mut s, .NoteSave(":fire: on it"), mut effects)?
-        assert !s.note_open
+        update(mut s, .NoteText(":fire: on it"), mut effects)?
+        update(mut s, .NoteSave, mut effects)?
+        // A second press while Discord has not answered sends nothing.
+        update(mut s, .NoteSave, mut effects)?
+        assert s.note_open && s.note_busy && s.outbox.len() == 2
         assert match s.outbox[1] { .SetNote(note) => note == bloodycord.own_status.Note { text: "on it", emoji: "🔥", until: 1_801_000 }, _ => false }
         assert read_note(s, "<:spark:6> x") == bloodycord.own_status.Note { text: "x", emoji: "spark", emoji_id: 6 }
         assert read_note(s, "<a:wave:7> hi <a:wave:7>") == bloodycord.own_status.Note { text: "hi <a:wave:7>", emoji: "wave", emoji_id: 7 }

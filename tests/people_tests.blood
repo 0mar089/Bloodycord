@@ -1,0 +1,316 @@
+/// Friends, requests, profiles, their editor and the settings: what goes out, what Discord's answers
+/// change and what stays after a restart. Every answer here is made up.
+namespace bloodycord
+
+const MARA: i64 = 1_000_000_000_000_000_002
+
+fn signed_in() -> AppState needs { sql.Db } fails { sql.Error, std.Malformed, std.json.Bad } {
+    prepare_local()?
+    let s = initial_state()?
+    apply_text(mut s, bloodycord.discord_tests.READY)?
+    apply_notice(mut s, .Online)?
+    s.outbox = []
+    s
+}
+
+fn asked(s: AppState, i: u64) -> Option<bloodycord.social.Ask> {
+    if i >= s.outbox.len() { return .None }
+    if s.outbox[i] is .Social(ask) { .Some(ask.clone()) } else { .None }
+}
+
+test "a friend request says what is wrong, waits for Discord and shows its answer" {
+    provide { std.sys.Host, sql.sqlite.Memory } {
+        let s = signed_in()?
+        let effects = ui.Cmds.new<Action>()
+        update(mut s, .People(.Name("two words")), mut effects)?
+        update(mut s, .People(.Invite), mut effects)?
+        assert !s.people.error.is_empty() && s.outbox.is_empty()
+        update(mut s, .People(.Name(" @new.friend ")), mut effects)?
+        assert s.people.error.is_empty()
+        update(mut s, .People(.Invite), mut effects)?
+        update(mut s, .People(.Invite), mut effects)?
+        assert s.outbox.len() == 1 && asked(s, 0) == .Some(.Invite("new.friend"))
+        apply_notice(mut s, .Social(.Failed { ask: .Invite("new.friend"), reason: "No user has that username." }))?
+        // The name stays, so that it can be corrected.
+        assert s.people.sending.is_empty() && s.people.error == "No user has that username." && s.people.name.trim() == "@new.friend"
+        update(mut s, .People(.Invite), mut effects)?
+        apply_notice(mut s, .Social(.Done(.Invite("new.friend"))))?
+        assert s.people.name.is_empty() && s.people.sent == "new.friend"
+        apply_notice(mut s, .Offline)?
+        update(mut s, .People(.Name("other")), mut effects)?
+        update(mut s, .People(.Invite), mut effects)?
+        assert s.people.error.starts_with("Offline") && s.people.sending.is_empty()
+    }
+}
+
+test "a relationship only changes when Discord accepts it" {
+    provide { std.sys.Host, sql.sqlite.Memory } {
+        let s = signed_in()?
+        let effects = ui.Cmds.new<Action>()
+        let before = relation_of(s, MARA)
+        update(mut s, .People(.Change(MARA, .Block)), mut effects)?
+        update(mut s, .People(.Change(MARA, .Block)), mut effects)?
+        assert s.outbox.len() == 1 && relation_of(s, MARA) == before && s.people.busy.contains(MARA)
+        apply_notice(mut s, .Social(.Failed { ask: .Relate { id: MARA, change: .Block }, reason: "No" }))?
+        assert relation_of(s, MARA) == before && s.people.failed.lookup(MARA) == .Some("No") && !s.people.busy.contains(MARA)
+        update(mut s, .People(.Change(MARA, .Block)), mut effects)?
+        apply_notice(mut s, .Social(.Done(.Relate { id: MARA, change: .Block })))?
+        assert relation_of(s, MARA) == 2 && people_with(s, [2i64], "").len() == 1
+        // The database has it too, so a restart shows the same.
+        load_people(mut s)?
+        assert relation_of(s, MARA) == 2
+        // Nobody can change the relation with themselves.
+        s.outbox = []
+        update(mut s, .People(.Change(1, .Block)), mut effects)?
+        assert s.outbox.is_empty()
+    }
+}
+
+test "signing out forgets the nicknames given to Discord people and keeps the settings" {
+    provide { std.sys.Host, sql.sqlite.Memory } {
+        let s = signed_in()?
+        for (key, value) in [("nickname:${MARA}", "Boss"), ("nickname:100", "Demo"), ("nitro", "1"), ("reply_ping", "0")] { save_pref(mut s, key, value)? }
+        assert person_name(s, MARA) == "Boss"
+        apply_notice(mut s, .SignedOut)?
+        assert !linked(s) && preference(s, "nickname:${MARA}", "").is_empty() && preference(s, "nitro", "").is_empty()
+        assert person_name(s, 100) == "Demo" && !option_on(s, "reply_ping")
+    }
+}
+
+test "message requests stay apart until they are accepted" {
+    provide { std.sys.Host, sql.sqlite.Memory } {
+        let s = signed_in()?
+        let effects = ui.Cmds.new<Action>()
+        let id: i64 = 4_000_000_000_000_000_077
+        let channel = bloodycord.discord.Channel { id, server: bloodycord.discord.DIRECT_SERVER, name: "Stranger", kind: "dm", position: 0, parent: 0, people: [MARA + 50], waiting: 1 }
+        apply_notice(mut s, .Event(.ChannelSaved(channel)))?
+        assert waiting_channels(s, 1).len() == 1 && request_count(s) >= 1
+        update(mut s, .People(.Answer(id, true)), mut effects)?
+        assert asked(s, 0) == .Some(.AnswerRequest { channel: id, accept: true }) && waiting_channels(s, 1).len() == 1
+        apply_notice(mut s, .Social(.Done(.AnswerRequest { channel: id, accept: true })))?
+        assert waiting_channels(s, 1).is_empty() && channel_kind(s, id) == "dm"
+        update(mut s, .People(.Answer(id, false)), mut effects)?
+        apply_notice(mut s, .Social(.Done(.AnswerRequest { channel: id, accept: false })))?
+        assert channel_kind(s, id) == ""
+    }
+}
+
+test "the custom status keeps its form until Discord answers" {
+    provide { std.sys.Host, sql.sqlite.Memory } {
+        let s = signed_in()?
+        let effects = ui.Cmds.new<Action>()
+        update(mut s, .NoteOpen, mut effects)?
+        // An empty form saves nothing.
+        update(mut s, .NoteSave, mut effects)?
+        assert s.outbox.is_empty()
+        update(mut s, .Pick(.Emoji), mut effects)?
+        update(mut s, .PickEmoji("🔥"), mut effects)?
+        assert s.note_emoji == "🔥" && s.picker == .Closed && s.draft.is_empty()
+        update(mut s, .NoteText("busy"), mut effects)?
+        update(mut s, .NoteSave, mut effects)?
+        apply_notice(mut s, .OwnFailed("Discord said no."))?
+        assert s.note_open && !s.note_busy && s.note_error == "Discord said no." && s.note_text == "busy"
+        update(mut s, .NoteSave, mut effects)?
+        apply_notice(mut s, .Own(bloodycord.own_status.Own { note: bloodycord.own_status.Note { text: "busy", emoji: "🔥" } }))?
+        assert !s.note_open && member_note(s, 1) == "🔥 busy"
+        update(mut s, .NoteOpen, mut effects)?
+        assert s.note_emoji == "🔥" && s.note_text == "busy"
+        s.outbox = []
+        update(mut s, .NoteDrop, mut effects)?
+        assert match s.outbox[0] { .SetNote(note) => note.is_empty(), _ => false }
+    }
+}
+
+test "Discord's profile answer becomes a profile" {
+    let body = r#"{"user":{"id":"1000000000000000002","username":"mara.night","global_name":"Mara","avatar":"aa","banner":null,"accent_color":5978764,"bio":"Old"},
+        "user_profile":{"bio":"Night shift","pronouns":"she/her","banner":"a_bb","theme_colors":[1,2]},
+        "guild_member":{"nick":"Lead","avatar":null,"joined_at":"2024-05-02T10:00:00+00:00","roles":["71","72"]},"guild_member_profile":{"bio":"","pronouns":"","banner":null},
+        "badges":[{"id":"x","description":"Tester","icon":"cc","link":"https://discord.com"}],
+        "connected_accounts":[{"type":"github","id":"9","name":"mara night","verified":true},{"type":"contacts","id":"1","name":"hidden"}],
+        "mutual_guilds":[{"id":"2000000000000000001","nick":null}],"mutual_friends":[{"id":"1000000000000000003","username":"niko"}],"premium_type":2}"#
+    let p = bloodycord.discord.profile(std.bytes.of_str(body).view_of(), 7)?
+    assert p.who.name == "Mara" && p.who.username == "mara.night" && p.shown_bio() == "Night shift" && p.shown_pronouns() == "she/her"
+    assert p.shown_banner() == "banners/1000000000000000002/a_bb" && p.accent == .Some(5_978_764)
+    assert p.member.nick == "Lead" && p.member.roles == [71i64, 72] && p.member.joined == "2024-05-02"
+    assert p.links.len() == 1 && bloodycord.discord.service_page(p.links[0]) == "https://github.com/mara%20night"
+    assert p.servers.len() == 1 && p.friends[0].name == "niko" && p.nitro && p.badges[0].note == "Tester"
+}
+
+test "the profile editor sends only what changed and keeps it when Discord refuses" {
+    provide { std.sys.Host, sql.sqlite.Memory } {
+        let s = signed_in()?
+        let effects = ui.Cmds.new<Action>()
+        update(mut s, .Settings(.Profiles), mut effects)?
+        assert !s.editor.ready && asked(s, 0) == .Some(.Profile { id: s.me, server: 0 })
+        let found = bloodycord.discord.Profile { who: bloodycord.discord.Person { id: s.me, name: person_name(s, 1), username: "omar" }, bio: "Before", pronouns: "" }
+        apply_notice(mut s, .Social(.Profile(found.clone())))?
+        // The answer arrives while the page waits, so the fields fill themselves.
+        assert s.editor.ready && s.editor.bio == "Before" && !is_dirty(s.editor)
+        update(mut s, .Editor(.Bio("After")), mut effects)?
+        assert is_dirty(s.editor)
+        // Leaving needs a second press.
+        update(mut s, .Close, mut effects)?
+        assert s.panel == .Settings && s.editor.nudged
+        s.outbox = []
+        update(mut s, .Editor(.Save), mut effects)?
+        assert asked(s, 0) == .Some(.Save { me: s.me, edit: bloodycord.social.Edit { bio: .Some("After") } }) && s.editor.busy
+        apply_notice(mut s, .Social(.Failed { ask: .Save { me: s.me, edit: bloodycord.social.Edit {} }, reason: "Refused" }))?
+        assert !s.editor.busy && s.editor.bio == "After" && s.editor.error == "Refused"
+        found.bio = "After"
+        update(mut s, .Editor(.Save), mut effects)?
+        apply_notice(mut s, .Social(.Saved(found.clone())))?
+        assert !is_dirty(s.editor) && s.editor.bio == "After" && s.editor.error.is_empty()
+        update(mut s, .Editor(.BioBreak(0)), mut effects)?
+        update(mut s, .Editor(.BioText(1, "line two")), mut effects)?
+        assert s.editor.bio == "After\nline two"
+        update(mut s, .Editor(.BioJoin(1)), mut effects)?
+        assert s.editor.bio == "After\nline two"
+        update(mut s, .Editor(.BioText(1, "")), mut effects)?
+        update(mut s, .Editor(.BioJoin(1)), mut effects)?
+        assert s.editor.bio == "After"
+        let long = ""
+        for _i in 0..200 { long.push("a") }
+        update(mut s, .Editor(.Bio(long)), mut effects)?
+        s.outbox = []
+        update(mut s, .Editor(.Save), mut effects)?
+        assert s.outbox.is_empty() && !s.editor.error.is_empty()
+        update(mut s, .Editor(.Undo), mut effects)?
+        assert s.editor.bio == "After"
+    }
+}
+
+test "profile changes go out in Discord's two parts" {
+    provide { std.sys.Host } {
+        let (person, more) = bloodycord.social.bodies(bloodycord.social.Edit { name: .Some("O \"x\""), bio: .Some("a\nb"), banner: .Clear })?
+        assert person == r#"{"global_name":"O \"x\""}"# && more == r#"{"bio":"a\nb","banner":null}"#
+        let (nick, none) = bloodycord.social.bodies(bloodycord.social.Edit { server: 5, name: .Some("") })?
+        assert nick == r#"{"nick":null}"# && none == "{}"
+        let refused = try { bloodycord.social.bodies(bloodycord.social.Edit { avatar: .File("README.md") })?; false } catch { why => why is .Refused(_) }
+        assert refused
+    }
+}
+
+test "refusals from Discord get plain words and a CAPTCHA is never answered" {
+    let say: fn(u16, str) -> str = { status, body => bloodycord.social.problem(status, std.bytes.of_str(body).view_of()).text() }
+    assert say(400, r#"{"captcha_key":["captcha-required"],"captcha_sitekey":"x"}"#).contains("official client")
+    assert say(400, r#"{"code":80004,"message":"Unknown"}"#).starts_with("No user has that username")
+    assert say(400, r#"{"code":50035,"errors":{"bio":{"_errors":[{"code":"X","message":"Must be 190 or fewer in length."}]}},"message":"Invalid Form Body"}"#) == "Must be 190 or fewer in length."
+    assert say(429, "{}").contains("rate limiting") && bloodycord.social.problem(401, std.bytes.of_str("{}").view_of()) is .SignedOut
+}
+
+test "settings change what is sent and survive a restart" {
+    provide { std.sys.Host } {
+        let folder = std.test.TempDir.new()?
+        defer folder.close_quiet()
+        let path = "${folder.path()}/settings.db"
+        provide { sql.sqlite.Open(path, .{}) } {
+            let s = signed_in()?
+            let effects = ui.Cmds.new<Action>()
+            assert option_on(s, "send_typing") && !option_on(s, "streamer")
+            for (key, value) in [("send_typing", "0"), ("reply_ping", "0"), ("strip_tracking", "1"), ("date_format", "2"), ("group_space", "4"), ("streamer", "1")] { update(mut s, .Pref(key.clone(), value.clone()), mut effects)? }
+            s.now_ms = 60_000
+            update(mut s, .Draft("https://example.com/a?utm_source=x&id=4#top"), mut effects)?
+            assert s.outbox.is_empty()
+            s.reply = 5
+            update(mut s, .Send, mut effects)?
+            assert match s.outbox[0] { .Send(what) => what.content == "https://example.com/a?id=4#top" && !what.ping && what.reply == 5, _ => false }
+        }
+        provide { sql.sqlite.Open(path, .{}) } {
+            prepare_local()?
+            let s = initial_state()?
+            assert !option_on(s, "send_typing") && !option_on(s, "reply_ping") && enabled(s, "streamer")
+            assert day_of("2024-05-02") == 19_845 && day_of("1970-01-01") == 0 && day_of("x") == 0
+            assert long_date(s, 0) == "1970-01-01" && group_gap(s) == 2.0
+            assert shown_handle(s, 1) == "Hidden by streamer mode"
+        }
+    }
+}
+
+test "long messages split at words and nothing gets lost" {
+    let parts = split_message("one two three four", 9)
+    assert parts == ["one two", "three", "four"]
+    assert split_message("ééééé", 2) == ["éé", "éé", "é"] && split_message("", 5).is_empty()
+    assert strip_tracking("see http://a.b/?fbclid=1 and https://c.d/?x=1&gclid=2.") == "see http://a.b/ and https://c.d/?x=1"
+    assert strip_tracking("no links") == "no links"
+}
+
+test "notifications respect silence, mutes and streamer mode" {
+    provide { std.sys.Host, sql.sqlite.Memory } {
+        let s = signed_in()?
+        let direct: i64 = 0
+        for channel in s.channels { if channel.server_id < 0 && channel.id != s.channel && channel.id > 0 { direct = channel.id } }
+        assert direct != 0
+        let message = bloodycord.discord.Message { id: 5_000_000_000_000_000_900, channel: direct, author: bloodycord.discord.Person { id: MARA, name: "Mara" }, content: "<b> hello" }
+        apply_notice(mut s, .Event(.MessageAdded(message.clone())))?
+        assert s.notices.len() == 1 && s.notices[0].0 == "Mara" && s.notices[0].1 == "<b> hello"
+        assert bloodycord.notify.plain("<b> & c") == "&lt;b&gt; &amp; c"
+        s.notices = []
+        save_pref(mut s, "streamer", "1")?
+        message.id += 1
+        apply_notice(mut s, .Event(.MessageAdded(message.clone())))?
+        assert s.notices[0].0 == "Bloodycord" && s.notices[0].1 == "New message"
+        s.notices = []
+        s.own.status = "dnd"
+        message.id += 1
+        apply_notice(mut s, .Event(.MessageAdded(message.clone())))?
+        assert s.notices.is_empty()
+    }
+}
+
+test "a pressed key becomes a shortcut unless it is taken" {
+    provide { std.sys.Host, sql.sqlite.Memory } {
+        prepare_local()?
+        let s = initial_state()?
+        let effects = ui.Cmds.new<Action>()
+        update(mut s, .Settings(.Keybinds), mut effects)?
+        update(mut s, .Options(.Record(1)), mut effects)?
+        update(mut s, .Options(.Pressed(.Char { ch: 107 }, ui.Mods { cmd: true })), mut effects)?
+        assert s.options.recording == .Some(1) && s.options.record_note.contains("Quick switcher")
+        // A letter alone would stop working in text fields.
+        update(mut s, .Options(.Pressed(.Char { ch: 107 }, ui.Mods {})), mut effects)?
+        assert s.options.recording == .Some(1)
+        update(mut s, .Options(.Pressed(.Char { ch: 74 }, ui.Mods { cmd: true, shift: true })), mut effects)?
+        assert s.options.recording is .None && shortcut_of(s, 1) == "Ctrl+Shift+j" && parse_shortcut(shortcut_of(s, 1)) is .Some(_)
+        update(mut s, .Options(.ResetKey(1)), mut effects)?
+        assert shortcut_of(s, 1) == DEFAULT_KEYS[1]
+    }
+}
+
+test "closing a dialog over the friends goes back to the friends" {
+    provide { std.sys.Host, sql.sqlite.Memory } {
+        prepare_local()?
+        let s = initial_state()?
+        let effects = ui.Cmds.new<Action>()
+        update(mut s, .Home, mut effects)?
+        update(mut s, .Profile(100), mut effects)?
+        update(mut s, .FullProfile(100, 1), mut effects)?
+        update(mut s, .Close, mut effects)?
+        assert s.panel == .Friends
+        update(mut s, .Settings(.Voice), mut effects)?
+        update(mut s, .Close, mut effects)?
+        assert s.panel == .Friends
+    }
+}
+
+test "every settings page and every search result can be drawn" {
+    provide { std.sys.Clock.Live, std.sys.Random.Live, sql.sqlite.Memory } {
+        prepare_local()?
+        let s = initial_state()?
+        let host = ui.FakeShell {}
+        let scene = ui.Scene.new<Action>(1280.0, 800.0)
+        s.panel = .Settings
+        for (_title, places) in nav_groups() {
+            for place in places {
+                s.options.section = place.section
+                scene.invalidate()
+                let _ = scene.step_outline_with(s, mut host, ui.OutlineText {}, shell)
+                assert scene.node_count() > 120
+            }
+        }
+        assert find_settings(s, "typing").len() == 1 && find_settings(s, "zzzz").is_empty()
+        // A setting that does nothing has to say why, and one that works has to have a name in the database.
+        for (_title, places) in nav_groups() { for place in places { for card in cards(s, place.section) { for entry in card.entries {
+            assert !entry.name.is_empty() && (!entry.off.is_empty() || !entry.key.is_empty() || entry.kind is .Press(_, _))
+        } } } }
+    }
+}

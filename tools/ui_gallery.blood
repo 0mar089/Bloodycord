@@ -1,10 +1,13 @@
 /// Renders every section of the interface to PNG files with demo data. Not part of the shipped app.
-/// Usage: DIRECTORY
+/// Usage: DIRECTORY [SECTION...]. GALLERY_SIZE=960x600 changes the size of the window.
 namespace bloodycord.ui_gallery
 
-const SECTIONS: [str; 26] = [
+const SECTIONS: [str; 53] = [
     "chat", "hover", "context-menu", "profile", "emoji", "gifs", "stickers", "settings", "accessibility", "themes", "friends",
     "add-friend", "pending", "direct", "search", "switcher", "voice", "composer", "browse", "delete", "unread", "media", "account", "status", "around", "around-direct",
+    "status-emoji", "device", "blocked", "no-match", "person-menu", "nickname", "add-error", "full", "own-card", "long-expanded",
+    "set-account", "set-discord", "set-apps", "set-games", "set-voice", "set-messages", "set-notifications", "set-sounds", "set-keybinds", "set-language",
+    "set-appearance", "set-window", "set-advanced", "set-about", "set-search", "around-profile", "around-full",
 ]
 
 fn prepare(mut s: bloodycord.AppState, section: str) needs { sql.Db, std.sys.Fs, std.sys.Env, std.sys.Process } fails { sql.Error } {
@@ -17,11 +20,11 @@ fn prepare(mut s: bloodycord.AppState, section: str) needs { sql.Db, std.sys.Fs,
         "emoji" => [.Pick(.Emoji)]
         "gifs" => [.Pick(.Gif)]
         "stickers" => [.Pick(.Sticker)]
-        "settings" => [.Settings(1)]
-        "accessibility" => [.Settings(3)]
-        "themes" => [.Settings(9)]
+        "settings" => [.Settings(.Profiles)]
+        "accessibility" => [.Settings(.Accessibility)]
+        "themes" => [.Settings(.Themes)]
         "friends" => [.Home]
-        "add-friend" => [.Home, .FriendTab(4), .Input("mara")]
+        "add-friend" => [.Home, .FriendTab(4), .People(.Name("mara"))]
         "pending" => [.Home, .FriendTab(2)]
         "direct" => [.Channel(-1)]
         "search" => [.Open(.Search), .Query("the")]
@@ -43,13 +46,57 @@ fn prepare(mut s: bloodycord.AppState, section: str) needs { sql.Db, std.sys.Fs,
             .Pref("mute_channel:-5", "1"), .Pref("topic:1", "Sketches, notes and small wins"), .Unread(s.rows[s.rows.len() - 4].id),
         ]
         "account" => [.Pref("custom_status", "🌙 On the night shift"), .Account, .AccountStates]
-        "status" => [.NoteOpen, .NoteText(":coffee: Back in ten")]
+        "status" => [.NoteOpen, .PickEmoji("☕"), .NoteText("Back in ten")]
+        "status-emoji" => [.NoteOpen, .Pick(.Emoji)]
+        "device" => [.Pref("muted", "1"), .Device(1)]
+        "blocked" => [.People(.Change(101, .Block)), .Home, .FriendTab(3)]
+        "no-match" => [.Home, .FriendTab(0), .People(.Filter("zzz"))]
+        "person-menu" => [.Home, .FriendTab(0), .People(.Menu(100))]
+        "nickname" => [.Home, .People(.Nickname(100))]
+        "add-error" => [.Home, .FriendTab(4), .People(.Name("two words")), .People(.Invite)]
+        "full" => [.FullProfile(100, 0), .Person(.MemoOpen), .Person(.Memo("Met at the night shift"))]
+        "own-card" => [.Pref("bio", "Nights, coffee ☕ and small tools.\nSecond line."), .Pref("pronouns", "they/them"), .Profile(1)]
+        "long-expanded" => [.Settings(.Profiles), .Editor(.Bio("Nights, coffee ☕ and small tools.\nA second line that is quite a bit longer than the box, so it has to wrap or scroll somewhere")) , .Editor(.Color("#c2410c")), .Editor(.Pronouns("they/them"))]
+        "set-account" => [.Settings(.Account)]
+        "set-discord" => [.Settings(.Discord)]
+        "set-apps" => [.Settings(.ConnectedApps)]
+        "set-games" => [.Settings(.Games)]
+        "set-voice" => [.Settings(.Voice)]
+        "set-messages" => [.Settings(.Messages)]
+        "set-notifications" => [.Settings(.Notifications)]
+        "set-sounds" => [.Settings(.Sounds)]
+        "set-keybinds" => [.Settings(.Keybinds), .Options(.Record(1))]
+        "set-language" => [.Settings(.LanguageTime)]
+        "set-appearance" => [.Settings(.Appearance)]
+        "set-window" => [.Settings(.Window)]
+        "set-advanced" => [.Settings(.Advanced)]
+        "set-about" => [.Settings(.About)]
+        "set-search" => [.Settings(.Account), .Options(.Filter("play"))]
         _ => []
     }
     s.press_x = if section == "profile" { 1060.0 } else { 620.0 }
     s.press_y = if section == "profile" { 200.0 } else { 420.0 }
     if section.starts_with("around") { around(mut s)? }
     if section == "around-direct" { bloodycord.select_channel(mut s, 4_000_000_000_000_000_001)? }
+    if section == "around-profile" || section == "around-full" {
+        let mara: i64 = 1_000_000_000_000_000_002
+        let server: i64 = 2_000_000_000_000_000_001
+        let found = bloodycord.discord.Profile {
+            who: bloodycord.discord.Person { id: mara, name: "Mara", username: "mara.night" }, bio: "Night shift lead 🌙\nI keep the lights low.", pronouns: "she/her", accent: .Some(0x5b3a8c),
+            member: bloodycord.discord.Membership { server, roles: [71, 72, 73], joined: "2024-05-02" },
+            links: [bloodycord.discord.Linked { kind: "github", id: "1", name: "mara-night", verified: true }, bloodycord.discord.Linked { kind: "steam", id: "2", name: "mara" }],
+            servers: [bloodycord.discord.Mutual { id: server, nick: "Mara of the night" }],
+            friends: [bloodycord.discord.Person { id: mara + 1, name: "Niko" }, bloodycord.discord.Person { id: mara + 2, name: "Vera" }], memo: "Owes me a coffee",
+        }
+        for (id, name, color) in [(71i64, "Night lead", 0x9b59b6u32), (72, "Moderators", 0x2ecc71), (73, "Coffee club", 0)] { s.around.roles.insert(id, bloodycord.discord.Role { id, name: name.clone(), color, position: 100 - id }) }
+        s.around.said.insert(mara, "🌙 On the night shift")
+        s.around.doing.insert(mara, [bloodycord.discord.Activity { verb: "Playing", name: "Chess", details: "Rapid 10+0", state: "In a match", since: 1 }])
+        s.now_ms = 4_000_000
+        bloodycord.update(mut s, if section == "around-full" { .FullProfile(mara, 1) } else { .Profile(mara) }, mut cmds)?
+        bloodycord.apply_notice(mut s, .Social(.Profile(found)))?
+        s.press_x = 900.0
+        s.press_y = 180.0
+    }
     if section == "media" { s.uploads = ["docs/capturas/chat.png", "README.md"] }
     for action in actions { bloodycord.update(mut s, action.clone(), mut cmds)? }
 }
@@ -71,8 +118,8 @@ fn around(mut s: bloodycord.AppState) needs { sql.Db } fails { sql.Error } {
     for i in 0..5u64 {
         if i == 4 { rows.push(bloodycord.discord.ListRow { group: "offline" }) }
         let note = match i { 0 => "🌙 On the night shift", 2 => "Playing Chess", _ => "" }
-        presences.push(bloodycord.discord.Presence { id: people[i + 1].id, status: states[i].clone(), note: note.clone() })
-        rows.push(bloodycord.discord.ListRow { who: people[i + 1].clone(), shown: people[i + 1].name.clone(), status: states[i].clone(), note: note.clone() })
+        presences.push(bloodycord.discord.Presence { id: people[i + 1].id, status: states[i].clone(), note: note.clone(), said: if i == 0 { note.clone() } else { "" } })
+        rows.push(bloodycord.discord.ListRow { who: people[i + 1].clone(), shown: people[i + 1].name.clone(), status: states[i].clone(), note: note.clone(), said: if i == 0 { note.clone() } else { "" } })
     }
     let ready = bloodycord.discord.Ready { me: people[0].clone(), friends: [], people: people.clone(), directs, presences, servers: [bloodycord.discord.Server { id: server, name: "Night Shift", channels: [
         bloodycord.discord.Channel { id: general, server, name: "general", kind: "text", position: 0, parent: 0, readers: "everyone" }] }] }
@@ -88,18 +135,24 @@ fn around(mut s: bloodycord.AppState) needs { sql.Db } fails { sql.Error } {
 pub fn main() -> u8 {
     provide { std.sys.Host } {
         let args = std.os.args()
-        if args.len() != 1 { std.sys.Stdio.eprintln("Usage: DIRECTORY"); return 2u8 }
+        if args.is_empty() { std.sys.Stdio.eprintln("Usage: DIRECTORY [SECTION...]"); return 2u8 }
+        let size = (std.sys.Env.var("GALLERY_SIZE") ?? "1280x800").split("x")
+        let wide = std.num.parse_u64(size[0]) catch { _ => 1280u64 }
+        let tall = if size.len() == 2 { std.num.parse_u64(size[1]) catch { _ => 800u64 } } else { 800u64 }
         for section in SECTIONS {
+            let picked = args.len() == 1
+            for i in 1..args.len() { if args[i] == section { picked = true } }
+            if !picked { continue }
             let ok = try {
                 provide { sql.sqlite.Memory, ui.WindowHost, bloodycord.assets.Native } {
                     bloodycord.prepare_local()?
                     let s = bloodycord.initial_state()?
                     prepare(mut s, section)?
-                    let win = ui.Window.open(1280.0, 800.0, "Bloodycord", .Dark, .Headless {})
+                    let win = ui.Window.open(wide.to_f32(), tall.to_f32(), "Bloodycord", .Dark, .Headless {})
                     if !win.is_open() { false } else {
                         defer win.close()
-                        bloodycord.load_fonts(mut win)
-                        bloodycord.render_to(mut win, mut s, "${args[0]}/${section}.png", 3)?
+                        bloodycord.load_fonts(mut win, "")
+                        bloodycord.render_to(mut win, mut s, "${args[0]}/${section}.png", 3, wide.to_f32(), tall.to_f32())?
                     }
                 }
             } catch { _ => false }

@@ -1,0 +1,107 @@
+/// Choosing a presence and writing the custom status.
+namespace bloodycord
+
+const STATUS_NAMES: [str; 4] = ["Online", "Idle", "Do not disturb", "Invisible"]
+
+fn status_hint(name: str) -> str {
+    match name { "Do not disturb" => "Desktop notifications stay silent.", "Invisible" => "Others see you as offline.", _ => "" }
+}
+
+/// The current presence and, once it opens, the four to choose from.
+fn status_choices(s: AppState, status: str, t: Chrome, mut v: ui.View<Action>) {
+    let known = !status.is_empty()
+    let style = list_row_style(mut v, t, s.account_states)
+    v.row("status", ui.Box { h: .Fixed(40.0), style, align: .Center, gap: 8.0 }) { mut v =>
+        if known { v.on_click(.AccountStates) }
+        v.describe_label(if known { "Status: ${status_label(status)}" } else { "Not connected" })
+        status_slot(mut v, if known { status } else { "Offline" }, t)
+        line_text(mut v, "name", if known { status_label(status) } else { "Not connected" }, .Fill, t.ink, 14.0, FACE_MEDIUM, 18.0)
+        if known { icon(mut v, "mark", if s.account_states { .ChevronDown } else { .ChevronRight }, 16.0, t.dim) }
+    }
+    if !known || !s.account_states { return }
+    for choice in STATUS_NAMES {
+        let current = choice == status
+        let hint = status_hint(choice)
+        let row = v.style(ui.Style { bg: .Some(ui.Color.clear()), hover_bg: .Some(t.row_hover), radius: 6.0, pad: ui.Insets.xy(8.0, 6.0) })
+        v.row("set-${choice}", ui.Box { h: .Fixed(if hint.is_empty() { 34.0 } else { 50.0 }), style: row, align: .Center, gap: 8.0 }) { mut v =>
+            v.on_click(.SetStatus(choice.clone()))
+            v.describe_label("${status_label(choice)}${if current { ", chosen" } else { "" }}")
+            status_slot(mut v, choice, t)
+            v.col("texts", ui.Box {}) { mut v =>
+                line_text(mut v, "name", status_label(choice), .Fill, t.ink, 15.0, if current { FACE_BOLD } else { FACE_REGULAR }, 20.0)
+                if !hint.is_empty() { line_text(mut v, "hint", hint, .Fill, t.muted, 12.0, FACE_REGULAR, 16.0) }
+            }
+            if current { icon(mut v, "mark", .Check, 16.0, t.accent) }
+        }
+    }
+}
+
+fn status_slot(mut v: ui.View<Action>, status: str, t: Chrome) {
+    v.row("slot", ui.Box { w: .Fixed(18.0), h: .Fixed(18.0), align: .Center, justify: .Center }) { mut v => status_dot(mut v, "dot", status, t.raised) }
+}
+
+const CLEAR_CHOICES: [(u64, str); 5] = [(0, "Never"), (30, "30 min"), (60, "1 hour"), (240, "4 hours"), (1, "Today")]
+pub const NOTE_W: f32 = 460.0
+
+fn note_dialog(s: AppState, t: Chrome, mut v: ui.View<Action>) {
+    let layer = v.style(ui.Style { overlay: true, fade_enter: t.motion, fade_exit: t.motion })
+    v.stack("note-layer", ui.Box { h: .Fill, style: layer }) { mut v =>
+        v.key(.Escape, ui.Mods {}, .Close)
+        backdrop(mut v, 0.7, .Close)
+        let place = v.style(ui.Style { blocks_input: false })
+        v.col("place", ui.Box { h: .Fill, style: place, align: .Center, justify: .Center }) { mut v =>
+            let card = card_style(mut v, t.base, t, 12.0, 20.0)
+            v.col("dialog", ui.Box { w: .Fixed(NOTE_W), style: card, gap: 12.0 }) { mut v => note_form(s, t, mut v) }
+        }
+    }
+}
+
+fn note_form(s: AppState, t: Chrome, mut v: ui.View<Action>) {
+    let busy = s.note_busy
+    v.row("head", ui.Box { h: .Fixed(28.0), align: .Center }) { mut v =>
+        line_text(mut v, "title", "Set a custom status", .Fill, t.ink, 18.0, FACE_BOLD, 24.0)
+        icon_button(mut v, "close", .Close, 18.0, "Close", t, false, .Close)
+    }
+    let frame = v.style(ui.Style { bg: .Some(t.input), border: .Some(t.field_line), border_w: 1.0, radius: 8.0, pad: ui.Insets { left: 6.0, right: 10.0 } })
+    v.row("note-box", ui.Box { h: .Fixed(44.0), style: frame, align: .Center, gap: 8.0 }) { mut v =>
+        note_emoji(s, t, mut v)
+        let spec = bare_field(mut v, t, s.note_text.is_empty(), 15.0, 40.0)
+        v.field("note-text", "What's happening?", s.note_text, spec, |move text| .NoteText(move text))
+        v.on_input_masked(ui.InputMask.of(.Key), note_keys)
+        if !s.note_emoji.is_empty() || !s.note_text.is_empty() { icon_button(mut v, "empty", .Close, 16.0, "Empty the text and emoji", t, false, .NoteReset) }
+    }
+    eyebrow(mut v, "clear-title", "Clear after", t)
+    let names: Vec<str> = []
+    let chosen: u64 = 0
+    for i in 0..CLEAR_CHOICES.len() {
+        names.push(CLEAR_CHOICES[i].1.clone())
+        if CLEAR_CHOICES[i].0 == s.note_clear { chosen = i }
+    }
+    segments(mut v, "clear-choices", names, chosen, t, |i| .NoteClear(CLEAR_CHOICES[i].0))
+    if !s.note_error.is_empty() { body_text(mut v, "error", s.note_error, rgb(bloodycord.tokens.DO_NOT_DISTURB), 13.0, 18.0) }
+    v.row("note-buttons", ui.Box { h: .Fixed(36.0), align: .Center, gap: 8.0 }) { mut v =>
+        if !member_note(s, 1).is_empty() { push_button(mut v, "note-remove", "Clear status", .Ghost, .Hug, 32.0, .None, !busy, t, .NoteDrop) }
+        v.space()
+        push_button(mut v, "note-cancel", "Cancel", .Ghost, .Hug, 32.0, .None, true, t, .Close)
+        let ready = !busy && !(s.note_text.trim().is_empty() && s.note_emoji.is_empty())
+        push_button(mut v, "note-save", if busy { "Saving…" } else { "Save" }, .Primary, .Hug, 32.0, .None, ready, t, .NoteSave)
+    }
+}
+
+/// The emoji in front of the text. It opens the picker.
+fn note_emoji(s: AppState, t: Chrome, mut v: ui.View<Action>) {
+    let slot = v.style(ui.Style { bg: .Some(if s.picker != .Closed { t.selected } else { ui.Color.clear() }), hover_bg: .Some(t.row_hover), radius: 6.0 })
+    v.row("emoji", ui.Box { w: .Fixed(34.0), h: .Fixed(34.0), style: slot, align: .Center, justify: .Center }) { mut v =>
+        v.on_click(.Pick(.Emoji))
+        v.describe_label(if s.note_emoji.is_empty() { "Choose an emoji" } else { "Change the emoji" })
+        let (plain, emotes) = lift_emotes(s.note_emoji)
+        let parts = named_pieces(plain, emotes)
+        if parts.is_empty() { icon(mut v, "mark", .React, 22.0, t.dim); return }
+        if picture(s, picture_key(parts[0].source, GLYPH_PX, false)) is .Some(found) { picture_box(mut v, "mark", .Some(found), 22.0, 22.0, 0.0, ui.Color.clear()) }
+        else { icon(mut v, "mark", .Emoji, 22.0, t.ink) }
+    }
+}
+
+fn note_keys(move event: ui.InputEvent) -> ui.Reply<Action> {
+    match event.kind { .Key { key: .Enter, .. } => .Send(.NoteSave), _ => .Pass }
+}

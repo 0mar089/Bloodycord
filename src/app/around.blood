@@ -9,14 +9,16 @@ pub struct Around {
     /// Status names and custom statuses or activities, by person.
     pub statuses: Map<i64, str> = Map.new(),
     pub notes: Map<i64, str> = Map.new(),
+    /// Custom statuses alone, and what people do.
+    pub said: Map<i64, str> = Map.new(),
+    pub doing: Map<i64, Vec<bloodycord.discord.Activity>> = Map.new(),
     pub typers: Vec<Typer> = [],
     /// The other people of each direct conversation.
     pub people: Map<i64, Vec<i64>> = Map.new(),
     /// The member list that each channel uses, and the lists by server and id.
     pub readers: Map<i64, str> = Map.new(),
     pub rosters: Map<str, Roster> = Map.new(),
-    /// Roles with their own group in member lists.
-    pub roles: Map<i64, str> = Map.new(),
+    pub roles: Map<i64, bloodycord.discord.Role> = Map.new(),
 }
 
 /// Someone counts as typing for this long after each notice.
@@ -28,6 +30,8 @@ pub fn note_presences(mut s: AppState, found: Vec<bloodycord.discord.Presence>) 
     for one in found {
         s.around.statuses.insert(one.id, one.status.clone())
         s.around.notes.insert(one.id, one.note.clone())
+        s.around.said.insert(one.id, one.said.clone())
+        s.around.doing.insert(one.id, one.doing.clone())
     }
 }
 
@@ -38,7 +42,7 @@ fn note_channel(mut s: AppState, channel: bloodycord.discord.Channel) {
 }
 
 fn note_server(mut s: AppState, server: bloodycord.discord.Server) {
-    for role in server.roles { s.around.roles.insert(role.id, role.name.clone()) }
+    for role in server.roles { s.around.roles.insert(role.id, role.clone()) }
     for channel in server.channels { note_channel(mut s, channel) }
     note_presences(mut s, server.presences)
 }
@@ -54,6 +58,8 @@ fn note_ready(mut s: AppState, ready: bloodycord.discord.Ready) {
 pub fn forget_presence(mut s: AppState) {
     s.around.statuses = Map.new()
     s.around.notes = Map.new()
+    s.around.said = Map.new()
+    s.around.doing = Map.new()
     s.around.rosters = Map.new()
     s.around.typers = []
     s.typed_in = 0
@@ -78,7 +84,7 @@ pub fn member_status(s: AppState, id: i64) -> str {
 
 /// The custom status or activity, on one line.
 pub fn member_note(s: AppState, id: i64) -> str {
-    if !linked(s) { return if id == 1 { preference(s, "custom_status", "") } else { "" } }
+    if !linked(s) { return if id == 1 { demo_note(s) } else { "" } }
     if id == 1 || id == s.me { return s.own.note.line() }
     let status = member_status(s, id)
     if status.is_empty() || status == "Offline" { "" } else { s.around.notes.lookup(id) ?? "" }
@@ -151,6 +157,8 @@ fn note_row(mut s: AppState, row: bloodycord.discord.ListRow) {
     if row.who.id == 0 { return }
     s.around.statuses.insert(row.who.id, row.status.clone())
     s.around.notes.insert(row.who.id, row.note.clone())
+    s.around.said.insert(row.who.id, row.said.clone())
+    s.around.doing.insert(row.who.id, row.doing.clone())
 }
 
 fn note_typing(mut s: AppState, found: bloodycord.discord.Typing) {
@@ -186,7 +194,7 @@ pub fn typing_names(s: AppState, channel: i64) -> Vec<str> {
 
 /// Tells Discord that the draft changed. An empty draft starts over.
 fn tell_typing(mut s: AppState) {
-    if !linked(s) || !s.online || !can_chat(s, s.channel) { return }
+    if !linked(s) || !s.online || !can_chat(s, s.channel) || !option_on(s, "send_typing") { return }
     if s.draft.trim().is_empty() { s.typed_in = 0; return }
     if s.typed_in == s.channel && s.now_ms < s.typed_at + TELL_TYPING_MS { return }
     s.typed_in = s.channel
@@ -204,6 +212,7 @@ fn sent_typing(mut s: AppState) {
 
 pub fn set_status(mut s: AppState, name: str) needs { sql.Db } fails { sql.Error } {
     s.account_states = false
+    s.account = false
     if !linked(s) { save_pref(mut s, "presence", name)? }
     else if !s.online { s.info = "Offline. Your status was not changed." }
     else { s.outbox.push(.SetStatus(bloodycord.discord.status_word(name))) }
@@ -258,11 +267,52 @@ fn is_emoji(text: str) -> bool {
     false
 }
 
+/// The local demo keeps its own custom status, with the time it ends.
+fn demo_note(s: AppState) -> str {
+    let until = std.num.parse_u64(preference(s, "custom_status_until", "0")) catch { _ => 0u64 }
+    if until != 0 && until <= s.now_ms { "" } else { preference(s, "custom_status", "") }
+}
+
+/// Opens the dialog with what is set now, its emoji apart from the text.
+pub fn open_note(mut s: AppState) {
+    s.account = false
+    s.note_open = true
+    s.note_busy = false
+    s.note_error = ""
+    s.note_clear = 0
+    let now = if linked(s) { s.own.note.clone() } else { read_note(s, demo_note(s)) }
+    s.note_text = now.text.clone()
+    s.note_emoji = bloodycord.own_status.Note { emoji: now.emoji, emoji_id: now.emoji_id }.line()
+}
+
+/// The emoji picker answers to the dialog while it is open.
+fn pick_note_emoji(mut s: AppState, token: str) {
+    s.note_emoji = token.clone()
+    for emote in s.emotes { if token == "#${emote.id}" { s.note_emoji = "<${if emote.animated != 0 { "a" } else { "" }}:${emote.name}:${emote.id}>" } }
+    s.picker = .Closed
+}
+
+/// An empty text clears the status. The dialog stays open until Discord answers.
 pub fn save_note(mut s: AppState, written: str) needs { sql.Db } fails { sql.Error } {
-    if linked(s) && !s.online { s.info = "Offline. Your status was not changed."; return }
+    if s.note_busy { return }
     let note = read_note(s, written)
-    s.note_open = false
-    if !linked(s) { save_pref(mut s, "custom_status", note.line())?; return }
     if !note.is_empty() { note.until = note_end(s.now_ms, s.utc_offset, s.note_clear) }
+    s.note_error = ""
+    if !linked(s) {
+        save_pref(mut s, "custom_status", note.line())?
+        save_pref(mut s, "custom_status_until", "${note.until}")?
+        s.note_open = false
+        return
+    }
+    if !s.online { s.note_error = "Offline. Your status was not changed."; return }
+    s.note_busy = true
     s.outbox.push(.SetNote(note))
+}
+
+/// Discord has the status now.
+fn note_saved(mut s: AppState) {
+    if !s.note_busy { return }
+    s.note_busy = false
+    s.note_open = false
+    if s.picker == .Emoji { s.picker = .Closed }
 }

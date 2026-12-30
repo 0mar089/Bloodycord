@@ -2,6 +2,23 @@
 
 [Summary](CHANGELOG.md) · [Español](CHANGELOG.es.md) · [简体中文](CHANGELOG.zh-CN.md)
 
+## Unreleased
+
+**Profiles, statuses, friends and settings**
+
+- New bottom bar: avatar with status, a second line with the custom status, and microphone, headphones and settings. The menus beside the microphone and the headphones explain that there is no audio yet.
+- Account card with edit profile, status, custom status, copy ID and settings.
+- Custom status with an emoji picker, expiry and removal. The dialog stays open until Discord answers and shows the error if it refuses.
+- Editor for your own profile, main or per server: name, pronouns, avatar, banner, color and "About me", with a preview, a counter and a notice of unsaved changes. What needs Nitro is disabled and says so.
+- Other people's profiles as a card, as the side panel of direct messages and as a full window: banner, badges, roles, activity, private note, linked accounts, and friends and servers in common.
+- Friends: send, accept, ignore and cancel requests, remove, block and unblock. A requests page with received, sent, message and spam requests. Nicknames that only you see.
+- Rebuilt settings: 19 pages with search. New ones include desktop notifications, link previews, shortening long messages, splitting those over 2,000 characters, removing tracking from links, replying without a mention, date format, font, start with the system, automatic idle, streamer mode, and recording shortcuts by pressing the keys.
+- Linked accounts and authorized apps: list, show on the profile, unlink and remove access.
+- What needs something Bloodycord doesn't have (audio, plugins, updates, tray) is disabled and explains what is missing.
+- Discord may ask for a CAPTCHA when adding somebody. Bloodycord doesn't solve it: it says to do it in the official client.
+
+Tested with sample data, a local server that imitates Discord, and the window on a virtual screen. **Not tested** with a real Discord account, nor the notifications and the automatic start on a real desktop.
+
 ## v0.0.6-alpha · 2026-12-30
 
 **Discord account (Linux only)**

@@ -14,7 +14,7 @@ pub struct Link {
 }
 
 @derive(sql.Row)
-pub struct CachedPerson { pub id: i64, pub name: str, pub relation: i64, pub avatar: str = "" }
+pub struct CachedPerson { pub id: i64, pub name: str, pub relation: i64, pub avatar: str = "", pub username: str = "" }
 
 /// First id that can belong to Discord. Local demo rows stay below it.
 const EDGE: i64 = bloodycord.discord.FIRST_SNOWFLAKE
@@ -24,20 +24,23 @@ pub fn linked(s: AppState) -> bool { s.me != 0 }
 pub fn load_people(mut s: AppState) needs { sql.Db } fails { sql.Error } {
     s.names = Map.new()
     s.avatars = Map.new()
+    s.handles = Map.new()
     s.friends = []
-    for person in sql"SELECT id,name,relation,avatar FROM people ORDER BY name".query_as<CachedPerson>()? {
+    for person in sql"SELECT id,name,relation,avatar,username FROM people ORDER BY name".query_as<CachedPerson>()? {
         s.names.insert(person.id, person.name.clone())
         s.avatars.insert(person.id, person.avatar.clone())
+        if !person.username.is_empty() { s.handles.insert(person.id, person.username.clone()) }
         if person.relation != 0 { s.friends.push(person.clone()) }
     }
 }
 
 fn remember(mut s: AppState, who: bloodycord.discord.Person) needs { sql.Db } fails { sql.Error } {
-    if who.id == 0 || s.names.lookup(who.id) == .Some(who.name.clone()) && s.avatars.lookup(who.id) == .Some(who.avatar.clone()) { return }
+    if who.id == 0 || s.names.lookup(who.id) == .Some(who.name.clone()) && s.avatars.lookup(who.id) == .Some(who.avatar.clone()) && (who.username.is_empty() || s.handles.lookup(who.id) == .Some(who.username.clone())) { return }
     let id = who.id
     let name = who.name.clone()
     let avatar = who.avatar.clone()
-    let _ = sql"INSERT INTO people(id,name,avatar) VALUES($id,$name,$avatar) ON CONFLICT(id) DO UPDATE SET name=excluded.name, avatar=excluded.avatar".exec()?
+    sql.tx_write<()>() { mut tx => store_person(tx, who)? }?
+    if !who.username.is_empty() { s.handles.insert(id, who.username.clone()) }
     s.avatars.insert(id, avatar)
     s.names.insert(id, name)
 }
@@ -46,7 +49,8 @@ fn store_person(tx: sql.Tx, who: bloodycord.discord.Person) needs { sql.Db } fai
     let id = who.id
     let name = who.name.clone()
     let avatar = who.avatar.clone()
-    let _ = tx.exec(sql"INSERT INTO people(id,name,avatar) VALUES($id,$name,$avatar) ON CONFLICT(id) DO UPDATE SET name=excluded.name, avatar=excluded.avatar")?
+    let username = who.username.clone()
+    let _ = tx.exec(sql"INSERT INTO people(id,name,avatar,username) VALUES($id,$name,$avatar,$username) ON CONFLICT(id) DO UPDATE SET name=excluded.name, avatar=excluded.avatar, username=CASE excluded.username WHEN '' THEN username ELSE excluded.username END")?
 }
 
 fn store_friend(tx: sql.Tx, entry: bloodycord.discord.Friend) needs { sql.Db } fails { sql.Error } {
@@ -54,7 +58,8 @@ fn store_friend(tx: sql.Tx, entry: bloodycord.discord.Friend) needs { sql.Db } f
     let name = entry.person.name.clone()
     let relation = entry.relation.code()
     let avatar = entry.person.avatar.clone()
-    let _ = tx.exec(sql"INSERT INTO people(id,name,relation,avatar) VALUES($id,$name,$relation,$avatar) ON CONFLICT(id) DO UPDATE SET name=excluded.name, avatar=excluded.avatar, relation=excluded.relation")?
+    let username = entry.person.username.clone()
+    let _ = tx.exec(sql"INSERT INTO people(id,name,relation,avatar,username) VALUES($id,$name,$relation,$avatar,$username) ON CONFLICT(id) DO UPDATE SET name=excluded.name, avatar=excluded.avatar, relation=excluded.relation, username=CASE excluded.username WHEN '' THEN username ELSE excluded.username END")?
 }
 
 fn store_channel(tx: sql.Tx, c: bloodycord.discord.Channel) needs { sql.Db } fails { sql.Error } {
@@ -65,7 +70,8 @@ fn store_channel(tx: sql.Tx, c: bloodycord.discord.Channel) needs { sql.Db } fai
     let position = c.position
     let parent = c.parent
     let icon = c.icon.clone()
-    let _ = tx.exec(sql"INSERT INTO channels(id,server_id,name,type,position,parent,icon) VALUES($id,$server,$name,$kind,$position,$parent,$icon) ON CONFLICT(id) DO UPDATE SET server_id=excluded.server_id, name=excluded.name, type=excluded.type, position=excluded.position, parent=excluded.parent, icon=excluded.icon")?
+    let waiting = c.waiting
+    let _ = tx.exec(sql"INSERT INTO channels(id,server_id,name,type,position,parent,icon,waiting) VALUES($id,$server,$name,$kind,$position,$parent,$icon,$waiting) ON CONFLICT(id) DO UPDATE SET server_id=excluded.server_id, name=excluded.name, type=excluded.type, position=excluded.position, parent=excluded.parent, icon=excluded.icon, waiting=excluded.waiting")?
 }
 
 fn drop_channel(tx: sql.Tx, id: i64) needs { sql.Db } fails { sql.Error } {
@@ -186,7 +192,7 @@ pub fn forget_account(mut s: AppState) needs { sql.Db } fails { sql.Error } {
         let _ = tx.exec(sql"DELETE FROM servers WHERE id >= $EDGE")?
         let _ = tx.exec(sql"DELETE FROM people")?
         let _ = tx.exec(sql"DELETE FROM stickers")?
-        let _ = tx.exec(sql"DELETE FROM ui_preferences WHERE key IN ('account','synced_channel','premium') OR (key LIKE 'reply:%' AND CAST(substr(key,7) AS INTEGER) >= $EDGE) OR (key LIKE 'draft:%' AND CAST(substr(key,7) AS INTEGER) >= $EDGE) OR (key LIKE 'unread_server:%' AND CAST(substr(key,15) AS INTEGER) >= $EDGE) OR (key LIKE 'unread_channel:%' AND CAST(substr(key,16) AS INTEGER) >= $EDGE) OR (key LIKE 'mentions:%' AND CAST(substr(key,10) AS INTEGER) >= $EDGE) OR (key LIKE 'edited:%' AND CAST(substr(key,8) AS INTEGER) >= $EDGE)")?
+        let _ = tx.exec(sql"DELETE FROM ui_preferences WHERE key IN ('account','synced_channel','premium','nitro') OR (key LIKE 'nickname:%' AND CAST(substr(key,10) AS INTEGER) >= $EDGE) OR (key LIKE 'reply:%' AND CAST(substr(key,7) AS INTEGER) >= $EDGE) OR (key LIKE 'draft:%' AND CAST(substr(key,7) AS INTEGER) >= $EDGE) OR (key LIKE 'unread_server:%' AND CAST(substr(key,15) AS INTEGER) >= $EDGE) OR (key LIKE 'unread_channel:%' AND CAST(substr(key,16) AS INTEGER) >= $EDGE) OR (key LIKE 'mentions:%' AND CAST(substr(key,10) AS INTEGER) >= $EDGE) OR (key LIKE 'edited:%' AND CAST(substr(key,8) AS INTEGER) >= $EDGE)")?
     }?
     s.prefs = sql"SELECT key,value FROM ui_preferences ORDER BY key".query_as<Preference>()?
     s.me = 0
@@ -195,6 +201,10 @@ pub fn forget_account(mut s: AppState) needs { sql.Db } fails { sql.Error } {
     s.own = bloodycord.own_status.Own {}
     s.account = false
     s.note_open = false
+    s.people = People {}
+    s.profiles = Profiles {}
+    s.editor = Editor {}
+    s.options = Options { section: s.options.section }
     open_workspace(mut s)?
 }
 
@@ -310,10 +320,12 @@ pub fn apply_notice(mut s: AppState, notice: bloodycord.session.Notice) needs { 
             let id = channel.id
             apply_event(mut s, .ChannelSaved(channel.clone()))?
             select_channel(mut s, id)?
+            send_waiting(mut s, channel.people)
         }
-        .DmFailed(reason) => s.info = reason.clone()
-        .Own(own) => s.own = own.clone()
-        .OwnFailed(reason) => s.info = reason.clone()
+        .DmFailed(reason) => { s.info = reason.clone(); s.profiles.letter = .None }
+        .Own(own) => { s.own = own.clone(); note_saved(mut s) }
+        .OwnFailed(reason) => { if s.note_busy { s.note_busy = false; s.note_error = reason.clone() } else { s.info = reason.clone() } }
+        .Social(reply) => apply_reply(mut s, reply)?
         .Gifs { query, found } => {
             // An answer to an older search is of no use.
             if query != s.gif_query { return }
@@ -384,6 +396,7 @@ fn apply_event(mut s: AppState, event: bloodycord.discord.Event) needs { sql.Db 
                 else { s.previews.insert(channel, message.content.clone()) }
                 save_pref(mut s, "unread_channel:${channel}", "1")?
                 if server < 0 || message.content.contains("@${person_name(s, 1)}") {
+                    notify(mut s, server, channel, message)
                     save_pref(mut s, "mentions:${channel}", "${channel_mentions(s, channel) + 1}")?
                 }
             }
@@ -403,10 +416,23 @@ fn apply_event(mut s: AppState, event: bloodycord.discord.Event) needs { sql.Db 
         .PresencesSaved(found) => note_presences(mut s, found)
         .TypingStarted(found) => note_typing(mut s, found)
         .MembersListed(update) => note_members(mut s, update)?
-        .RoleSaved(role) => s.around.roles.insert(role.id, role.name.clone())
+        .RoleSaved(role) => s.around.roles.insert(role.id, role.clone())
+        .MemoSaved { id, text } => note_memo(mut s, id, text)
         // The session worker reads the settings again.
         .SettingsChanged => ()
     }
+}
+
+/// Asks for a desktop notification, unless something keeps it silent.
+fn notify(mut s: AppState, server: i64, channel: i64, message: bloodycord.discord.Message) {
+    if !option_on(s, "desktop_notify") || s.own.status == "dnd" || is_blocked(s, message.author.id) { return }
+    if enabled(s, "mute_channel:${channel}") || enabled(s, "mute:${server}") { return }
+    for one in s.channels { if one.id == channel && one.waiting != 0 { return } }
+    let title = person_name(s, message.author.id)
+    if server > 0 { title = "${title} in #${channel_name(s, channel)}" }
+    let hidden = enabled(s, "streamer") || !option_on(s, "notify_text")
+    let said = clip_text(plain_text(message.content).replace("\n", " "), 180)
+    s.notices.push(if enabled(s, "streamer") { ("Bloodycord", "New message") } else { (title, if hidden { "New message" } else if said.is_empty() { "Sent a file" } else { said }) })
 }
 
 fn reload(mut s: AppState) needs { sql.Db } fails { sql.Error } {
@@ -464,8 +490,18 @@ pub fn send_to_discord(mut s: AppState) needs { sql.Db } fails { sql.Error } {
     }
     let channel = s.channel
     sent_typing(mut s)
-    s.outbox.push(.Send(bloodycord.api.Outgoing { channel, content, reply: s.reply, files: std.mem.take(mut s.uploads) }))
-    if s.outbox[s.outbox.len() - 1] is .Send(what) && !what.files.is_empty() { s.info = UPLOADING }
+    if option_on(s, "strip_tracking") { content = strip_tracking(content) }
+    let ping = option_on(s, "reply_ping")
+    let most: u64 = if enabled(s, "premium") { 4000 } else { 2000 }
+    let parts: Vec<str> = if option_on(s, "split_long") { split_message(content, most) } else { [content.clone()] }
+    if parts.is_empty() { parts.push("") }
+    let files = std.mem.take(mut s.uploads)
+    if !files.is_empty() { s.info = UPLOADING }
+    for i in 0..parts.len() {
+        // Files take longer to arrive, so they go with the last part and the order stays.
+        let carried: Vec<str> = if i + 1 == parts.len() { files.clone() } else { [] }
+        s.outbox.push(.Send(bloodycord.api.Outgoing { channel, content: parts[i].clone(), reply: if i == 0 { s.reply } else { 0i64 }, files: carried, ping }))
+    }
     save_pref(mut s, "draft:${channel}", "")?
     s.picker = .Closed
     s.follow = true
@@ -555,7 +591,7 @@ pub fn needs_discord_write(s: AppState, action: Action) -> bool {
     match action {
         .Send => !can_chat(s, s.channel)
         .Edit(_) | .Pin(_) | .Forward(_) | .React(_, _) | .Vote(_, _)
-        | .Create(_) | .Confirm | .Voice(_) | .StartMock | .AddFriend => true
+        | .Create(_) | .Confirm | .Voice(_) | .StartMock => true
         .Delete(id) => id != 0
         .Unread(_) => false
         _ => false

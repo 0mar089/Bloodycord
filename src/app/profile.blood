@@ -1,0 +1,303 @@
+/// Profiles of other people and the editor of the own one: what they keep and what they do.
+namespace bloodycord
+
+pub struct Profiles {
+    /// Answers by "person:server", the questions on their way, and the ones that failed.
+    pub found: Map<str, bloodycord.discord.Profile> = Map.new(),
+    pub busy: Map<str, bool> = Map.new(),
+    pub failed: Map<str, str> = Map.new(),
+    /// The full profile's open tab and search box.
+    pub tab: u64 = 0,
+    pub filter: str = "",
+    /// The "More actions" menu of the open card or profile.
+    pub menu: bool = false,
+    /// Private note while it is edited.
+    pub memo_open: bool = false,
+    pub memo: str = "",
+    /// Text of the card's message box, and a message that waits for its conversation to open.
+    pub letter_text: str = "",
+    pub letter: Option<(i64, str)> = .None,
+}
+
+pub enum ProfileAct { Tab(u64), Filter(str), Menu, MemoOpen, Memo(str), MemoSave, Letter(str), SendLetter, Retry }
+
+pub fn profile_key(s: AppState, id: i64, server: i64) -> str { "${if is_me(s, id) { me_id(s) } else { id }}:${server}" }
+
+fn me_id(s: AppState) -> i64 { if linked(s) { s.me } else { 1i64 } }
+
+/// The server whose version of a profile fits the screen.
+pub fn profile_server(s: AppState) -> i64 { if linked(s) && s.under != .Friends { std.num.max(0i64, server_of(s, s.channel)) } else { 0i64 } }
+
+/// What is known about a person. The local demo builds it from its preferences.
+pub fn known_profile(s: AppState, id: i64, server: i64) -> Option<bloodycord.discord.Profile> {
+    if linked(s) { return s.profiles.found.lookup(profile_key(s, id, server)) }
+    let who = bloodycord.discord.Person { id, name: person_name(s, id), username: shown_handle(s, id), avatar: person_avatar(s, id) }
+    let out = bloodycord.discord.Profile { who, memo: preference(s, "note:${id}", "") }
+    if id == 1 {
+        out.bio = preference(s, "bio", "")
+        out.pronouns = preference(s, "pronouns", "")
+        out.banner = preference(s, "banner_file", "")
+        if parse_hex(preference(s, "banner_color", "")) is .Some(color) { out.accent = .Some(color) }
+        return .Some(out)
+    }
+    out.bio = match id { 100 => "Night shift lead. I keep the lights low and the queue moving.", 101 => "Synths, tea and long walks.", 200 => "Please leave a message.", _ => "" }
+    out.accent = match id { 100 => .Some(0x5b3a8cu32), 101 => .Some(0x1f6f78u32), 102 => .Some(0x8c4a3au32), _ => .None }
+    out.member = bloodycord.discord.Membership { joined: "2023-11-14" }
+    for other in [100i64, 101, 102] { if other != id { out.friends.push(bloodycord.discord.Person { id: other, name: person_name(s, other), username: shown_handle(s, other) }) } }
+    for shared in s.servers { if out.servers.len() < 2 { out.servers.push(bloodycord.discord.Mutual { id: shared.id }) } }
+    .Some(out)
+}
+
+pub fn ask_profile(mut s: AppState, id: i64, server: i64) {
+    if !linked(s) || !s.online || !bloodycord.discord.is_synced(if is_me(s, id) { s.me } else { id }) { return }
+    let key = profile_key(s, id, server)
+    if s.profiles.busy.contains(key) { return }
+    s.profiles.failed.remove(key)
+    s.profiles.busy.insert(key, true)
+    s.outbox.push(.Social(.Profile { id: if is_me(s, id) { s.me } else { id }, server }))
+}
+
+fn keep_profile(mut s: AppState, found: bloodycord.discord.Profile) needs { sql.Db } fails { sql.Error } {
+    let key = "${found.who.id}:${found.member.server}"
+    s.profiles.busy.remove(key)
+    s.profiles.failed.remove(key)
+    s.profiles.found.insert(key, found.clone())
+    if found.who.id == s.me { save_pref(mut s, "nitro", if found.nitro { "1" } else { "0" })? }
+    remember(mut s, found.who)?
+    for friend in found.friends { remember(mut s, friend)? }
+}
+
+fn note_memo(mut s: AppState, id: i64, text: str) {
+    let changed: Vec<(str, bloodycord.discord.Profile)> = []
+    for (key, known) in s.profiles.found.entries() {
+        if !key.starts_with("${id}:") { continue }
+        let next = known.clone()
+        next.memo = text.clone()
+        changed.push((key.clone(), next))
+    }
+    for (key, next) in changed { s.profiles.found.insert(key.clone(), next.clone()) }
+}
+
+/// Opens a card or the full profile and refreshes what is known about the person.
+pub fn open_profile(mut s: AppState, id: i64, tab: Option<u64>) {
+    let server = profile_server(s)
+    s.profile = id
+    s.account = false
+    s.profiles.menu = false
+    s.profiles.memo_open = false
+    s.profiles.filter = ""
+    if tab is .Some(shown) { s.profiles.tab = shown; s.panel = .FullProfile }
+    else { s.profiles.letter_text = ""; s.panel = .Profile }
+    ask_profile(mut s, id, server)
+}
+
+pub fn change_profile(mut s: AppState, move act: ProfileAct) needs { sql.Db } fails { sql.Error } {
+    let id = s.profile
+    match move act {
+        .Tab(tab) => { s.profiles.tab = tab; s.profiles.filter = "" }
+        .Filter(text) => s.profiles.filter = move text
+        .Menu => s.profiles.menu = !s.profiles.menu
+        .Retry => ask_profile(mut s, id, profile_server(s))
+        .MemoOpen => {
+            s.profiles.memo_open = true
+            s.profiles.memo = if known_profile(s, id, profile_server(s)) is .Some(found) { found.memo.clone() } else { "" }
+        }
+        .Memo(text) => s.profiles.memo = clip_text(text, 256)
+        .MemoSave => {
+            let text = s.profiles.memo.trim()
+            if !linked(s) { save_pref(mut s, "note:${id}", text)? }
+            else if !s.online { s.info = "Offline. The note was not saved."; return }
+            else { s.outbox.push(.Social(.Memo { id, text })) }
+            s.profiles.memo_open = false
+        }
+        .Letter(text) => s.profiles.letter_text = move text
+        .SendLetter => {
+            let text = s.profiles.letter_text.trim()
+            if text.is_empty() { return }
+            let known = direct_with(s, id)
+            if !linked(s) {
+                if known == 0 { s.info = "The local demo has no conversation with this person."; return }
+                let _ = put_message(known, 1, text)?
+                select_channel(mut s, known)?
+            } else if !s.online { s.info = "Offline. The message was not sent."; return }
+            else if known != 0 {
+                select_channel(mut s, known)?
+                push_message(mut s, known, text)
+            } else { s.profiles.letter = .Some((id, text)); s.outbox.push(.OpenDm(id)) }
+            s.profiles.letter_text = ""
+            s.panel = .Chat
+        }
+    }
+}
+
+fn push_message(mut s: AppState, channel: i64, text: str) {
+    s.outbox.push(.Send(bloodycord.api.Outgoing { channel, content: expand_emotes(s, text), reply: 0 }))
+}
+
+/// The conversation is open now, so the message that waited for it can go.
+fn send_waiting(mut s: AppState, people: Vec<i64>) {
+    let .Some((id, words)) = s.profiles.letter else { return }
+    let text = words.clone()
+    if people.len() != 1 || people[0] != id { return }
+    s.profiles.letter = .None
+    push_message(mut s, s.channel, text)
+}
+
+/// Discord's limits, in characters.
+pub const NAME_MOST: u64 = 32
+pub const PRONOUNS_MOST: u64 = 40
+pub const BIO_MOST: u64 = 190
+
+/// The four texts of the editor.
+pub struct Fields { pub name: str = "", pub pronouns: str = "", pub bio: str = "", pub color: str = "" }
+
+pub struct Editor {
+    /// Server whose profile is edited, or 0 for the main one.
+    pub server: i64 = 0,
+    /// The fields hold the profile. Until then they are empty and cannot be changed.
+    pub ready: bool = false,
+    pub name: str = "", pub pronouns: str = "", pub bio: str = "", pub color: str = "",
+    /// What the fields said at first, to tell what changed.
+    pub was: Fields = Fields {},
+    pub avatar: bloodycord.social.Art = .Keep, pub banner: bloodycord.social.Art = .Keep,
+    /// The open file dialog is for the avatar (1) or the banner (2).
+    pub choosing: u64 = 0,
+    pub busy: bool = false,
+    pub error: str = "",
+    /// Somebody tried to leave with unsaved changes.
+    pub nudged: bool = false,
+}
+
+pub enum EditAct { Server(i64), Name(str), Pronouns(str), Bio(str), BioText(u64, str), BioBreak(u64), BioJoin(u64), BioFocus, Color(str), Choose(u64), Clear(u64), Undo, Save }
+
+pub fn hex_text(color: Option<u32>) -> str {
+    let .Some(value) = color else { return "" }
+    let digits = "0123456789abcdef"
+    let out = "#"
+    for i in 0..6 { let at = ((value >> ((5 - i) * 4).to_u32()) & 15).to_u64(); out.push(digits[at..at + 1]) }
+    out
+}
+
+/// Fills the editor from the known profile, or leaves it waiting for Discord.
+pub fn start_editor(mut s: AppState, server: i64) {
+    s.editor = Editor { server }
+    let .Some(p) = known_profile(s, 1, server) else { return }
+    let name = if server == 0 { person_name(s, 1) } else { p.member.nick.clone() }
+    let pronouns = if server == 0 { p.pronouns.clone() } else { p.member.pronouns.clone() }
+    let bio = if server == 0 { p.bio.clone() } else { p.member.bio.clone() }
+    let color = if server == 0 { hex_text(p.accent) } else { "" }
+    s.editor.ready = true
+    s.editor.was = Fields { name: name.clone(), pronouns: pronouns.clone(), bio: bio.clone(), color: color.clone() }
+    s.editor.name = name
+    s.editor.pronouns = pronouns
+    s.editor.bio = bio
+    s.editor.color = color
+}
+
+pub fn is_dirty(e: Editor) -> bool {
+    e.ready && (e.name != e.was.name || e.pronouns != e.was.pronouns || e.bio != e.was.bio || e.color != e.was.color || !(e.avatar is .Keep) || !(e.banner is .Keep))
+}
+
+/// Discord keeps banners, moving avatars and server profiles for accounts with Nitro.
+pub fn can_style(s: AppState) -> bool { !linked(s) || enabled(s, "nitro") || enabled(s, "premium") }
+
+/// Lines that the form shows. Text that came with more keeps them.
+pub const BIO_LINES: u64 = 8
+
+pub fn bio_lines(bio: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for line in bio.split("\n") { out.push(line.clone()) }
+    if out.is_empty() { out.push("") }
+    out
+}
+
+pub fn with_line(bio: str, line: u64, text: str) -> str {
+    let lines = bio_lines(bio)
+    if line < lines.len() { lines[line] = text.clone() }
+    std.text.join(lines, "\n")
+}
+
+/// Why the profile cannot be saved as it is, or an empty text.
+pub fn editor_problem(s: AppState) -> str {
+    let e = s.editor
+    if std.text.char_count(e.name) > NAME_MOST { return "The name can have up to ${NAME_MOST} characters." }
+    if e.server == 0 && e.name.trim().is_empty() { return "Enter a display name." }
+    if std.text.char_count(e.pronouns) > PRONOUNS_MOST { return "The pronouns can have up to ${PRONOUNS_MOST} characters." }
+    if std.text.char_count(e.bio) > BIO_MOST { return "The text about you can have up to ${BIO_MOST} characters." }
+    if !e.color.is_empty() && parse_hex(e.color) is .None { return "Write the banner color as #RRGGBB." }
+    if e.avatar is .File(path) && !can_style(s) && std.text.ascii_lower_str(path).ends_with(".gif") { return "Discord accepts moving avatars only with Nitro." }
+    ""
+}
+
+pub fn editor_changes(e: Editor) -> bloodycord.social.Edit {
+    let out = bloodycord.social.Edit { server: e.server, avatar: e.avatar.clone(), banner: e.banner.clone() }
+    if e.name != e.was.name { out.name = .Some(e.name.trim()) }
+    if e.pronouns != e.was.pronouns { out.pronouns = .Some(e.pronouns.trim()) }
+    if e.bio != e.was.bio { out.bio = .Some(e.bio.trim()) }
+    if e.color != e.was.color { out.accent = parse_hex(e.color) }
+    out
+}
+
+pub fn change_editor(mut s: AppState, move act: EditAct) needs { sql.Db } fails { sql.Error } {
+    if s.editor.busy { return }
+    match move act {
+        .Server(id) => {
+            if is_dirty(s.editor) { s.editor.nudged = true; return }
+            start_editor(mut s, id)
+            ask_profile(mut s, 1, id)
+        }
+        .Name(text) => s.editor.name = move text
+        .Pronouns(text) => s.editor.pronouns = move text
+        .Bio(text) => s.editor.bio = move text
+        .BioText(line, text) => s.editor.bio = with_line(s.editor.bio, line, text)
+        // Only the end of a line can start a new one, because the field doesn't tell where its caret is.
+        .BioBreak(line) => {
+            let lines = bio_lines(s.editor.bio)
+            if lines.len() >= BIO_LINES || line >= lines.len() { return }
+            lines.insert(line + 1, "") catch { _ => return }
+            s.editor.bio = std.text.join(lines, "\n")
+        }
+        // The caller moves the keyboard.
+        .BioFocus => ()
+        .BioJoin(line) => {
+            let lines = bio_lines(s.editor.bio)
+            if line == 0 || line >= lines.len() || !lines[line].is_empty() { return }
+            let _ = lines.remove(line) catch { _ => return }
+            s.editor.bio = std.text.join(lines, "\n")
+        }
+        .Color(text) => s.editor.color = move text
+        .Choose(which) => { s.editor.choosing = which; s.choose = true }
+        .Clear(which) => { if which == 1 { s.editor.avatar = .Clear } else { s.editor.banner = .Clear } }
+        .Undo => start_editor(mut s, s.editor.server)
+        .Save => {
+            if !is_dirty(s.editor) { return }
+            s.editor.error = editor_problem(s)
+            if !s.editor.error.is_empty() { return }
+            if linked(s) {
+                if !s.online { s.editor.error = "Offline. Nothing was saved."; return }
+                s.editor.busy = true
+                s.editor.nudged = false
+                s.outbox.push(.Social(.Save { me: s.me, edit: editor_changes(s.editor) }))
+                return
+            }
+            save_pref(mut s, "username", s.editor.name.trim())?
+            save_pref(mut s, "pronouns", s.editor.pronouns.trim())?
+            save_pref(mut s, "bio", s.editor.bio.trim())?
+            save_pref(mut s, "banner_color", s.editor.color.clone())?
+            match s.editor.avatar { .Keep => (), .Clear => save_pref(mut s, "avatar_file", "")?, .File(path) => save_pref(mut s, "avatar_file", "file:${path}")? }
+            match s.editor.banner { .Keep => (), .Clear => save_pref(mut s, "banner_file", "")?, .File(path) => save_pref(mut s, "banner_file", "file:${path}")? }
+            start_editor(mut s, 0)
+        }
+    }
+}
+
+/// The file dialog answered while the editor waited for a picture.
+pub fn take_art(mut s: AppState, files: Vec<str>) {
+    let which = s.editor.choosing
+    s.editor.choosing = 0
+    if files.is_empty() { return }
+    let path = files[0].clone()
+    if !bloodycord.api.file_type(path).starts_with("image/") { s.editor.error = "${bloodycord.api.file_name(path)} is not a PNG, JPEG, WebP or GIF picture."; return }
+    s.editor.error = ""
+    if which == 1 { s.editor.avatar = .File(path) } else { s.editor.banner = .File(path) }
+}

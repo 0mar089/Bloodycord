@@ -138,7 +138,13 @@ fn mock_tick(mut s: AppState) needs { sql.Db } fails { sql.Error } {
     }
 }
 
+/// Runs one action, and remembers which screen the open dialog covers.
 pub fn update(mut s: AppState, move msg: Action, mut cmds: ui.Cmds<Action>) needs { sql.Db, std.sys.Fs, std.sys.Env, std.sys.Process } fails { sql.Error } {
+    change(mut s, move msg, mut cmds)?
+    if s.panel == .Friends || s.panel == .Chat { s.under = s.panel }
+}
+
+fn change(mut s: AppState, move msg: Action, mut cmds: ui.Cmds<Action>) needs { sql.Db, std.sys.Fs, std.sys.Env, std.sys.Process } fails { sql.Error } {
     if needs_discord_write(s, msg) {
         s.info = "Bloodycord can't do that on Discord yet. Nothing was changed."
         s.panel = .Chat
@@ -162,6 +168,7 @@ pub fn update(mut s: AppState, move msg: Action, mut cmds: ui.Cmds<Action>) need
         .Open(panel) => {
             s.panel = panel
             s.account = false
+            s.device = 0
             s.note_open = false
             s.query = ""
             s.search_page = 0
@@ -178,10 +185,19 @@ pub fn update(mut s: AppState, move msg: Action, mut cmds: ui.Cmds<Action>) need
         }
         .Close => {
             if s.viewing is .Some(_) { s.viewing = .None }
-            else if s.note_open { s.note_open = false }
+            else if s.note_open {
+                if s.picker != .Closed { s.picker = .Closed } else { s.note_open = false; s.note_busy = false }
+            }
+            else if s.options.recording is .Some(_) { s.options.recording = .None }
+            else if s.device != 0 { s.device = 0 }
             else if s.account { s.account = false }
             else if s.picker != .Closed { s.picker = .Closed }
-            else if s.panel != .Chat { s.panel = .Chat }
+            else if s.panel == .Settings && s.options.section == .Profiles && is_dirty(s.editor) && !s.editor.nudged { s.editor.nudged = true }
+            else if s.panel != .Chat && s.panel != .Friends {
+                s.profiles.menu = false
+                s.panel = s.under
+            }
+            else if s.panel == .Friends { s.panel = .Chat }
             else {
                 s.unread = 0
                 s.follow = true
@@ -255,6 +271,7 @@ pub fn update(mut s: AppState, move msg: Action, mut cmds: ui.Cmds<Action>) need
             }
         }
         .PickEmoji(token) => {
+            if s.note_open { pick_note_emoji(mut s, token); return }
             // The text field has no color pictures, so the draft holds the name until it is sent.
             let text = token.clone()
             for i in 0..EMOJI.len() { if EMOJI[i].text == token { text = ":${EMOJI[i].code}:"; break } }
@@ -331,26 +348,29 @@ pub fn update(mut s: AppState, move msg: Action, mut cmds: ui.Cmds<Action>) need
             if s.panel == .Menu { s.panel = .Chat }
         }
         .Reveal(id) => s.reveal = if s.reveal == id { 0i64 } else { id }
+        .Expand(id) => s.expanded = id
         .Unread(id) => {
             s.unread = id
             save_pref(mut s, "unread_server:${s.server}", "1")?
             s.panel = .Chat
         }
-        .Profile(id) => { s.profile = id; s.panel = .Profile }
-        .AddFriend => {
-            let name = s.input.trim()
-            if !name.is_empty() {
-                save_pref(mut s, "friend_request", name)?
-                s.input = ""
-                s.friend_tab = 2
-            }
+        .Profile(id) => open_profile(mut s, id, .None)
+        .FullProfile(id, tab) => open_profile(mut s, id, .Some(tab))
+        .People(act) => change_people(mut s, move act)?
+        .Person(act) => change_profile(mut s, move act)?
+        .Editor(act) => {
+            if act is .BioBreak(line) { if line + 1 < BIO_LINES { cmds.focus(bio_line_id(s, line + 1)) } }
+            if act is .BioJoin(line) { if line > 0 { cmds.focus(bio_line_id(s, line - 1)) } }
+            if act is .BioFocus { cmds.focus(bio_line_id(s, bio_lines(s.editor.bio).len() - 1)) }
+            change_editor(mut s, move act)?
         }
-        .FriendTab(tab) => { s.friend_tab = tab; s.panel = .Friends }
-        .Settings(index) => {
-            s.settings = index
-            s.panel = .Settings
-            s.account = false
-            if index == 6 { sample_metrics(mut s); cmds.after(std.time.millis(1100), .Refresh) }
+        .Options(act) => change_options(mut s, move act)?
+        .Device(which) => { s.device = if s.device == which { 0u64 } else { which }; s.account = false }
+        .Reconnect => { if linked(s) && !s.online { s.outbox.push(.Reconnect); s.info = "Trying to reach Discord again." } }
+        .FriendTab(tab) => { s.friend_tab = tab; s.people.filter = ""; s.panel = .Friends }
+        .Settings(section) => {
+            open_section(mut s, section)
+            if section == .Advanced { sample_metrics(mut s); cmds.after(std.time.millis(1100), .Refresh) }
         }
         .Pref(key, value) => {
             if key == "dismiss_notice" { s.info = ""; return }
@@ -400,7 +420,7 @@ pub fn update(mut s: AppState, move msg: Action, mut cmds: ui.Cmds<Action>) need
             }
         }
         .Refresh => {
-            if s.panel == .Settings && s.settings == 6 {
+            if s.panel == .Settings && s.options.section == .Advanced {
                 sample_metrics(mut s)
                 cmds.after(std.time.millis(1500), .Refresh)
             }
@@ -456,18 +476,22 @@ pub fn update(mut s: AppState, move msg: Action, mut cmds: ui.Cmds<Action>) need
                 if enabled(s, "mock") { cmds.after(std.time.millis(2500), .Tick(s.mock_generation)) }
             }
         }
-        .Account => { s.account = !s.account; s.account_states = false }
+        .Account => { s.account = !s.account; s.account_states = false; s.device = 0 }
         .AccountStates => s.account_states = !s.account_states
         .SetStatus(name) => set_status(mut s, name)?
         .NoteOpen => {
-            s.account = false
-            s.note_open = true
-            s.note_text = member_note(s, 1)
-            s.note_clear = 0
+            open_note(mut s)
+            cmds.focus(ui.key("root").child("note-layer").child("place").child("dialog").child("note-box").child("note-text"))
         }
+        .NoteReset => { s.note_text = ""; s.note_emoji = "" }
+        .NoteDrop => save_note(mut s, "")?
         .NoteText(text) => s.note_text = move text
         .NoteClear(minutes) => s.note_clear = minutes
-        .NoteSave(text) => save_note(mut s, text)?
+        .NoteSave => {
+            let written = "${s.note_emoji} ${s.note_text}".trim()
+            // An empty form must not take away a status by accident. "Clear status" does that.
+            if !written.is_empty() { save_note(mut s, written)? }
+        }
         .FlushEffects | .Quit | .Minimize | .Maximize => {}
         .OpenPage(_) => ()
         .Copy(_) => { if s.panel == .Menu { s.panel = .Chat } }

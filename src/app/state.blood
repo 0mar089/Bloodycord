@@ -41,7 +41,13 @@ pub struct AppState {
     /// Scroll offset of the picker, and the section to go to.
     pub picker_top: f32 = 0.0,
     pub picker_jump: Option<u64> = .None,
+    /// Usernames, by person.
+    pub handles: Map<i64, str> = Map.new(),
     pub friends: Vec<CachedPerson> = [],
+    pub people: People = People {},
+    pub profiles: Profiles = Profiles {},
+    pub editor: Editor = Editor {},
+    pub options: Options = Options {},
     /// Requests for the session worker, sent by the desktop loop.
     pub outbox: Vec<bloodycord.session.Command> = [],
     /// Channel waiting for older messages, or 0.
@@ -49,7 +55,8 @@ pub struct AppState {
     /// Channel whose first message is already loaded, or 0.
     pub older_end: i64 = 0,
     pub panel: Panel = .Chat,
-    pub settings: u64 = 0,
+    /// The screen behind a dialog or menu: the friends or the conversation.
+    pub under: Panel = .Chat,
     pub members: bool = true,
     pub member_filter_open: bool = false,
     pub member_filter: str = "",
@@ -78,6 +85,12 @@ pub struct AppState {
     pub reply_text: str = "",
     pub edit: i64 = 0,
     pub reveal: i64 = 0,
+    /// Long message that shows all its text.
+    pub expanded: i64 = 0,
+    /// Titles and texts for the desktop's notifications, sent by the desktop loop.
+    pub notices: Vec<(str, str)> = [],
+    /// Discord was told that nobody uses this computer.
+    pub away: bool = false,
     pub unread: i64 = 0,
     pub page: i64 = 0,
     /// The timeline stays at the newest message until the reader scrolls up.
@@ -125,7 +138,12 @@ pub struct AppState {
     pub account_states: bool = false,
     pub note_open: bool = false,
     pub note_text: str = "",
+    pub note_emoji: str = "",
     pub note_clear: u64 = 0,
+    pub note_busy: bool = false,
+    pub note_error: str = "",
+    /// Menu of the microphone (1) or the headphones (2).
+    pub device: u64 = 0,
     pub presence: str = "Online",
     pub log: Vec<str> = [],
     pub rss: str = "Not sampled",
@@ -169,7 +187,11 @@ pub fn server_name(s: AppState) -> str {
 pub fn person_name(s: AppState, id: i64) -> str {
     if linked(s) {
         let real = if id == 1 { s.me } else { id }
-        if bloodycord.discord.is_synced(real) { return s.names.lookup(real) ?? "Unknown user" }
+        if bloodycord.discord.is_synced(real) {
+            // A nickname that the reader gave comes before the person's own name.
+            let given = if real == s.me { "" } else { preference(s, "nickname:${real}", "") }
+            return if given.is_empty() { s.names.lookup(real) ?? "Unknown user" } else { given }
+        }
     }
     let name = match id {
         1 => preference(s, "username", "Omar")
@@ -186,6 +208,7 @@ pub fn person_name(s: AppState, id: i64) -> str {
 /// Path of the person's picture, or an empty string in the local demo.
 pub fn person_avatar(s: AppState, id: i64) -> str {
     let real = if id == 1 && linked(s) { s.me } else { id }
+    if !linked(s) && id == 1 { return preference(s, "avatar_file", "") }
     if !linked(s) || !bloodycord.discord.is_synced(real) { return "" }
     let found = s.avatars.lookup(real) ?? ""
     if found.is_empty() { bloodycord.discord.default_face(real) } else { found }

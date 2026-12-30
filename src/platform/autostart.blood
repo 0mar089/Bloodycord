@@ -1,0 +1,34 @@
+/// Opens Bloodycord with the desktop session, through the file that Linux desktops read for it.
+namespace bloodycord.autostart
+
+fn folder() -> str needs { std.sys.Env } {
+    let config = std.sys.Env.var("XDG_CONFIG_HOME") ?? ""
+    if config.starts_with("/") { return "${config}/autostart" }
+    let home = std.sys.Env.var("HOME") ?? ""
+    if home.is_empty() { "" } else { "${home}/.config/autostart" }
+}
+
+/// Quotes a path for the `Exec` line of a desktop entry.
+pub fn exec_path(path: str) -> str {
+    let out = path.replace("\\", "\\\\\\\\").replace("\"", "\\\\\"").replace("`", "\\\\`").replace("$", "\\\\$").replace("%", "%%")
+    "\"${out}\""
+}
+
+/// Writes or removes the file. The answer is what went wrong, or an empty text.
+pub fn set(on: bool) -> str needs { std.sys.Fs, std.sys.Env } {
+    if !std.os.linux() { return "Opening on startup works only on Linux for now." }
+    let dir = folder()
+    if dir.is_empty() { return "Couldn't find your settings folder." }
+    let file = "${dir}/bloodycord.desktop"
+    if !on {
+        if std.sys.Fs.exists(file) catch { _ => false } { std.sys.Fs.remove(file) catch { _ => return "Couldn't remove ${file}." } }
+        return ""
+    }
+    // The AppImage mounts itself somewhere else each time, and says where its file is.
+    let program = std.sys.Env.var("APPIMAGE") ?? ""
+    if program.is_empty() { program = std.sys.Fs.read_link("/proc/self/exe") catch { _ => return "Couldn't find Bloodycord's own file." } }
+    let text = "[Desktop Entry]\nType=Application\nName=Bloodycord\nExec=${exec_path(program)}\nTerminal=false\n"
+    std.sys.Fs.make_dir_all(dir) catch { _ => return "Couldn't create ${dir}." }
+    std.sys.Fs.write(file, std.bytes.of_str(text)) catch { _ => return "Couldn't write ${file}." }
+    ""
+}

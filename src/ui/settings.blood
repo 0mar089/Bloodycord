@@ -1,10 +1,5 @@
+/// The settings dialog: navigation on the left, one page on the right and a search over all of them.
 namespace bloodycord
-
-pub const SETTINGS_PAGES: [str; 14] = [
-    "My Account", "Profiles", "Appearance", "Accessibility", "Voice & Video",
-    "Notifications", "Advanced", "Keybinds", "Language & Time", "Themes", "Plugins",
-    "Connected Apps", "Game Activity", "About",
-]
 
 pub fn pref_field(s: AppState, key: str, hint: str, t: Chrome, mut v: ui.View<Action>) {
     v.col("field-${key}", ui.Box { gap: 8.0 }) { mut v =>
@@ -14,204 +9,144 @@ pub fn pref_field(s: AppState, key: str, hint: str, t: Chrome, mut v: ui.View<Ac
     }
 }
 
+const NAV_W: f32 = 266.0
+
 pub fn settings_modal(s: AppState, t: Chrome, mut v: ui.View<Action>) {
     let layer = v.style(ui.Style { overlay: true, fade_enter: t.motion, fade_exit: t.motion })
     v.stack("overlay", ui.Box { h: .Fill, style: layer }) { mut v =>
-        v.key(.Escape, ui.Mods {}, .Close)
+        if s.options.recording is .Some(_) { record_keys(mut v) } else { v.key(.Escape, ui.Mods {}, .Close) }
         backdrop(mut v, 0.7, .Close)
-        let place = v.style(ui.Style { blocks_input: false, pad: ui.Insets { left: 24.0, right: 24.0, top: TITLE_BAR_H + 16.0, bottom: 24.0 } })
+        // A small window keeps the room for the page instead of the margin.
+        let side = if v.vp().w >= 1100.0 { 72.0 } else { 16.0 }
+        let edge = if v.vp().h >= 720.0 { 56.0 } else { 12.0 }
+        let place = v.style(ui.Style { blocks_input: false, pad: ui.Insets { left: side, right: side, top: std.num.max(TITLE_BAR_H + 8.0, edge), bottom: edge } })
         v.col("place", ui.Box { h: .Fill, style: place, align: .Center, justify: .Center }) { mut v =>
-            let card = card_style(mut v, t.base, t, 8.0, 0.0)
-            v.row("dialog", ui.Box { w: .Fill, h: .Fill, max_w: 1040.0, max_h: 760.0, style: card }) { mut v =>
-                let nav = v.style(ui.Style { bg: .Some(t.panel), pad: ui.Insets.xy(8.0, 0.0) })
-                v.scroll("settings-sidebar", ui.Box { w: .Fixed(218.0), h: .Fill, style: nav }) { mut v =>
-                    v.col("settings-nav", ui.Box { gap: 2.0 }) { mut v =>
-                        let title = v.style(ui.Style { pad: ui.Insets.xy(8.0, 0.0) })
-                        v.row("settings-title", ui.Box { h: .Fixed(48.0), style: title, align: .Center }) { mut v => eyebrow(mut v, "text", tr(s, .Settings), t) }
-                        for i in 0..SETTINGS_PAGES.len() { settings_tab(mut v, i, settings_name(s, i), s.settings == i, t) }
-                    }
-                }
-                v.col("settings-main", ui.Box { h: .Fill }) { mut v =>
-                    dialog_header(mut v, settings_name(s, s.settings), t)
-                    rule(mut v, "settings-rule", t)
-                    let inner = v.style(ui.Style { pad: ui.Insets.all(24.0) })
-                    v.scroll("settings-scroll-${s.settings}", ui.Box { h: .Fill, style: inner }) { mut v =>
-                        v.col("settings-content", ui.Box { gap: 16.0 }) { mut v => settings_page(s, t, mut v) }
-                    }
+            let card = card_style(mut v, t.base, t, 12.0, 0.0)
+            v.row("dialog", ui.Box { w: .Fill, h: .Fill, max_w: 1400.0, style: card }) { mut v =>
+                settings_nav(s, t, mut v)
+                v.stack("settings-main", ui.Box { h: .Fill }) { mut v =>
+                    v.col("settings-column", ui.Box { h: .Fill }) { mut v => settings_main(s, t, mut v) }
+                    if s.options.section == .Profiles && is_dirty(s.editor) && s.options.filter.trim().is_empty() { unsaved_bar(s, t, mut v) }
                 }
             }
         }
     }
 }
 
-fn settings_name(s: AppState, i: u64) -> str {
-    match i { 2 => tr(s, .Appearance), 8 => tr(s, .Language), 9 => tr(s, .Themes), _ => SETTINGS_PAGES[i].clone() }
+fn settings_nav(s: AppState, t: Chrome, mut v: ui.View<Action>) {
+    let ground = v.style(ui.Style { bg: .Some(t.sidebar), pad: ui.Insets { top: 16.0 } })
+    v.col("settings-nav", ui.Box { w: .Fixed(NAV_W), h: .Fill, style: ground, gap: 12.0 }) { mut v =>
+        let inset = v.style(ui.Style { pad: ui.Insets.xy(16.0, 0.0) })
+        v.col("nav-head", ui.Box { style: inset, gap: 12.0 }) { mut v =>
+            let name = person_name(s, 1)
+            let row = v.style(ui.Style { bg: .Some(ui.Color.clear()), hover_bg: .Some(t.row_hover), radius: 8.0, pad: ui.Insets.xy(8.0, 0.0) })
+            v.row("nav-account", ui.Box { h: .Fixed(56.0), style: row, align: .Center, gap: 12.0 }) { mut v =>
+                v.on_click(.Settings(.Profiles))
+                v.describe_label("Edit the profile of ${name}")
+                plain_avatar(mut v, "face", name, face_picture(s, person_avatar(s, 1), PROFILE_PX), 48.0, "", t.sidebar, t, 1)
+                v.col("texts", ui.Box { gap: 2.0 }) { mut v =>
+                    line_text(mut v, "name", clip_text(name, 20), .Fill, t.ink, 15.0, FACE_BOLD, 19.0)
+                    v.row("edit", ui.Box { align: .Center, gap: 5.0 }) { mut v =>
+                        line_text(mut v, "text", "Edit Profile", .Hug, t.muted, 13.0, FACE_REGULAR, 17.0)
+                        icon(mut v, "mark", .Edit, 12.0, t.muted)
+                    }
+                }
+            }
+            search_field(mut v, "settings-search", "Search settings", s.options.filter, 40.0, t, |move text| .Options(.Filter(move text)))
+        }
+        let hits = find_settings(s, s.options.filter)
+        let searching = !s.options.filter.trim().is_empty()
+        v.scroll("nav-scroll", ui.Box { h: .Fill, style: inset }) { mut v =>
+            v.col("nav-list", ui.Box { gap: 2.0 }) { mut v =>
+                let first = true
+                for (title, places) in nav_groups() {
+                    let shown: Vec<Place> = []
+                    for place in places {
+                        let found = !searching
+                        for hit in hits { if hit.section == place.section { found = true } }
+                        if found { shown.push(Place { section: place.section, name: section_name(s, place.section), mark: place.mark }) }
+                    }
+                    if shown.is_empty() { continue }
+                    let pad = v.style(ui.Style { pad: ui.Insets { left: 8.0, bottom: 6.0 } })
+                    v.row("group-${title}", ui.Box { h: .Fixed(if first { 24.0 } else { 40.0 }), style: pad, align: .End }) { mut v => line_text(mut v, "name", title, .Fill, t.muted, 12.0, FACE_SEMIBOLD, 16.0) }
+                    first = false
+                    for place in shown { nav_place(mut v, place, !searching && s.options.section == place.section, t) }
+                }
+            }
+        }
+        let foot = v.style(ui.Style { pad: ui.Insets { left: 24.0, right: 16.0, bottom: 12.0 } })
+        v.row("nav-foot", ui.Box { style: foot }) { mut v => line_text(mut v, "version", "Bloodycord ${bloodycord.app.VERSION}", .Fill, t.muted, 12.0, FACE_REGULAR, 16.0) }
+    }
 }
 
-fn settings_tab(mut v: ui.View<Action>, i: u64, name: str, active: bool, t: Chrome) {
+fn nav_place(mut v: ui.View<Action>, place: Place, active: bool, t: Chrome) {
+    let key = "place-${place.name}"
+    let hot = v.hover_within(v.scope_id().child(key))
     let style = list_row_style(mut v, t, active)
-    v.row("page-${i}", ui.Box { h: .Fixed(32.0), style, align: .Center }) { mut v =>
-        v.on_click(.Settings(i))
-        v.describe_label(name)
-        line_text(mut v, "name", name, .Fill, if active { t.channel_open } else { t.dim }, 16.0, FACE_MEDIUM, 20.0)
+    v.row(key, ui.Box { h: .Fixed(40.0), style, align: .Center, gap: 12.0 }) { mut v =>
+        v.on_click(.Settings(place.section))
+        v.describe_label("${place.name}${if active { ", open" } else { "" }}")
+        let color = if active || hot { t.ink } else { t.dim }
+        icon(mut v, "mark", place.mark, 20.0, color)
+        line_text(mut v, "name", place.name, .Fill, color, 15.0, FACE_MEDIUM, 20.0)
+    }
+}
+
+fn settings_main(s: AppState, t: Chrome, mut v: ui.View<Action>) {
+    let searching = !s.options.filter.trim().is_empty()
+    let section = s.options.section
+    let head = v.style(ui.Style { pad: ui.Insets { left: 24.0, right: 12.0 } })
+    v.row("settings-head", ui.Box { h: .Fixed(48.0), style: head, align: .Center }) { mut v =>
+        line_text(mut v, "title", if searching { "Search results" } else { section_name(s, section) }, .Fill, t.ink, 15.0, FACE_BOLD, 20.0)
+        icon_button(mut v, "close", .Close, 20.0, "Close", t, false, .Close)
+    }
+    rule(mut v, "settings-rule", t)
+    let bottom: f32 = if section == .Profiles && is_dirty(s.editor) { 140.0 } else { 56.0 }
+    let inner = v.style(ui.Style { pad: ui.Insets { left: 24.0, right: 24.0, top: 24.0, bottom } })
+    v.scroll("settings-scroll-${if searching { "search" } else { section_name(s, section) }}", ui.Box { h: .Fill, style: inner }) { mut v =>
+        v.col("settings-content", ui.Box { max_w: if section == .Profiles || section == .Themes { 960.0 } else { 696.0 }, gap: 24.0 }) { mut v =>
+            if searching { settings_hits(s, t, mut v) } else { settings_page(s, t, mut v) }
+        }
+    }
+}
+
+fn settings_hits(s: AppState, t: Chrome, mut v: ui.View<Action>) {
+    let hits = find_settings(s, s.options.filter)
+    if hits.is_empty() { line_text(mut v, "none", "No settings match “${clip_text(s.options.filter, 40)}”.", .Fill, t.muted, 15.0, FACE_REGULAR, 20.0); return }
+    for (_title, places) in nav_groups() {
+        for place in places {
+            let found: Vec<Hit> = []
+            for hit in hits { if hit.section == place.section { found.push(Hit { section: hit.section, card: hit.card.clone(), name: hit.name.clone() }) } }
+            if found.is_empty() { continue }
+            form_card(mut v, "hits-${place.name}", section_name(s, place.section), t) { mut v =>
+                for i in 0..found.len() {
+                    if i > 0 { rule(mut v, "hit-rule-${i}", t) }
+                    let style = v.style(ui.Style { bg: .Some(ui.Color.clear()), hover_bg: .Some(t.row_hover), pad: ui.Insets.xy(16.0, 0.0) })
+                    v.row("hit-${i}", ui.Box { h: .Fixed(44.0), style, align: .Center, gap: 10.0 }) { mut v =>
+                        v.on_click(.Settings(place.section))
+                        v.describe_label("${found[i].name}, in ${found[i].card}")
+                        line_text(mut v, "name", clip_text(found[i].name, 60), .Hug, t.ink, 15.0, FACE_MEDIUM, 20.0)
+                        line_text(mut v, "card", found[i].card, .Fill, t.muted, 12.0, FACE_REGULAR, 16.0)
+                        icon(mut v, "go", .ChevronRight, 16.0, t.muted)
+                    }
+                }
+            }
+        }
     }
 }
 
 fn settings_page(s: AppState, t: Chrome, mut v: ui.View<Action>) {
-    match s.settings {
-        0 => {
-            pref_field(s, "username", "Display name", t, mut v)
-            control(mut v, "connections", "Connected apps", .Hug, t, false, .Settings(11))
-            if linked(s) {
-                caption(mut v, "account-name", "Signed in to Discord as ${person_name(s, 1)}", t)
-                control(mut v, "logout", "Sign out and remove Discord data", .Hug, t, false, .SignOut)
-            } else {
-                caption(mut v, "account-name", "Not signed in to Discord", t)
-            }
-        }
-        1 => {
-            if linked(s) { caption(mut v, "local-profile", "These fields stay on this computer. Discord does not get them yet.", t) }
-            pref_field(s, "bio", "Bio", t, mut v)
-            pref_field(s, "server_tag", "Server tag", t, mut v)
-            pref_field(s, "profile_style", "Name style", t, mut v)
-            control(mut v, "view", "Preview profile", .Hug, t, false, .Profile(1))
-        }
-        2 => {
-            pref_field(s, "font", "Chat text size · 12–24", t, mut v)
-            pref_field(s, "background", "Custom chat background · #RRGGBB", t, mut v)
-            toggle_pref(s, "compact", "Compact messages", t, mut v)
-            toggle_pref(s, "activity", "Member activity cards", t, mut v)
-            control(mut v, "theme-page", tr(s, .Themes), .Hug, t, false, .Settings(9))
-        }
-        3 => {
-            toggle_pref(s, "compact", "Compact messages", t, mut v)
-            toggle_pref(s, "hide_avatars", "Hide avatars", t, mut v)
-            toggle_pref(s, "reduced_motion", "Reduced motion", t, mut v)
-            toggle_pref(s, "contrast", "Higher text contrast", t, mut v)
-        }
-        4 => {
-            caption(mut v, "devices", "Audio and camera controls · simulated", t)
-            pref_field(s, "mic_device", "Microphone name", t, mut v)
-            pref_field(s, "speaker_device", "Speaker name", t, mut v)
-            pref_field(s, "camera_device", "Camera name", t, mut v)
-            pref_field(s, "ptt", "Push-to-talk combination", t, mut v)
-            pref_field(s, "bitrate", "Bitrate (kbps)", t, mut v)
-            for flag in ["Noise suppression", "Echo cancellation", "Voice activity", "Raw microphone", "Stereo"] {
-                toggle_pref(s, flag, flag, t, mut v)
-            }
-            control(mut v, "mic-test", "Test microphone", .Hug, t, false, .Stub("Microphone test"))
-        }
-        5 => {
-            toggle_pref(s, "mute:${s.server}", "Mute server", t, mut v)
-            toggle_pref(s, "mute_channel:${s.channel}", "Mute channel", t, mut v)
-            control(mut v, "open-inbox", tr(s, .Inbox), .Hug, t, false, .Open(.Inbox))
-        }
-        6 => advanced(s, t, mut v)
-        7 => {
-            for i in 0..SHORTCUTS.len() {
-                let key = "key:${i}"
-                let text = preference(s, key, DEFAULT_KEYS[i])
-                caption(mut v, "key-label-${i}", SHORTCUTS[i], t)
-                let spec = field_style(mut v, t, false)
-                v.field("key-${i}", SHORTCUTS[i], text, spec, |move value| .Pref(key.clone(), move value))
-                if parse_shortcut(text).is_none() {
-                    caption(mut v, "invalid-${i}", "Enter a key such as Ctrl+k or Shift+PageUp.", t)
-                }
-            }
-        }
-        8 => {
-            let language = preference(s, "language", "0")
-            for i in 0..LANGUAGES.len() {
-                control(mut v, "lang-${i}", LANGUAGES[i], .Fill, t, language == "${i}", .Pref("language", "${i}"))
-            }
-            toggle_pref(s, "twelve_hour", "12-hour time", t, mut v)
-            toggle_pref(s, "seconds", "Show seconds", t, mut v)
-        }
-        9 => themes_view(s, t, mut v)
-        10 => {
-            pref_field(s, "plugin_url", "Plugin Git URL", t, mut v)
-            toggle_pref(s, "plugin_commands", "Allow local commands (preview)", t, mut v)
-            control(mut v, "install-plugin", "Install", .Hug, t, false, .Stub("Plugin runtime"))
-        }
-        11 => {
-            caption(mut v, "linked", "No connected apps", t)
-            control(mut v, "link-app", "Connect an app", .Hug, t, false, .Stub("Connected Apps"))
-        }
-        12 => {
-            toggle_pref(s, "activity", "Show local activity cards", t, mut v)
-            control(mut v, "detect", "Detect games", .Hug, t, false, .Stub("Game detection"))
-            control(mut v, "spotify", "Connect Spotify", .Hug, t, false, .Stub("Spotify"))
-        }
-        _ => {
-            label(mut v, "version", "Bloodycord · ${bloodycord.app.VERSION}", t.ink, 17.0, FACE_SEMIBOLD)
-            caption(mut v, "about", "Blood 0.0.28 · License pending", t)
-            control(mut v, "updates", "Check for updates", .Hug, t, false, .Stub("Automatic updates"))
-        }
+    match s.options.section {
+        .Account => account_page(s, t, mut v)
+        .Profiles => profiles_page(s, t, mut v)
+        .ConnectedApps => connections_page(s, t, mut v)
+        .Keybinds => keybinds_page(s, t, mut v)
+        .Themes => themes_page(s, t, mut v)
+        _ => ()
     }
-}
-
-fn advanced(s: AppState, t: Chrome, mut v: ui.View<Action>) {
-    control(mut v, "mock", if enabled(s, "mock") { "Stop mock events" } else { "Start mock events" }, .Hug, t, enabled(s, "mock"), .StartMock)
-    caption(mut v, "rss", "RSS  ${s.rss}", t)
-    caption(mut v, "cpu", "CPU  ${s.cpu}", t)
-    caption(mut v, "startup", "Cache initialization  ${s.startup_ms} ms", t)
-    caption(mut v, "database", "Database file  ${s.db_bytes} bytes", t)
-    caption(mut v, "cache", "Message buffer  ${s.rows.len()} rows", t)
-    pref_field(s, "proxy", "Network proxy (preview)", t, mut v)
-    label(mut v, "logs", "Session log", t.ink, 17.0, FACE_SEMIBOLD)
-    if s.log.is_empty() { caption(mut v, "empty-logs", "No events have been recorded.", t) }
-    for i in 0..s.log.len() { caption(mut v, "log-${i}", s.log[i], t) }
-    label(mut v, "ignored", "Ignored users", t.ink, 17.0, FACE_SEMIBOLD)
-    for id in [100i64, 101i64, 102i64, 200i64, 201i64] {
-        if enabled(s, "ignore:${id}") {
-            control(mut v, "unignore-${id}", "Unignore ${person_name(s, id)}", .Hug, t, false, .Pref("ignore:${id}", "0"))
-        }
+    let all = cards(s, s.options.section)
+    for c in 0..all.len() {
+        form_card(mut v, "${c}", all[c].title, t) { mut v => for i in 0..all[c].entries.len() { entry_row(s, all[c].entries[i], "${i}", i == 0, t, mut v) } }
     }
-    caption(mut v, "crashes", "Issue tracker: github.com/0mar089/Bloodycord/issues", t)
-}
-
-fn themes_view(s: AppState, t: Chrome, mut v: ui.View<Action>) {
-    toggle_pref(s, "custom_theme", "Custom palette", t, mut v)
-    if enabled(s, "custom_theme") {
-        pref_field(s, "accent", "Accent · #RRGGBB", t, mut v)
-        pref_field(s, "background", "Chat background · #RRGGBB", t, mut v)
-    }
-    v.row("theme-actions", ui.Box { gap: 5.0 }) { mut v =>
-        control(mut v, "rollback", "Roll back", .Hug, t, false, .Pref("theme", preference(s, "previous_theme", DEFAULT_THEME)))
-        control(mut v, "reset", "Reset theme", .Hug, t, false, .RestoreTheme)
-    }
-    let tracks: Vec<ui.GridTrack> = [.Fixed(150.0)]
-    if v.vp().w >= 870.0 { tracks.push(.Fixed(150.0)) }
-    if v.vp().w >= 1080.0 { tracks.push(.Fixed(150.0)) }
-    if v.vp().w >= 1140.0 { tracks.push(.Fixed(150.0)) }
-    let saved = preference(s, "theme", DEFAULT_THEME)
-    v.grid("theme-gallery", ui.Box { gap: 10.0 }, tracks) { mut v =>
-        for i in 0..PALETTES.len() {
-            let p = PALETTES[i]
-            let active = saved == "${i}"
-            let preview = s.theme_preview == .Some(i)
-            let tile = v.style(ui.Style {
-                bg: .Some(t.rail), border: .Some(if active || preview { t.accent } else { t.line }),
-                border_w: 1.0, radius: 8.0, pad: ui.Insets.all(8.0),
-            })
-            v.col("theme-${i}", ui.Box { w: .Fixed(150.0), style: tile, gap: 6.0 }) { mut v =>
-                let base = surface(mut v, ui.Color.from_rgb(p.base, 1.0), 0.0, 4.0)
-                let panel = surface(mut v, ui.Color.from_rgb(p.panel, 1.0), 0.0, 0.0)
-                let accent = surface(mut v, ui.Color.from_rgb(p.accent, 1.0), 0.0, 4.0)
-                v.row("miniature", ui.Box { h: .Fixed(58.0), style: base, align: .Center, gap: 8.0 }) { mut v =>
-                    v.rect("sidebar", ui.Box { w: .Fixed(34.0), h: .Fill, style: panel })
-                    v.col("chat", ui.Box { gap: 7.0 }) { mut v =>
-                        v.rect("line-one", ui.Box { w: .Fixed(62.0), h: .Fixed(5.0), style: panel })
-                        v.rect("line-two", ui.Box { w: .Fixed(46.0), h: .Fixed(5.0), style: panel })
-                        v.rect("input", ui.Box { w: .Fixed(70.0), h: .Fixed(8.0), style: accent })
-                    }
-                }
-                line_text(mut v, "name", clip_text(p.name, 18), .Fill, t.ink, 14.0, FACE_SEMIBOLD, 18.0)
-                v.row("actions", ui.Box { gap: 4.0 }) { mut v =>
-                    control(mut v, "try", "Try", .Hug, t, preview, .TryTheme(i))
-                    control(mut v, "apply", if active { "Active" } else { "Apply" }, .Hug, t, active, .Theme(i))
-                }
-            }
-        }
-    }
+    match s.options.section { .Advanced => advanced(s, t, mut v), .About => about_page(s, t, mut v), _ => () }
 }

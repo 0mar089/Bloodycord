@@ -1,0 +1,64 @@
+/// Changes to the text of a message before it is sent.
+namespace bloodycord
+
+/// Parts of an address that only tell where somebody clicked.
+const TRACKERS: [str; 14] = ["fbclid", "gclid", "dclid", "gbraid", "wbraid", "msclkid", "yclid", "igsh", "igshid", "mc_eid", "mc_cid", "_hsenc", "_hsmi", "twclid"]
+
+fn is_tracker(part: str) -> bool {
+    let name = std.text.ascii_lower_str(part.split("=")[0])
+    for known in TRACKERS { if known == name { return true } }
+    name.starts_with("utm_")
+}
+
+/// Takes the tracking parts out of the web addresses in a text and leaves everything else as it was.
+pub fn strip_tracking(text: str) -> str {
+    let out = ""
+    let at: u64 = 0
+    while at < text.len() {
+        let next = std.num.min(text.find_from("https://", at) catch { _ => text.len() }, text.find_from("http://", at) catch { _ => text.len() })
+        out.push(text[at..next])
+        if next >= text.len() { break }
+        let end = next
+        while end < text.len() && text.byte(end) > 32 && text.byte(end) != 62 && text.byte(end) != 41 { end += 1 }
+        let address = text[next..end].clone()
+        out.push(clean_address(address))
+        at = end
+    }
+    out
+}
+
+fn clean_address(url: str) -> str {
+    let query = url.find("?") catch { _ => return url.clone() }
+    let hash = url.find_from("#", query) catch { _ => url.len() }
+    let kept: Vec<str> = []
+    let parameters = url[query + 1..hash].clone()
+    for part in parameters.split("&") { if !is_tracker(part) { kept.push(part.clone()) } }
+    "${url[0..query]}${if kept.is_empty() { "" } else { "?${std.text.join(kept, "&")}" }}${url[hash..url.len()]}"
+}
+
+/// Cuts a text into parts of at most `most` characters, at the end of a line or a word when there is one.
+pub fn split_message(text: str, most: u64) -> Vec<str> {
+    let out: Vec<str> = []
+    let from: u64 = 0
+    while from < text.len() {
+        let end = from
+        let count: u64 = 0
+        let line: u64 = 0
+        let word: u64 = 0
+        while end < text.len() && count < most {
+            if text.byte(end) == 10 { line = end } else if text.byte(end) == 32 { word = end }
+            end += 1
+            while end < text.len() && (text.byte(end) & 0xC0) == 0x80 { end += 1 }
+            count += 1
+        }
+        if end < text.len() {
+            // A cut in the first half would make many tiny messages.
+            let middle = from + (end - from) / 2
+            if line > middle { end = line } else if word > middle { end = word }
+        }
+        let part = text[from..end].trim()
+        if !part.is_empty() { out.push(part) }
+        from = end
+    }
+    out
+}

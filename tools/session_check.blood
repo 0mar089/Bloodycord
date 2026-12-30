@@ -1,5 +1,5 @@
 /// Runs the real session worker against `tools/fake_discord.py`. It is not part of the shipped app.
-/// Usage: PORT CA_FILE (sign-in|resume|dm|older|send|upload|sticker|gif|status|sign-out|untrusted|window)
+/// Usage: PORT CA_FILE (sign-in|resume|dm|older|send|upload|sticker|gif|status|people|sign-out|untrusted|window)
 namespace bloodycord.session_check
 
 layer TestRoots(pem: str): std.sys.TlsRoots {
@@ -34,8 +34,47 @@ fn describe(notice: bloodycord.session.Notice) -> str {
         .OwnFailed(reason) => "status failed: ${reason}"
         .Stickers(list) => "stickers: ${list.len()}"
         .Gifs { query, found } => "gifs '${query}': ${match found { .Some(list) => list.len().to_i64(), .None => -1i64 }}"
+        .Social(.Failed { reason, .. }) => "people: ${reason}"
+        .Social(_) => "people: answered"
         .SendFailed { reason, .. } => "send failed: ${reason}"
     }
+}
+
+const MARA: i64 = 1_000_000_000_000_000_002
+
+/// One step of the friends, profile and settings round, and whether the previous one left the right state.
+fn people_step(mut s: bloodycord.AppState, step: u64, notice: bloodycord.session.Notice) -> bool needs { sql.Db, std.sys.Stdio, std.sys.Fs, std.sys.Env, std.sys.Process } fails { sql.Error } {
+    let cmds = ui.Cmds.new<bloodycord.Action>()
+    let actions: Vec<bloodycord.Action> = []
+    let good = match step {
+        0 => { actions = [.People(.Name("captcha")), .People(.Invite)]; true }
+        1 => { let ok = s.people.error.contains("CAPTCHA"); actions = [.People(.Name("nobody")), .People(.Invite)]; ok }
+        2 => { let ok = s.people.error.starts_with("No user has that username"); actions = [.People(.Name("vera")), .People(.Invite)]; ok }
+        3 => { let ok = s.people.sent == "vera"; actions = [.FullProfile(MARA, 0)]; ok }
+        4 => {
+            let found = bloodycord.known_profile(s, MARA, bloodycord.profile_server(s))
+            actions = [.Person(.MemoOpen), .Person(.Memo("Owes me \"coffee\"")), .Person(.MemoSave)]
+            if found is .Some(p) { p.bio == "Night shift" && p.friends.len() == 1 && p.badges.len() == 1 && p.memo.is_empty() } else { false }
+        }
+        5 => { let ok = if bloodycord.known_profile(s, MARA, bloodycord.profile_server(s)) is .Some(p) { p.memo == "Owes me \"coffee\"" } else { false }; actions = [.People(.Change(MARA, .Block))]; ok }
+        6 => { let ok = bloodycord.relation_of(s, MARA) == 2; actions = [.People(.Change(MARA, .Remove))]; ok }
+        7 => { let ok = bloodycord.relation_of(s, MARA) == 0; actions = [.Settings(.Profiles)]; ok }
+        8 => {
+            let ok = s.editor.ready && s.editor.bio == "Before"
+            s.editor.avatar = .File(std.sys.Env.var("BLOODYCORD_CHECK_FILE") ?? "")
+            actions = [.Editor(.Name("Omar \"O\"")), .Editor(.BioBreak(0)), .Editor(.BioText(1, "Second")), .Editor(.Save)]
+            ok
+        }
+        9 => { let ok = !s.editor.busy && s.editor.error.is_empty() && s.editor.bio == "Before\nSecond" && bloodycord.person_name(s, 1) == "Omar \"O\""; actions = [.Settings(.ConnectedApps)]; ok }
+        10 => { let ok = s.options.links.len() == 1 && s.options.grants.len() == 1; actions = [.Options(.ShowLink("github", "77", false))]; ok }
+        11 => { let ok = !s.options.links[0].on_profile; actions = [.Options(.AddLink("github"))]; ok }
+        12 => { let ok = s.options.page == "https://github.example/authorize"; actions = [.Options(.DropGrant("88")), .Options(.DropGrant("88"))]; ok }
+        13 => { let ok = s.options.grants.is_empty(); actions = [.Options(.DropLink("github", "77")), .Options(.DropLink("github", "77"))]; ok }
+        _ => s.options.links.is_empty()
+    }
+    if !good { std.sys.Stdio.eprintln("people step ${step} is wrong after: ${describe(notice)}") }
+    for action in actions { bloodycord.update(mut s, action.clone(), mut cmds)? }
+    good
 }
 
 fn run(mode: str, at: bloodycord.tls_ws.Endpoints) -> u8
@@ -56,10 +95,16 @@ fn run(mode: str, at: bloodycord.tls_ws.Endpoints) -> u8
             let good = false
             let confirmed = false
             let seen = false
+            let step: u64 = 0
             while std.sys.Clock.now() < deadline {
                 let notice = match notices.recv_timeout(200_000_000) { .Ok(found) => found, .Err(_) => continue }
                 std.sys.Stdio.eprintln(describe(notice))
                 bloodycord.apply_notice(mut s, notice)?
+                if mode == "people" && ((notice is .Event(.Ready(_)) && step == 0) || notice is .Social(_)) {
+                    good = people_step(mut s, step, notice)?
+                    step += 1
+                    if !good || step == 15 { break }
+                }
                 if notice is .Event(.Ready(_)) && mode == "send" {
                     s.draft = "Sent from the check."
                     s.reply = 5_000_000_000_000_000_001
@@ -124,7 +169,8 @@ fn run(mode: str, at: bloodycord.tls_ws.Endpoints) -> u8
                     if notice is .Own(own) && own.status == "idle" {
                         bloodycord.update(mut s, .Draft("typing"), mut effects)?
                         bloodycord.update(mut s, .SetStatus("Do not disturb"), mut effects)?
-                        bloodycord.update(mut s, .NoteSave(":fire: busy"), mut effects)?
+                        bloodycord.update(mut s, .NoteText(":fire: busy"), mut effects)?
+                        bloodycord.update(mut s, .NoteSave, mut effects)?
                     }
                     if notice is .OwnFailed(_) { break }
                     if notice is .Own(own) && own.note.text == "busy" { confirmed = own.status == "dnd" && own.note.emoji == "🔥" }
@@ -164,7 +210,7 @@ fn run(mode: str, at: bloodycord.tls_ws.Endpoints) -> u8
                 if notice is .Event(.Ready(_)) && mode == "sign-out" { let _ = commands.send(.SignOut) }
                 if notice is .SignedOut && mode == "sign-out" { good = !bloodycord.linked(s); break }
                 if notice is .Failed(_) { good = mode == "untrusted"; break }
-                if notice is .Event(.MessageAdded(_)) && mode != "sign-out" && mode != "send" && mode != "older" && mode != "dm" && mode != "upload" && mode != "sticker" && mode != "status" && mode != "gif" { good = s.total == 8 && !s.welcome; break }
+                if notice is .Event(.MessageAdded(_)) && mode != "sign-out" && mode != "send" && mode != "older" && mode != "dm" && mode != "upload" && mode != "sticker" && mode != "status" && mode != "gif" && mode != "people" { good = s.total == 8 && !s.welcome; break }
                 for command in std.mem.take(mut s.outbox) { let _ = commands.send(command.clone()) }
             }
             let secrets = sql"SELECT count(*) FROM ui_preferences WHERE value LIKE '%fake.session.token%'".scalar<i64>()?

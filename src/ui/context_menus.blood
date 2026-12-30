@@ -45,7 +45,8 @@ fn message_menu(s: AppState, t: Chrome, mut v: ui.View<Action>) {
     let id = s.selected
     let own = false
     for row in s.rows { if row.id == id && row.author_id == 1 { own = true } }
-    let height: f32 = if linked(s) { 121.0 } else if own { 386.0 } else { 322.0 }
+    let copies = option_on(s, "developer")
+    let height: f32 = (if linked(s) { 80.0 } else if own { 345.0 } else { 281.0 }) + (if copies { 41.0 } else { 0.0 })
     context_menu(s, height, t, mut v) { mut v =>
         if !linked(s) {
             v.row("quick-react", ui.Box { h: .Fixed(40.0), justify: .SpaceBetween }) { mut v =>
@@ -75,8 +76,10 @@ fn message_menu(s: AppState, t: Chrome, mut v: ui.View<Action>) {
             menu_item(mut v, "delete", "Delete Message", .Delete, true, t, .Delete(id))
         }
         if !own && !linked(s) { menu_item(mut v, "copy-link", "Copy Message Link", .Link, false, t, .Copy("bloodycord://message/${id}")) }
-        menu_line(mut v, "line-c", t)
-        menu_item(mut v, "copy-id", "Copy Message ID", .Copy, false, t, .Copy("${id}"))
+        if copies {
+            menu_line(mut v, "line-c", t)
+            menu_item(mut v, "copy-id", "Copy Message ID", .Copy, false, t, .Copy("${id}"))
+        }
     }
 }
 

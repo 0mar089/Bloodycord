@@ -34,9 +34,23 @@ fn keep_typed(mut s: AppState, msg: Action) {
         .MemberFilter(text) => s.member_filter = text.clone()
         .NoteText(text) => s.note_text = text.clone()
         .PickerFilter(text) => s.picker_filter = text.clone()
+        .People(.Name(text)) => s.people.name = text.clone()
+        .People(.Filter(text)) => s.people.filter = text.clone()
+        .Person(.Letter(text)) => s.profiles.letter_text = text.clone()
+        .Person(.Memo(text)) => s.profiles.memo = text.clone()
+        .Person(.Filter(text)) => s.profiles.filter = text.clone()
+        .Editor(.Name(text)) => if !s.editor.busy { s.editor.name = text.clone() }
+        .Editor(.Pronouns(text)) => if !s.editor.busy { s.editor.pronouns = text.clone() }
+        .Editor(.Bio(text)) => if !s.editor.busy { s.editor.bio = text.clone() }
+        .Editor(.BioText(line, text)) => if !s.editor.busy { s.editor.bio = with_line(s.editor.bio, line, text) }
+        .Editor(.Color(text)) => if !s.editor.busy { s.editor.color = text.clone() }
+        .Options(.Filter(text)) => s.options.filter = text.clone()
         _ => {}
     }
 }
+
+/// Ten minutes without input count as being away.
+const AWAY_NS: u64 = 600_000_000_000
 
 pub fn run_local(at: bloodycord.tls_ws.Endpoints) -> u8
     needs { sql.Db, std.sys.Fs, std.sys.Env, std.sys.Process, ui.WindowHost, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup, http.Client, tls.Tls, bloodycord.rsa.Native, bloodycord.frame.Native, bloodycord.assets.Native, std.tasks.Tasks }
@@ -84,7 +98,10 @@ fn run_window(commands: std.sync.Channel<bloodycord.session.Command>, notices: s
     if !win.is_open() { return 2u8 }
     defer win.close()
     bloodycord.frame.install(1280.0, 800.0, TITLE_BAR_H, TITLE_LEFT_W, TITLE_RIGHT_W)
-    load_fonts(mut win)
+    let family = preference(state, "font_family", "").trim()
+    load_fonts(mut win, family)
+    if enabled(state, "start_minimized") { bloodycord.frame.minimize() }
+    let used_at = std.perf.now_ns()
     let memo = ScrollMemo {}
     let shelf = Shelf {}
     let scene = ui.Scene.new<Action>(1280.0, 800.0)
@@ -135,6 +152,9 @@ fn run_window(commands: std.sync.Channel<bloodycord.session.Command>, notices: s
                 app.state.press_y = event.b.to_f32() / 16.0
             }
         }
+        if touched { used_at = std.perf.now_ns() }
+        let away = linked(app.state) && enabled(app.state, "auto_idle") && std.perf.now_ns() - used_at > AWAY_NS
+        if away != app.state.away { app.state.away = away; app.state.outbox.push(.Away(away)) }
         // Moving over a sticker starts it.
         if touched && app.state.picker == .Sticker { cast(scene, app.state, mut shelf, pointer_x, pointer_y) }
         if play(mut win, app.state, mut shelf) {
@@ -161,8 +181,8 @@ fn run_window(commands: std.sync.Channel<bloodycord.session.Command>, notices: s
             changed = true
             match move answer {
                 .Picture { key, pixels } => shelve(mut win, mut app.state, mut shelf, key, pixels)
-                .Chosen(files) => for path in files { if app.state.uploads.len() < 10 && !app.state.uploads.contains(path) { app.state.uploads.push(path.clone()) } }
-                .ChooseFailed => app.state.info = "Couldn't open the file dialog. Install zenity."
+                .Chosen(files) => if app.state.editor.choosing != 0 { take_art(mut app.state, files) } else { for path in files { if app.state.uploads.len() < 10 && !app.state.uploads.contains(path) { app.state.uploads.push(path.clone()) } } }
+                .ChooseFailed => { app.state.editor.choosing = 0; app.state.info = "Couldn't open the file dialog. Install zenity." }
             }
         }
         for _i in 0..64 {
@@ -195,6 +215,17 @@ fn run_window(commands: std.sync.Channel<bloodycord.session.Command>, notices: s
             }
             ui.dispatch(mut scene, mut app, .FlushEffects)
         }
+        let chosen = preference(app.state, "font_family", "").trim()
+        if chosen != family {
+            family = chosen
+            load_fonts(mut win, family)
+            scene.invalidate()
+        }
+        if !app.state.options.page.is_empty() {
+            let page = std.mem.take(mut app.state.options.page)
+            if !bloodycord.browser.open(page) { app.state.info = "Couldn't open the browser." }
+        }
+        for (title, text) in std.mem.take(mut app.state.notices) { let _ = bloodycord.notify.send(title, text) }
         if app.state.choose {
             app.state.choose = false
             let _ = jobs.try_send(.Choose)

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Runs the real sign-in, resume and sign-out code against a loopback server.
 # Needs python3 with aiohttp and cryptography, curl, secret-tool, gnome-keyring and dbus-run-session.
+# CHECK_MODES="sign-in people sign-out" runs only those rounds, without the checks that need all of them.
 # It uses a throwaway home and D-Bus session, so your own keyring is never touched.
 set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
@@ -46,7 +47,7 @@ round() (
         echo "== $mode $flags"
         timeout 40 "$work/check" "$port" "$work/$port/ca.pem" "$mode"
     done
-    if [ -z "$flags" ]; then
+    if [ -z "$flags" ] && [ -z "${CHECK_MODES:-}" ]; then
         # The open server must have been subscribed to.
         curl -sk "https://localhost:$port/stats" | grep -q '"watched": \["2000000000000000001"'
         # The status went to the settings and to the Gateway, and the typing notice to its channel.
@@ -57,14 +58,31 @@ last = s["presence"][-1]
 assert last["status"] == "dnd" and last["activities"][0]["state"] == "busy", s["presence"]
 assert s["presence"][0]["status"] == "idle" and len(s["changes"]) == 2
 assert s["typing"] == ["3000000000000000002"], s["typing"]'
+        # Friendships, the note, the profile and the linked accounts, in the order in which they were asked for.
+        curl -sk "https://localhost:$port/stats" | python3 -c '
+import hashlib, json, sys
+seen = json.load(sys.stdin)["people"]
+photo = "sha256:" + hashlib.sha256(open(sys.argv[1], "rb").read()).hexdigest()
+mara, me = "1000000000000000002", "/users/@me"
+expected = [["POST", me + "/relationships", {"username": name, "discriminator": None}] for name in ("captcha", "nobody", "vera")] + [
+    ["PUT", f"{me}/notes/{mara}", {"note": "Owes me \"coffee\""}], ["PUT", f"{me}/relationships/{mara}", {"type": 2}], ["DELETE", f"{me}/relationships/{mara}", {}],
+    ["PATCH", me, {"global_name": "Omar \"O\"", "avatar": photo}], ["PATCH", me + "/profile", {"bio": "Before\nSecond"}],
+    ["PATCH", me + "/connections/github/77", {"visibility": 0}], ["DELETE", "/oauth2/tokens/88", {}], ["DELETE", me + "/connections/github/77", {}]]
+assert seen == expected, seen' "$work/photo.png"
         # The server got the same bytes that are on disk.
         curl -sk "https://localhost:$port/stats" | grep -q "$(sha256sum "$work/photo.png" | cut -d' ' -f1)"
     fi
 )
+if [ -n "${CHECK_MODES:-}" ]; then
+    # shellcheck disable=SC2086
+    round 18801 "" $CHECK_MODES
+    echo "chosen checks passed"
+    exit
+fi
 round 18803 --captcha-refused untrusted >"$work/refused.log" 2>&1 & refused=$!
 round 18804 --bad-fingerprint untrusted >"$work/fingerprint.log" 2>&1 & fingerprint=$!
 # These use the keyring, so they go one after another.
-round 18801 "" sign-in resume dm older send upload sticker gif status sign-out
+round 18801 "" sign-in resume dm older send upload sticker gif status people sign-out
 [ -z "$(secret-tool lookup application bloodycord kind session || true)" ]
 round 18802 --captcha sign-in sign-out
 round 18805 --revoked untrusted

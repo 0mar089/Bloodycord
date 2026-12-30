@@ -2,6 +2,23 @@
 
 [Resumen](CHANGELOG.md) · [English](CHANGELOG.en.md) · [简体中文](CHANGELOG.zh-CN.md)
 
+## Sin publicar
+
+**Perfiles, estados, amigos y ajustes**
+
+- Barra inferior nueva: avatar con estado, segunda línea con el estado personalizado, y micrófono, auriculares y ajustes. Al lado del micrófono y de los auriculares se abre un menú que explica que todavía no hay audio.
+- Tarjeta de cuenta con editar perfil, estado, estado personalizado, copiar ID y ajustes.
+- Estado personalizado con selector de emoji, caducidad y borrado. La ventana sigue abierta hasta que Discord contesta y enseña el error si lo rechaza.
+- Editor del perfil propio, principal o por servidor: nombre, pronombres, avatar, banner, color y «About me», con vista previa, contador y aviso de cambios sin guardar. Lo que exige Nitro sale desactivado y lo dice.
+- Perfiles de otras personas en tarjeta, panel lateral de los mensajes directos y ventana completa: banner, insignias, roles, actividad, nota privada, cuentas enlazadas, amigos y servidores en común.
+- Amigos: enviar solicitudes, aceptar, rechazar, cancelar, eliminar, bloquear y desbloquear. Página de solicitudes con las recibidas, las enviadas, las de mensajes y el spam. Apodos que solo ves tú.
+- Ajustes rehechos: 19 páginas con buscador. Entre los nuevos: notificaciones de escritorio, vistas previas de enlaces, acortar mensajes largos, dividir los de más de 2000 caracteres, quitar el rastreo de los enlaces, no avisar al responder, formato de fecha, fuente, inicio con el sistema, ausente automático, modo streamer y grabar atajos pulsando las teclas.
+- Cuentas enlazadas y aplicaciones autorizadas: ver, mostrar en el perfil, desvincular y retirar el acceso.
+- Lo que necesita algo que Bloodycord no tiene (audio, plugins, actualizaciones, bandeja) sale desactivado y explica qué falta.
+- Discord puede pedir un CAPTCHA al añadir a alguien. Bloodycord no lo resuelve: indica que se haga en el cliente oficial.
+
+Probado con datos de prueba, un servidor local que imita a Discord y la ventana en una pantalla virtual. **Sin probar** con una cuenta real de Discord, ni las notificaciones y el inicio automático en un escritorio real.
+
 ## v0.0.6-alpha · 30/12/2026
 
 **Cuenta de Discord (solo Linux)**

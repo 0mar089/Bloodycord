@@ -1,0 +1,107 @@
+/// Friend requests and message requests that wait for an answer.
+namespace bloodycord
+
+pub fn requests(s: AppState, t: Chrome, mut v: ui.View<Action>) {
+    let header = v.style(ui.Style { bg: .Some(t.base), pad: ui.Insets { left: 16.0, right: 16.0 } })
+    v.row("requests-header", ui.Box { h: .Fixed(49.0), style: header, align: .Center, gap: 8.0 }) { mut v =>
+        icon(mut v, "mark", .Inbox, 22.0, t.channel_read)
+        line_text(mut v, "title", "Requests", .Fill, t.ink, 16.0, FACE_SEMIBOLD, 20.0)
+        push_button(mut v, "add", "Add Friend", .Primary, .Hug, 32.0, .None, true, t, .FriendTab(4))
+    }
+    rule(mut v, "requests-rule", t)
+    let received = people_with(s, [3i64], "")
+    let sent = people_with(s, [4i64], "")
+    let spam = people_with(s, [5i64], "")
+    let letters = waiting_channels(s, 1)
+    let junk = waiting_channels(s, 2)
+    if received.is_empty() && sent.is_empty() && spam.is_empty() && letters.is_empty() && junk.is_empty() {
+        v.col("no-requests", ui.Box { h: .Fill, align: .Center, justify: .Center, gap: 12.0 }) { mut v =>
+            icon(mut v, "mark", .Inbox, 48.0, t.faint)
+            line_text(mut v, "text", "No requests", .Hug, t.muted, 16.0, FACE_SEMIBOLD, 20.0)
+        }
+        return
+    }
+    let body = v.style(ui.Style { pad: ui.Insets { left: 16.0, right: 16.0, top: 8.0, bottom: 16.0 } })
+    v.scroll("request-list", ui.Box { h: .Fill, style: body }) { mut v =>
+        v.col("request-rows", ui.Box { gap: 2.0 }) { mut v =>
+            if !received.is_empty() || !letters.is_empty() {
+                request_title(mut v, "received", "Requests — ${received.len() + letters.len()}", t)
+                for one in received { person_request(s, one, t, mut v) }
+                for one in letters { letter_request(s, one, t, mut v) }
+            }
+            if !sent.is_empty() {
+                request_title(mut v, "sent", "Sent — ${sent.len()}", t)
+                for one in sent { person_request(s, one, t, mut v) }
+            }
+            if !spam.is_empty() || !junk.is_empty() {
+                let style = list_row_style(mut v, t, false)
+                v.row("spam-title", ui.Box { h: .Fixed(36.0), style, align: .Center, gap: 6.0 }) { mut v =>
+                    v.on_click(.People(.Spam))
+                    v.describe_label("${if s.people.spam_open { "Hide" } else { "Show" }} likely spam")
+                    icon(mut v, "mark", if s.people.spam_open { .ChevronDown } else { .ChevronRight }, 14.0, t.muted)
+                    eyebrow(mut v, "name", "Spam — ${spam.len() + junk.len()}", t)
+                }
+                if s.people.spam_open {
+                    for one in spam { person_request(s, one, t, mut v) }
+                    for one in junk { letter_request(s, one, t, mut v) }
+                }
+            }
+        }
+    }
+}
+
+fn request_title(mut v: ui.View<Action>, key: str, text: str, t: Chrome) {
+    let inset = v.style(ui.Style { pad: ui.Insets { left: 10.0 } })
+    v.row("title-${key}", ui.Box { h: .Fixed(36.0), style: inset, align: .Center }) { mut v => eyebrow(mut v, "text", text, t) }
+}
+
+fn request_style(mut v: ui.View<Action>, t: Chrome) -> ui.StyleId {
+    v.style(ui.Style { bg: .Some(ui.Color.clear()), hover_bg: .Some(t.row_hover), radius: 10.0, pad: ui.Insets.all(10.0) })
+}
+
+/// The second line: what failed, or what the request is.
+fn request_detail(s: AppState, mut v: ui.View<Action>, id: i64, text: str, t: Chrome) {
+    let problem = s.people.failed.lookup(id) ?? ""
+    if problem.is_empty() { line_text(mut v, "detail", clip_text(text, 110), .Fill, t.muted, 13.0, FACE_REGULAR, 18.0) }
+    else { line_text(mut v, "problem", problem, .Fill, rgb(bloodycord.tokens.DO_NOT_DISTURB), 13.0, FACE_REGULAR, 18.0) }
+}
+
+fn person_request(s: AppState, one: CachedPerson, t: Chrome, mut v: ui.View<Action>) {
+    let id = one.id
+    let busy = s.people.busy.contains(id)
+    let style = request_style(mut v, t)
+    v.row("request-${id}", ui.Box { h: .Fixed(60.0), style, align: .Center, gap: 12.0 }) { mut v =>
+        if id > 2 { v.on_click(.Profile(id)); v.on_right_click(.People(.Menu(id))) }
+        v.describe_label(one.name)
+        plain_avatar(mut v, "face", one.name, face_picture(s, person_avatar(s, id), FACE_PX), 40.0, "", t.base, t, id)
+        v.col("texts", ui.Box {}) { mut v =>
+            line_text(mut v, "name", clip_text(one.name, 40), .Fill, t.ink, 16.0, FACE_SEMIBOLD, 20.0)
+            let what = if one.relation == 4 { "Waiting for an answer" } else { "Wants to be your friend" }
+            request_detail(s, mut v, id, if one.username.is_empty() { what } else { "${one.username} · ${what}" }, t)
+        }
+        if one.relation == 4 { push_button(mut v, "cancel", if busy { "Canceling…" } else { "Cancel" }, .Plain, .Hug, 28.0, .Some(.Close), !busy, t, .People(.Change(id, .Remove))) }
+        else {
+            push_button(mut v, "accept", if busy { "Wait…" } else { "Accept" }, .Primary, .Hug, 28.0, .Some(.Check), !busy, t, .People(.Change(id, .Accept)))
+            push_button(mut v, "ignore", "Ignore", .Plain, .Hug, 28.0, .Some(.Close), !busy, t, .People(.Change(id, .Remove)))
+        }
+    }
+}
+
+/// A conversation that somebody unknown started.
+fn letter_request(s: AppState, channel: bloodycord.models.CachedChannel, t: Chrome, mut v: ui.View<Action>) {
+    let id = channel.id
+    let busy = s.people.busy.contains(id)
+    let style = request_style(mut v, t)
+    v.row("letter-${id}", ui.Box { h: .Fixed(60.0), style, align: .Center, gap: 12.0 }) { mut v =>
+        v.on_click(.Channel(id))
+        v.describe_label("Read the message from ${channel.name}")
+        plain_avatar(mut v, "face", channel.name, face_picture(s, channel.icon, FACE_PX), 40.0, "", t.base, t, id)
+        v.col("texts", ui.Box {}) { mut v =>
+            line_text(mut v, "name", clip_text(channel.name, 40), .Fill, t.ink, 16.0, FACE_SEMIBOLD, 20.0)
+            let said = plain_text(s.previews.lookup(id) ?? "")
+            request_detail(s, mut v, id, if said.is_empty() { "Message request" } else { said }, t)
+        }
+        push_button(mut v, "accept", if busy { "Wait…" } else { "Accept" }, .Primary, .Hug, 28.0, .Some(.Check), !busy, t, .People(.Answer(id, true)))
+        push_button(mut v, "ignore", "Ignore", .Plain, .Hug, 28.0, .Some(.Close), !busy, t, .People(.Answer(id, false)))
+    }
+}

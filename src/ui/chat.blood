@@ -15,14 +15,16 @@ pub fn chat(s: AppState, t: Chrome, mut v: ui.View<Action>) {
                     composer(s, t, mut v)
                 }
             }
-            if roster { members(s, t, mut v) }
+            if roster {
+                if channel_kind(s, s.channel) == "dm" { profile_side(s, t, mut v) } else { members(s, t, mut v) }
+            }
         }
     }
 }
 
-/// One-to-one conversations have no member list.
+/// The panel on the right: the members, or the other person's profile in a one-to-one conversation.
 pub fn roster_open(s: AppState, width: f32) -> bool {
-    s.members && width >= 1000.0 && channel_kind(s, s.channel) != "dm"
+    s.members && width >= 1000.0 && (channel_kind(s, s.channel) != "dm" || direct_person(s, s.channel) is .Some(_))
 }
 
 fn voice_stage(s: AppState, t: Chrome, mut v: ui.View<Action>) {
@@ -72,6 +74,7 @@ pub fn workspace_header(s: AppState, t: Chrome, mut v: ui.View<Action>) {
         v.row("tools", ui.Box { w: .Hug, align: .Center }) { mut v =>
             icon_button(mut v, "pins", .Pin, 20.0, "Pinned messages", t, s.panel == .Pins, .Open(.Pins))
             if kind != "dm" { members_button(s, t, mut v) }
+            else if direct_person(s, s.channel) is .Some(_) { icon_button(mut v, "side-profile", .IdCard, 20.0, if s.members { "Hide the profile" } else { "Show the profile" }, t, s.members, .Members) }
         }
         search_box(s, t, mut v)
     }
@@ -156,9 +159,9 @@ fn feed_rows(s: AppState, t: Chrome, mut v: ui.View<Action>) {
     }
     for i in 0..s.rows.len() {
         let row = s.rows[i]
-        if enabled(s, "ignore:${row.author_id}") { continue }
+        if enabled(s, "ignore:${row.author_id}") || (linked(s) && is_blocked(s, row.author_id) && option_on(s, "hide_blocked")) { continue }
         let new_day = i == 0 || local_day(s, s.rows[i - 1].timestamp) != local_day(s, row.timestamp)
-        if new_day { date_divider(mut v, t, row.id, local_day(s, row.timestamp)) }
+        if new_day { date_divider(s, mut v, t, row.id, local_day(s, row.timestamp)) }
         if s.unread == row.id { unread_divider(mut v, t) }
         let first = new_day || s.unread == row.id || starts_group(s.rows[i - 1], row)
         let last = i + 1 == s.rows.len() || local_day(s, s.rows[i + 1].timestamp) != local_day(s, row.timestamp) || s.unread == s.rows[i + 1].id || starts_group(row, s.rows[i + 1])
@@ -178,14 +181,8 @@ fn local_day(s: AppState, at: i64) -> i64 {
     if timestamp < 0 && timestamp % 86400 != 0 { days - 1 } else { days }
 }
 
-fn date_divider(mut v: ui.View<Action>, t: Chrome, id: i64, day: i64) {
-    let iso = std.time.format_date(std.time.civil_from_days(day))
-    let parts = iso.split("-")
-    let months: [str; 12] = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]
-    let month = std.num.parse_u64(parts[1]) catch { _ => 1u64 }
-    let number = std.num.parse_u64(parts[2]) catch { _ => 1u64 }
-    let date = "${number} ${months[month - 1]} ${parts[0]}"
-    divider_row(mut v, "date-${id}", date, t.line, t.muted)
+fn date_divider(s: AppState, mut v: ui.View<Action>, t: Chrome, id: i64, day: i64) {
+    divider_row(mut v, "date-${id}", long_date(s, day), t.line, t.muted)
 }
 
 fn unread_divider(mut v: ui.View<Action>, t: Chrome) {
@@ -210,17 +207,27 @@ fn divider_row(mut v: ui.View<Action>, key: str, text: str, line_color: ui.Color
     }
 }
 
+/// Half the space between two groups of messages.
+fn group_gap(s: AppState) -> f32 {
+    if enabled(s, "compact") { return 2.0 }
+    let space = std.num.parse_u64(preference(s, "group_space", "18")) catch { _ => 18u64 }
+    std.num.max(0.5, std.num.min(space, 24u64).to_f32() / 2.0)
+}
+
+fn no_faces(s: AppState) -> bool { enabled(s, "hide_avatars") || enabled(s, "compact") }
+
 /// Groups sit 18 px apart, and the messages inside one 1 px apart.
 pub fn message_row(s: AppState, msg: bloodycord.models.CachedMessage, first: bool, last: bool, t: Chrome, mut v: ui.View<Action>) {
     let id = msg.id
     let mentioned = msg.content.contains("@${person_name(s, 1)}")
     let bg = if s.highlight == id { ui.Color.mix_srgb(t.base, t.accent, 0.15) } else if mentioned { t.mention } else { ui.Color.clear() }
     let hot = s.hovered_message == id
+    let gap = group_gap(s)
     let line = v.style(ui.Style {
         bg: .Some(bg), hover_bg: .Some(if mentioned { t.mention } else { t.message_hover }),
-        pad: ui.Insets { left: 16.0, top: if first { 9.0 } else { 0.5 }, right: 48.0, bottom: if last { 9.0 } else { 0.5 } },
+        pad: ui.Insets { left: 16.0, top: if first { gap } else { 0.5 }, right: 48.0, bottom: if last { gap } else { 0.5 } },
     })
-    let hide_avatars = enabled(s, "hide_avatars")
+    let hide_avatars = no_faces(s)
     v.stack("message-${id}", ui.Box {}) { mut v =>
         v.row("line", ui.Box { gap: 16.0, style: line }) { mut v =>
             v.on_right_click(.Menu(id))
@@ -271,12 +278,15 @@ fn message_body(s: AppState, msg: bloodycord.models.CachedMessage, first: bool, 
     else {
         // The avatar column, padding and side panels leave this width for text.
         let side = (if s.sidebar_folded && !s.sidebar_open { 34.0 } else { bloodycord.tokens.SIDEBAR_W }) + (if roster_open(s, v.vp().w) { bloodycord.tokens.MEMBERS_W } else { 0.0 })
-        let width = std.num.max(160.0, v.vp().w - 72.0 - side - 48.0 - (if enabled(s, "hide_avatars") { 16.0 } else { 72.0 }))
+        let width = std.num.max(160.0, v.vp().w - 72.0 - side - 48.0 - (if no_faces(s) { 16.0 } else { 72.0 }))
         let (text, files) = split_files(msg.content)
-        let items = s.media.lookup(id) ?? []
+        let items = shown_media(s, id)
+        let long = text.len() > LONG_TEXT && s.expanded != id && option_on(s, "collapse_long")
+        if long { text = "${text[0..text.floor_char_boundary(LONG_TEXT / 2)]}…" }
         // The address of a picture that is already shown adds nothing.
         let bare = items.len() == 1 && (items[0].kind == "image" || items[0].kind == "gif") && items[0].page == text
         if !text.is_empty() && !bare { markdown_view(s, text, id, s.reveal == id, width, t, mut v) }
+        if long { link_text(mut v, "expand", "Show the whole message", t, .Expand(id)) }
         if !items.is_empty() { media_view(s, id, items, width, t, mut v) }
         else { for i in 0..files.len() { file_card(mut v, "file-${i}", files[i], "", "", t) } }
     }
@@ -284,6 +294,18 @@ fn message_body(s: AppState, msg: bloodycord.models.CachedMessage, first: bool, 
     let thread = std.num.parse_i64(preference(s, "thread:${id}", "0")) catch { _ => 0i64 }
     if thread != 0 { control(mut v, "thread", channel_name(s, thread), .Hug, t, false, .Channel(thread)) }
     reactions(s, id, t, mut v)
+}
+
+/// A longer text than this shows only its beginning.
+const LONG_TEXT: u64 = 1500
+
+/// What a message carries, without the cards of links when the settings turn them off.
+fn shown_media(s: AppState, id: i64) -> Vec<bloodycord.models.CachedMedia> {
+    let items = s.media.lookup(id) ?? []
+    if option_on(s, "link_previews") { return items }
+    let kept: Vec<bloodycord.models.CachedMedia> = []
+    for item in items { if item.kind != "embed" && item.kind != "card" { kept.push(item.clone()) } }
+    kept
 }
 
 /// The elbow that runs from the avatar to the message being answered.

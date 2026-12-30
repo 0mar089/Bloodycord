@@ -11,19 +11,19 @@ pub const DIRECT_SERVER: i64 = -1
 pub fn is_synced(id: i64) -> bool { id >= FIRST_SNOWFLAKE }
 
 @derive(Copy, Eq, Show)
-pub enum Relation { None, Friend, Blocked, Incoming, Outgoing }
+pub enum Relation { None, Friend, Blocked, Incoming, Outgoing, Spam }
 
 pub fn Relation.from_code(code: u64) -> Relation {
     match code { 1 => .Friend, 2 => .Blocked, 3 => .Incoming, 4 => .Outgoing, _ => .None }
 }
 
 pub fn Relation.code(r: Relation) -> i64 {
-    match r { .None => 0, .Friend => 1, .Blocked => 2, .Incoming => 3, .Outgoing => 4 }
+    match r { .None => 0, .Friend => 1, .Blocked => 2, .Incoming => 3, .Outgoing => 4, .Spam => 5 }
 }
 
 /// `avatar` and the other pictures are paths inside Discord's CDN, or empty.
 @derive(Eq, Show)
-pub struct Person { pub id: i64, pub name: str, pub avatar: str = "" }
+pub struct Person { pub id: i64, pub name: str, pub avatar: str = "", pub username: str = "" }
 @derive(Eq, Show)
 pub struct Friend { pub person: Person, pub relation: Relation }
 @derive(Eq, Show)
@@ -33,9 +33,12 @@ pub struct Channel {
     pub people: Vec<i64> = [],
     /// Id of the member list, for a server's channel.
     pub readers: str = "",
+    /// 1 for a message request and 2 for one that Discord takes for spam.
+    pub waiting: i64 = 0,
 }
+/// `color` is 0 when the role has none. `hoist` means that member lists show it apart.
 @derive(Eq, Show)
-pub struct Role { pub id: i64, pub name: str }
+pub struct Role { pub id: i64, pub name: str, pub color: u32 = 0, pub position: i64 = 0, pub hoist: bool = false }
 @derive(Eq, Show)
 pub struct Emote { pub id: i64, pub name: str, pub animated: bool }
 /// Format 1 is PNG, 2 APNG, 3 Lottie and 4 GIF.
@@ -89,6 +92,8 @@ pub enum Event {
     FriendSaved(Friend),
     FriendRemoved(i64),
     PersonSaved(Person),
+    /// The private note about a person.
+    MemoSaved { id: i64, text: str },
     PresencesSaved(Vec<Presence>),
     TypingStarted(Typing),
     MembersListed(ListUpdate),
@@ -121,10 +126,11 @@ fn bits_of(c: std.json.Cursor, key: str) -> u64 fails { std.json.Bad } {
 }
 
 pub fn person(c: std.json.Cursor) -> Person fails { std.json.Bad } {
+    let username = c.opt_str("username")? ?? ""
     let name = c.opt_str("global_name")? ?? ""
-    if name.is_empty() { name = c.opt_str("username")? ?? "Unknown user" }
+    if name.is_empty() { name = if username.is_empty() { "Unknown user" } else { username.clone() } }
     let id = id_of(c, "id")?
-    Person { id, name, avatar: picture(c, "avatar", "avatars", id)? }
+    Person { id, name, avatar: picture(c, "avatar", "avatars", id)?, username }
 }
 
 fn picture(c: std.json.Cursor, key: str, folder: str, id: i64) -> str fails { std.json.Bad } {
@@ -209,7 +215,8 @@ fn direct_channel(c: std.json.Cursor, people: Vec<Person>) -> Option<Channel> fa
     let icon = if kind == "group" { picture(c, "icon", "channel-icons", id)? } else if faces.is_empty() { "" } else { faces[0].clone() }
     // The newest conversation sorts first.
     let last = id_of(c, "last_message_id")?
-    .Some(Channel { id, server: DIRECT_SERVER, name, kind, position: -std.num.max(id, last), parent: 0, icon, people: ids })
+    let waiting: i64 = if c.bool_or("is_spam", false)? { 2 } else if c.bool_or("is_message_request", false)? { 1 } else { 0 }
+    .Some(Channel { id, server: DIRECT_SERVER, name, kind, position: -std.num.max(id, last), parent: 0, icon, people: ids, waiting })
 }
 
 /// The channel Discord returns when a direct message is opened.
@@ -263,6 +270,10 @@ fn can_view(a: Access, channel: std.json.Cursor) -> bool fails { std.json.Bad } 
     view
 }
 
+fn role_of(c: std.json.Cursor) -> Role fails { std.json.Bad } {
+    Role { id: id_of(c, "id")?, name: c.str_or("name", "Role")?, color: color_of(c, "color")? ?? 0, position: c.i64_or("position", 0)?, hoist: c.bool_or("hoist", false)? }
+}
+
 pub fn server(guild: std.json.Cursor, me: i64) -> Option<Server> fails { std.json.Bad } {
     if guild.bool_or("unavailable", false)? { return .None }
     let id = id_of(guild, "id")?
@@ -273,7 +284,7 @@ pub fn server(guild: std.json.Cursor, me: i64) -> Option<Server> fails { std.jso
     each<std.json.Bad>(guild, "roles") { role =>
         let role_id = id_of(role, "id")?
         if role_id == id { everyone_sees = (bits_of(role, "permissions")? & VIEW_CHANNEL) != 0 }
-        else if role.bool_or("hoist", false)? { roles.push(Role { id: role_id, name: role.str_or("name", "Role")? }) }
+        else { roles.push(role_of(role)?) }
     }?
     let around: Vec<Presence> = []
     presences(guild, "presences", mut around)?
@@ -291,6 +302,7 @@ pub fn server(guild: std.json.Cursor, me: i64) -> Option<Server> fails { std.jso
 
 fn friend(c: std.json.Cursor, people: Vec<Person>) -> Friend fails { std.json.Bad } {
     let relation = Relation.from_code(c.u64_or("type", 0)?)
+    if relation == .Incoming && c.bool_or("is_spam_request", false)? { relation = .Spam }
     if c.opt_field("user")? is .Some(user) { return Friend { person: person(user)?, relation } }
     let id = id_of(c, "user_id")?
     if id == 0 { id = id_of(c, "id")? }
@@ -483,6 +495,8 @@ pub fn dispatch(name: str, data: std.json.Cursor, me: i64) -> Option<Event> fail
         "RELATIONSHIP_ADD" | "RELATIONSHIP_UPDATE" => .Some(.FriendSaved(friend(data, [])?))
         "RELATIONSHIP_REMOVE" => .Some(.FriendRemoved(id_of(data, "id")?))
         "GUILD_MEMBER_ADD" | "GUILD_MEMBER_UPDATE" => .Some(.PersonSaved(person(data.field("user")?)?))
+        "USER_UPDATE" => .Some(.PersonSaved(person(data)?))
+        "USER_NOTE_UPDATE" => .Some(.MemoSaved { id: id_of(data, "id")?, text: data.opt_str("note")? ?? "" })
         "PRESENCE_UPDATE" => .Some(.PresencesSaved([presence(data)?]))
         "READY_SUPPLEMENTAL" => .Some(.PresencesSaved(merged_presences(data)?))
         "TYPING_START" => {
@@ -490,10 +504,7 @@ pub fn dispatch(name: str, data: std.json.Cursor, me: i64) -> Option<Event> fail
             if found.id == me || found.id == 0 { .None } else { .Some(.TypingStarted(found)) }
         }
         "GUILD_MEMBER_LIST_UPDATE" => .Some(.MembersListed(list_update(data)?))
-        "GUILD_ROLE_CREATE" | "GUILD_ROLE_UPDATE" => {
-            let role = data.field("role")?
-            .Some(.RoleSaved(Role { id: id_of(role, "id")?, name: role.str_or("name", "Role")? }))
-        }
+        "GUILD_ROLE_CREATE" | "GUILD_ROLE_UPDATE" => .Some(.RoleSaved(role_of(data.field("role")?)?))
         "USER_SETTINGS_UPDATE" | "USER_SETTINGS_PROTO_UPDATE" => .Some(.SettingsChanged)
         _ => .None
     }

@@ -1,0 +1,227 @@
+/// Friends, friend requests, blocked people and message requests: what the screens keep between
+/// frames and what their buttons do.
+namespace bloodycord
+
+pub struct People {
+    /// Text of the search boxes, and of the field that sends a request.
+    pub filter: str = "",
+    pub name: str = "",
+    /// Username on its way to Discord, the last one that arrived, and why the last one failed.
+    pub sending: str = "",
+    pub sent: str = "",
+    pub error: str = "",
+    /// Person or conversation whose button waits for Discord, and why the last press failed.
+    pub busy: Map<i64, bool> = Map.new(),
+    pub failed: Map<i64, str> = Map.new(),
+    pub spam_open: bool = false,
+}
+
+pub enum PeopleAct {
+    Filter(str), Name(str), Invite, Change(i64, bloodycord.social.Change), Answer(i64, bool), Spam, Menu(i64), Nickname(i64),
+}
+
+/// Relation of a person: 0 nobody, 1 friend, 2 blocked, 3 asked us, 4 asked by us, 5 asked us as spam.
+pub fn relation_of(s: AppState, id: i64) -> i64 {
+    if linked(s) {
+        for friend in s.friends { if friend.id == id { return friend.relation } }
+        return 0
+    }
+    if enabled(s, "ignore:${id}") { return 2 }
+    let fallback = match id { 100 | 101 | 102 | 200 => "1", 201 => "3", _ => "0" }
+    std.num.parse_i64(preference(s, "relation:${id}", fallback)) catch { _ => 0i64 }
+}
+
+pub fn is_me(s: AppState, id: i64) -> bool { id == 1 || (linked(s) && id == s.me) }
+
+/// The username under a display name, or an empty text. Streamer mode hides the own one.
+pub fn shown_handle(s: AppState, id: i64) -> str {
+    if is_me(s, id) && enabled(s, "streamer") { return "Hidden by streamer mode" }
+    if !linked(s) { return if id == 1 { "omar" } else if id >= 100 && id <= 201 { std.text.ascii_lower_str(person_name(s, id)) } else { "" } }
+    s.handles.lookup(if id == 1 { s.me } else { id }) ?? ""
+}
+
+const DEMO_PEOPLE: [i64; 5] = [100, 101, 102, 200, 201]
+
+/// Everybody with one of these relations, sorted by name and narrowed by the search box.
+pub fn people_with(s: AppState, relations: Vec<i64>, filter: str) -> Vec<CachedPerson> {
+    let out: Vec<CachedPerson> = []
+    if linked(s) { for friend in s.friends { if relations.contains(friend.relation) { out.push(friend.clone()) } } }
+    else {
+        for id in DEMO_PEOPLE {
+            let relation = relation_of(s, id)
+            if relations.contains(relation) { out.push(CachedPerson { id, name: person_name(s, id), relation, username: shown_handle(s, id) }) }
+        }
+        let sent = preference(s, "friend_request", "")
+        if relations.contains(4) && !sent.is_empty() { out.push(CachedPerson { id: 2, name: sent, relation: 4 }) }
+    }
+    let wanted = std.text.ascii_lower_str(filter.trim())
+    let kept: Vec<CachedPerson> = []
+    for one in out {
+        if wanted.is_empty() || std.text.ascii_lower_str(one.name).contains(wanted) || std.text.ascii_lower_str(one.username).contains(wanted) { kept.push(one.clone()) }
+    }
+    kept
+}
+
+pub fn is_around(s: AppState, id: i64) -> bool { let status = member_status(s, id); !status.is_empty() && status != "Offline" }
+
+/// The other person of a one-to-one conversation.
+pub fn direct_person(s: AppState, channel: i64) -> Option<i64> {
+    if !linked(s) { return match channel { -1 => .Some(100), -2 => .Some(101), _ => .None } }
+    let people = s.around.people.lookup(channel) ?? []
+    if people.len() == 1 && channel_kind(s, channel) == "dm" { .Some(people[0]) } else { .None }
+}
+
+/// The open conversation with a person, or 0.
+pub fn direct_with(s: AppState, id: i64) -> i64 {
+    if !linked(s) { return match id { 100 => -1, 101 => -2, _ => 0 } }
+    for channel in s.channels {
+        if channel.channel_type != "dm" || channel.server_id != -1 { continue }
+        let people = s.around.people.lookup(channel.id) ?? []
+        if people.len() == 1 && people[0] == id { return channel.id }
+    }
+    0
+}
+
+/// Opens the conversation with a person, asking Discord for it when this device does not know it.
+pub fn message_person(id: i64, s: AppState) -> Action {
+    let known = direct_with(s, id)
+    if known != 0 { .Channel(known) } else { .OpenDm(id) }
+}
+
+pub fn waiting_channels(s: AppState, kind: i64) -> Vec<bloodycord.models.CachedChannel> {
+    let out: Vec<bloodycord.models.CachedChannel> = []
+    for channel in s.channels { if channel.waiting == kind { out.push(channel.clone()) } }
+    out
+}
+
+/// Requests that wait for an answer, for the count beside "Requests".
+pub fn request_count(s: AppState) -> i64 { (people_with(s, [3i64], "").len() + waiting_channels(s, 1).len()).to_i64() }
+
+fn begin(mut s: AppState, id: i64) -> bool {
+    if s.people.busy.contains(id) { return false }
+    s.people.failed.remove(id)
+    if !s.online { s.people.failed.insert(id, "Offline. Nothing was changed."); return false }
+    s.people.busy.insert(id, true)
+    true
+}
+
+pub fn change_people(mut s: AppState, move act: PeopleAct) needs { sql.Db } fails { sql.Error } {
+    match move act {
+        .Filter(text) => s.people.filter = move text
+        .Name(text) => { s.people.name = move text; s.people.error = ""; s.people.sent = "" }
+        .Spam => s.people.spam_open = !s.people.spam_open
+        .Menu(id) => { s.selected = id; s.panel = .PersonMenu }
+        .Nickname(id) => { s.selected = id; s.input = preference(s, "nickname:${id}", ""); s.panel = .Nickname }
+        .Invite => {
+            let name = s.people.name.trim()
+            if name.starts_with("@") { name = name[1..name.len()].clone() }
+            if name.is_empty() || !s.people.sending.is_empty() { return }
+            s.people.sent = ""
+            s.people.error = invite_problem(s, name)
+            if !s.people.error.is_empty() { return }
+            if !linked(s) {
+                save_pref(mut s, "friend_request", name)?
+                s.people.name = ""
+                s.people.sent = name
+                return
+            }
+            if !s.online { s.people.error = "Offline. Nothing was sent."; return }
+            s.people.sending = name.clone()
+            s.outbox.push(.Social(.Invite(name)))
+        }
+        .Change(id, change) => {
+            s.profiles.menu = false
+            if s.panel == .PersonMenu { s.panel = s.under }
+            if is_me(s, id) { return }
+            if linked(s) { if begin(mut s, id) { s.outbox.push(.Social(.Relate { id, change })) }; return }
+            if id == 2 { save_pref(mut s, "friend_request", "")?; return }
+            save_pref(mut s, "ignore:${id}", if change == .Block { "1" } else { "0" })?
+            save_pref(mut s, "relation:${id}", match change { .Accept => "1", .Request => "4", _ => "0" })?
+        }
+        .Answer(channel, accept) => if linked(s) && begin(mut s, channel) { s.outbox.push(.Social(.AnswerRequest { channel, accept })) }
+    }
+}
+
+/// What Discord would refuse anyway, said without asking it.
+pub fn invite_problem(s: AppState, name: str) -> str {
+    if name.contains("#") { return "Discord no longer uses numbers after #. Enter the username alone." }
+    for i in 0..name.len() { if name.byte(i) <= 32 { return "A username has no spaces. The display name doesn't work here." } }
+    let lower = std.text.ascii_lower_str(name)
+    if lower == std.text.ascii_lower_str(shown_handle(s, 1)) { return "That is your own username." }
+    for friend in people_with(s, [1i64, 2, 3, 4, 5], "") {
+        if friend.username.is_empty() || std.text.ascii_lower_str(friend.username) != lower { continue }
+        return match friend.relation {
+            1 => "You and ${friend.name} are already friends."
+            2 => "You blocked ${friend.name}. Unblock them first."
+            4 => "You already sent ${friend.name} a request."
+            _ => "${friend.name} already sent you a request. Accept it in Requests."
+        }
+    }
+    ""
+}
+
+/// Discord did what was asked. Its Gateway repeats most of this, in no fixed order.
+fn relation_changed(mut s: AppState, id: i64, change: bloodycord.social.Change) needs { sql.Db } fails { sql.Error } {
+    let relation: i64 = match change { .Request => 4, .Accept => 1, .Remove => 0, .Block => 2 }
+    let now = relation_of(s, id)
+    if change == .Request && (now == 1 || now == 4) { return }
+    let name = person_name(s, id)
+    let _ = sql"INSERT INTO people(id,name,relation) VALUES($id,$name,$relation) ON CONFLICT(id) DO UPDATE SET relation=excluded.relation".exec()?
+    load_people(mut s)?
+}
+
+fn apply_reply(mut s: AppState, reply: bloodycord.social.Reply) needs { sql.Db } fails { sql.Error } {
+    match reply {
+        .Done(ask) => match ask {
+            .Relate { id, change } => { s.people.busy.remove(id); relation_changed(mut s, id, change)? }
+            .Invite(name) => {
+                s.people.sending = ""
+                s.people.sent = name.clone()
+                if s.people.name.trim() == name || s.people.name.trim() == "@${name}" { s.people.name = "" }
+            }
+            .AnswerRequest { channel, accept } => {
+                s.people.busy.remove(channel)
+                if accept { let _ = sql"UPDATE channels SET waiting=0 WHERE id=$channel".exec()? }
+                else { sql.tx_write<()>() { mut tx => drop_channel(tx, channel)? }? }
+                reload(mut s)?
+            }
+            .Memo { id, text } => note_memo(mut s, id, text)
+            .ShowLink { kind, id, shown } => { for i in 0..s.options.links.len() { if s.options.links[i].kind == kind && s.options.links[i].id == id { s.options.links[i].on_profile = shown } }; s.options.waiting = "" }
+            .DropLink { kind, id } => {
+                let left: Vec<bloodycord.discord.Linked> = []
+                for link in s.options.links { if link.kind != kind || link.id != id { left.push(link.clone()) } }
+                s.options.links = left
+                s.options.waiting = ""
+            }
+            .DropGrant(id) => {
+                let left: Vec<bloodycord.discord.Grant> = []
+                for grant in s.options.grants { if grant.id != id { left.push(grant.clone()) } }
+                s.options.grants = left
+                s.options.waiting = ""
+            }
+            _ => ()
+        }
+        .Failed { ask, reason } => match ask {
+            .Relate { id, .. } => { s.people.busy.remove(id); s.people.failed.insert(id, reason.clone()); if s.panel != .Friends { s.info = reason.clone() } }
+            .Invite(_) => { s.people.sending = ""; s.people.error = reason.clone() }
+            .AnswerRequest { channel, .. } => { s.people.busy.remove(channel); s.people.failed.insert(channel, reason.clone()) }
+            .Profile { id, server } => { let key = "${id}:${server}"; s.profiles.busy.remove(key); s.profiles.failed.insert(key, reason.clone()) }
+            .Memo { .. } => s.info = "The note was not saved. ${reason}"
+            .Save { .. } => { s.editor.busy = false; s.editor.error = reason.clone() }
+            .Links => { s.options.asked = false; s.options.error = reason.clone() }
+            _ => { s.options.waiting = ""; s.options.error = reason.clone() }
+        }
+        .Profile(found) => {
+            keep_profile(mut s, found)?
+            // The settings page was waiting for this one.
+            if found.who.id == s.me && !s.editor.ready && s.editor.server == found.member.server { start_editor(mut s, found.member.server) }
+        }
+        .Saved(found) => {
+            keep_profile(mut s, found)?
+            s.editor.busy = false
+            if s.editor.server == found.member.server { start_editor(mut s, found.member.server) }
+        }
+        .Links { links, grants } => { s.options.links = links.clone(); s.options.grants = grants.clone(); s.options.ready = true; s.options.asked = false; s.options.error = "" }
+        .Page(page) => { s.options.waiting = ""; s.options.page = page.clone() }
+    }
+}

@@ -25,8 +25,8 @@ pub fn headless_render(args: [str]) -> u8 needs { sql.Db, std.sys.Stdio, std.sys
         return 2u8
     }
     defer win.close()
-    load_fonts(mut win)
-    if !render_to(mut win, mut state, args[1], frames)? {
+    load_fonts(mut win, "")
+    if !render_to(mut win, mut state, args[1], frames, 1280.0, 800.0)? {
         std.sys.Stdio.eprintln("Could not write the offscreen PNG.")
         return 2u8
     }
@@ -34,8 +34,8 @@ pub fn headless_render(args: [str]) -> u8 needs { sql.Db, std.sys.Stdio, std.sys
 }
 
 /// Draws `state` offscreen, with the timeline settled, and writes a PNG.
-pub fn render_to(mut win: ui.Window, mut state: AppState, path: str, frames: u64) -> bool needs { sql.Db, ui.WindowHost, std.sys.Fs, bloodycord.assets.Native } fails { sql.Error } {
-    let scene = ui.Scene.new<Action>(1280.0, 800.0)
+pub fn render_to(mut win: ui.Window, mut state: AppState, path: str, frames: u64, w: f32, h: f32) -> bool needs { sql.Db, ui.WindowHost, std.sys.Fs, bloodycord.assets.Native } fails { sql.Error } {
+    let scene = ui.Scene.new<Action>(w, h)
     let memo = ScrollMemo {}
     for _i in 0..frames + 1 {
         scene.invalidate()

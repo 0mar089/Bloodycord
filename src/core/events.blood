@@ -1,7 +1,7 @@
 namespace bloodycord
 
 @derive(Copy, Eq)
-pub enum Panel { Chat, Friends, Settings, Search, Pins, Inbox, Switcher, Profile, Menu, Delete, Create, Help, Browse, Events, Discovery, ServerSettings, ChannelSettings, RailMenu, Peek }
+pub enum Panel { Chat, Friends, Settings, Search, Pins, Inbox, Switcher, Profile, Menu, Delete, Create, Help, Browse, Events, Discovery, ServerSettings, ChannelSettings, RailMenu, Peek, PersonMenu, Nickname, FullProfile }
 
 @derive(Copy, Eq)
 pub enum Picker { Closed, Emoji, Gif, Sticker }
@@ -11,9 +11,11 @@ pub enum Action {
     ToggleSidebar, SidebarHover(bool), SidebarHoverElapsed(u64, bool), MessageHover(i64, bool),
     Draft(str), Insert(str), Send, Page(i64), Jump(i64), Present, LoadOlder, OpenDm(i64), Members, MemberFilterToggle, MemberFilter(str),
     Pick(Picker), PickerFilter(str), PickEmoji(str), PickerJump(u64), SendSticker(i64), SendGif(u64), GifSearch(str), Attach, Unattach(u64), ViewPicture(i64, u64), ComposerTools, Preview, Query(str), SearchPage(i64), SortSearch,
-    Menu(i64), Reply(i64), Edit(i64), Pin(i64), Delete(i64), Forward(i64), React(i64, str), Reveal(i64), Unread(i64),
-    Profile(i64), FriendTab(u64), Settings(u64), Pref(str, str), Theme(u64), TryTheme(u64), RestoreTheme, ThemeExpired(u64),
-    Voice(i64), Stub(str), StartMock, Tick(u64), Refresh, Focus, Input(str), AddFriend, Create(str), Confirm, Vote(i64, u64), ChooseFile, FlushEffects,
-    Account, AccountStates, SetStatus(str), NoteOpen, NoteText(str), NoteClear(u64), NoteSave(str),
+    Menu(i64), Reply(i64), Edit(i64), Pin(i64), Delete(i64), Forward(i64), React(i64, str), Reveal(i64), Expand(i64), Unread(i64),
+    Profile(i64), FriendTab(u64), Settings(Section), FullProfile(i64, u64), Reconnect, Device(u64),
+    People(PeopleAct), Person(ProfileAct), Editor(EditAct), Options(OptionAct),
+    Pref(str, str), Theme(u64), TryTheme(u64), RestoreTheme, ThemeExpired(u64),
+    Voice(i64), Stub(str), StartMock, Tick(u64), Refresh, Focus, Input(str), Create(str), Confirm, Vote(i64, u64), ChooseFile, FlushEffects,
+    Account, AccountStates, SetStatus(str), NoteOpen, NoteText(str), NoteClear(u64), NoteReset, NoteDrop, NoteSave,
     Copy(str), OpenPage(str), ReadServer(i64), RailMenu(i64), ToggleFolder, SwapServers(i64, i64), MoveToFolder(i64), ChannelSettings(i64), Peek(i64),
 }

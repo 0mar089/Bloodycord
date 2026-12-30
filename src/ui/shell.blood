@@ -9,18 +9,22 @@ pub fn shell(s: AppState, mut v: ui.View<Action>) {
         v.row("body", ui.Box { h: .Fill, style: under_bar }) { mut v =>
             server_rail(s, t, mut v)
             channel_sidebar(s, t, mut v)
-            if s.panel == .Friends || s.channel == 0 {
+            if s.panel == .Friends || s.channel == 0 || (s.panel != .Chat && s.under == .Friends) {
                 v.col("people", ui.Box { h: .Fill }) { mut v => friends(s, t, mut v) }
             } else {
                 chat(s, t, mut v)
             }
         }
         account_card(s, t, mut v)
-        if s.picker != .Closed && s.channel != 0 { picker_popout(s, t, mut v) }
+        if s.picker != .Closed && s.channel != 0 && !s.note_open { picker_popout(s, t, mut v) }
         if s.panel == .Profile { profile_popout(s, t, mut v) }
         else if s.panel != .Chat && s.panel != .Friends { overlay(s, t, mut v) }
         if s.account { account_popover(s, t, mut v) }
-        if s.note_open { note_dialog(s, t, mut v) }
+        if s.device != 0 { device_popover(s, t, mut v) }
+        if s.note_open {
+            note_dialog(s, t, mut v)
+            if s.picker != .Closed { picker_popout(s, t, mut v) }
+        }
         title_bar(s, t, mut v)
         if s.viewing is .Some(_) { picture_viewer(s, t, mut v) }
         if !s.info.is_empty() { toast(s, t, mut v) }
@@ -228,16 +232,17 @@ fn direct_messages(s: AppState, t: Chrome, mut v: ui.View<Action>) {
         line_text(mut v, "hint", "Find or start a conversation", .Fill, t.muted, 13.0, FACE_REGULAR, 18.0)
     }
     v.spacer("switch-gap", .Fill, .Fixed(6.0))
-    nav_row(mut v, "friends", .Members, tr(s, .Friends), s.panel == .Friends, t, .Home)
-    if !linked(s) { nav_row(mut v, "requests", .Inbox, "Requests", false, t, .FriendTab(2)) }
+    let home = s.panel == .Friends || (s.panel != .Chat && s.under == .Friends)
+    nav_row(mut v, "friends", .Members, tr(s, .Friends), home && s.friend_tab != 2, 0, t, .Home)
+    nav_row(mut v, "requests", .Inbox, "Requests", home && s.friend_tab == 2, request_count(s), t, .FriendTab(2))
     v.spacer("nav-gap", .Fill, .Fixed(6.0))
     for channel in s.channels {
-        if channel.server_id < 0 { channel_button(s, channel, t, mut v) }
+        if channel.server_id < 0 && channel.waiting == 0 { channel_button(s, channel, t, mut v) }
     }
 }
 
 /// Friends and Requests, taller than a channel.
-fn nav_row(mut v: ui.View<Action>, key: str, which: Icon, name: str, active: bool, t: Chrome, move action: Action) {
+fn nav_row(mut v: ui.View<Action>, key: str, which: Icon, name: str, active: bool, count: i64, t: Chrome, move action: Action) {
     let style = list_row_style(mut v, t, active)
     v.row(key, ui.Box { h: .Fixed(bloodycord.tokens.NAV_ROW_H), style, align: .Center, gap: 12.0 }) { mut v =>
         v.on_click(move action)
@@ -245,6 +250,7 @@ fn nav_row(mut v: ui.View<Action>, key: str, which: Icon, name: str, active: boo
         let color = if active { t.channel_open } else { t.nav_read }
         v.row("slot", ui.Box { w: .Fixed(32.0), h: .Fixed(24.0), align: .Center, justify: .Center }) { mut v => icon(mut v, "kind", which, 20.0, color) }
         line_text(mut v, "name", name, .Fill, color, 15.0, FACE_MEDIUM, 20.0)
+        if count > 0 { count_badge(mut v, "waiting", count, t) }
     }
 }
 
@@ -257,6 +263,7 @@ fn direct_row(s: AppState, channel: bloodycord.models.CachedChannel, tone: Tone,
     let style = list_row_style(mut v, t, tone == .Open)
     v.row(key, ui.Box { h: .Fixed(bloodycord.tokens.DM_ROW_H), style, align: .Center, gap: 12.0 }) { mut v =>
         v.on_click(.Channel(id))
+        if kind == "dm" { if direct_person(s, id) is .Some(other) { v.on_right_click(.People(.Menu(other))) } }
         v.describe_label(channel.name)
         let ring = if tone == .Open { t.selected } else if hot { t.row_hover } else { t.sidebar }
         let status = direct_status(s, id)
@@ -296,48 +303,6 @@ fn voice_panel(s: AppState, t: Chrome, mut v: ui.View<Action>) {
         icon_button(mut v, "disconnect", .Hangup, 20.0, "Disconnect", t, false, .Voice(0))
     }
     rule(mut v, "voice-rule", t)
-}
-
-/// Floats over the bottom of the rail and the sidebar.
-fn account_card(s: AppState, t: Chrome, mut v: ui.View<Action>) {
-    let inset = bloodycord.tokens.USER_PANEL_INSET
-    let sliver = s.sidebar_folded && !s.sidebar_open
-    let place = v.style(ui.Style { blocks_input: false, pad: ui.Insets { left: inset, bottom: inset } })
-    let width = bloodycord.tokens.RAIL_W + (if sliver { 34.0 } else { bloodycord.tokens.SIDEBAR_W }) - inset * 2.0
-    v.col("account-place", ui.Box { w: .Fixed(width + inset), h: .Fill, style: place, justify: .End }) { mut v => user_panel(s, sliver, t, mut v) }
-}
-
-fn user_panel(s: AppState, sliver: bool, t: Chrome, mut v: ui.View<Action>) {
-    let style = v.style(ui.Style { overlay: true, bg: .Some(t.user_panel), border: .Some(t.outline), border_w: 1.0, radius: 8.0, pad: ui.Insets.xy(8.0, 0.0) })
-    v.row("account", ui.Box { h: .Fixed(bloodycord.tokens.USER_PANEL_H), style, align: .Center, gap: 8.0 }) { mut v =>
-        let me = person_name(s, 1)
-        let known = member_status(s, 1)
-        let status = if known.is_empty() { "Offline" } else { known }
-        // A clear background makes the whole box take clicks.
-        let open_card = surface(mut v, ui.Color.clear(), 0.0, 0.0)
-        v.stack("my-face", ui.Box { w: .Fixed(40.0), h: .Fixed(40.0), style: open_card }) { mut v =>
-            v.on_click(.Account)
-            v.describe_label("${me}: ${status_label(status)}")
-            plain_avatar(mut v, "face", me, face_picture(s, person_avatar(s, 1), FACE_PX), 40.0, status, t.user_panel, t, 1)
-        }
-        if sliver { return }
-        v.col("identity", ui.Box { style: open_card }) { mut v =>
-            v.on_click(.Account)
-            v.describe_label("Account and status")
-            line_text(mut v, "me", me, .Fill, t.ink, 15.0, FACE_BOLD, 19.0)
-            let note = if known.is_empty() { "" } else { member_note(s, 1) }
-            note_line(s, mut v, "presence", if note.is_empty() { status_label(status) } else { note }, 22, t.muted, 13.0, 17.0)
-        }
-        let muted = enabled(s, "muted")
-        let deafened = enabled(s, "deafened")
-        v.row("account-tools", ui.Box { w: .Hug, align: .Center }) { mut v =>
-            icon_button(mut v, "mute", if muted { .MicOff } else { .Mic }, 20.0, if muted { "Unmute microphone" } else { "Mute microphone" }, t, false,
-                .Pref("muted", if muted { "0" } else { "1" }))
-            icon_button(mut v, "deafen", if deafened { .HeadphonesOff } else { .Headphones }, 20.0, if deafened { "Undeafen" } else { "Deafen" }, t, false,
-                .Pref("deafened", if deafened { "0" } else { "1" }))
-            icon_button(mut v, "settings", .Settings, 20.0, tr(s, .Settings), t, false, .Settings(0))
-        }
-    }
 }
 
 fn voice_channel_people(s: AppState, id: i64, t: Chrome, mut v: ui.View<Action>) {

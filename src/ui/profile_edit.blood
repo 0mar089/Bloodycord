@@ -1,0 +1,212 @@
+/// Settings page of the own profile: the fields on the left and how it will look on the right.
+namespace bloodycord
+
+fn profiles_page(s: AppState, t: Chrome, mut v: ui.View<Action>) {
+    let e = s.editor
+    if linked(s) { server_choice(s, t, mut v) }
+    else { warning_line(mut v, "local", "This is the local demo's profile. It is saved only on this computer.", t) }
+    if e.server != 0 && !can_style(s) {
+        warning_line(mut v, "nitro", "Discord allows a server nickname to everybody, and the rest of a server profile only with Nitro.", t)
+    }
+    if !e.ready {
+        let failed = s.profiles.failed.lookup(profile_key(s, 1, e.server)) ?? ""
+        if !failed.is_empty() { warning_line(mut v, "failed", "Couldn't load your profile. ${failed}", t); push_button(mut v, "retry", "Try Again", .Plain, .Hug, 32.0, .Some(.Refresh), true, t, .Editor(.Server(e.server))) }
+        else if !s.online { warning_line(mut v, "offline", "Offline. Your profile can be edited when Discord answers again.", t) }
+        else { line_text(mut v, "wait", "Loading your profile…", .Fill, t.muted, 14.0, FACE_REGULAR, 18.0) }
+        return
+    }
+    let wide = v.vp().w >= 1100.0
+    v.row("profile-columns", ui.Box { gap: 32.0 }) { mut v =>
+        v.col("profile-fields", ui.Box { gap: 20.0 }) { mut v => profile_fields(s, t, mut v) }
+        if wide { v.col("profile-preview", ui.Box { w: .Fixed(CARD_W), gap: 8.0 }) { mut v =>
+            line_text(mut v, "title", "Preview", .Fill, t.ink, 14.0, FACE_SEMIBOLD, 18.0)
+            profile_sample(s, t, mut v)
+        } }
+    }
+    // Room for the bar that floats over the page.
+    if is_dirty(e) { v.spacer("bar-room", .Fill, .Fixed(64.0)) }
+}
+
+/// The line of "About me" that takes the keyboard.
+pub fn bio_line_id(s: AppState, line: u64) -> ui.Id {
+    ui.key("root").child("overlay").child("place").child("dialog").child("settings-main").child("settings-column").child("settings-scroll-${section_name(s, .Profiles)}")
+        .child("settings-content").child("profile-columns").child("profile-fields").child("bio-part").child("bio-box").child("bio-lines").child("bio-${line}")
+}
+
+/// Main profile, or the one for a server. The open server comes first, because that is the one people mean.
+fn server_choice(s: AppState, t: Chrome, mut v: ui.View<Action>) {
+    v.row("profile-kinds", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+        push_button(mut v, "main", "Main Profile", if s.editor.server == 0 { .Primary } else { .Plain }, .Hug, 32.0, .None, !s.editor.busy, t, .Editor(.Server(0)))
+        push_button(mut v, "servers", "Server Profiles", if s.editor.server != 0 { .Primary } else { .Plain }, .Hug, 32.0, .None, !s.editor.busy && !s.servers.is_empty(), t, .Editor(.Server(if s.editor.server != 0 { s.editor.server } else if s.server > 0 { s.server } else { first_server(s) })))
+    }
+    if s.editor.server == 0 { return }
+    let ground = v.style(ui.Style { bg: .Some(t.panel), border: .Some(t.edge), border_w: 1.0, radius: 8.0, pad: ui.Insets.all(6.0) })
+    v.scroll("server-list", ui.Box { max_h: 160.0, style: ground }) { mut v =>
+        v.col("server-rows", ui.Box { gap: 2.0 }) { mut v =>
+            for server in s.servers {
+                if server.id <= 0 { continue }
+                let style = list_row_style(mut v, t, server.id == s.editor.server)
+                v.row("server-${server.id}", ui.Box { h: .Fixed(34.0), style, align: .Center, gap: 10.0 }) { mut v =>
+                    v.on_click(.Editor(.Server(server.id)))
+                    v.describe_label("Profile in ${server.name}")
+                    plain_avatar(mut v, "face", server.name, face_picture(s, server.icon_url, FACE_PX), 24.0, "", t.panel, t, server.id)
+                    line_text(mut v, "name", clip_text(server.name, 48), .Fill, t.ink, 14.0, FACE_MEDIUM, 18.0)
+                }
+            }
+        }
+    }
+}
+
+fn first_server(s: AppState) -> i64 { for server in s.servers { if server.id > 0 { return server.id } }; 0 }
+
+fn edit_part(mut v: ui.View<Action>, key: str, title: str, hint: str, t: Chrome, body: |mut ui.View<Action>| -> ()) {
+    v.col(key, ui.Box { gap: 8.0 }) { mut v =>
+        line_text(mut v, "part-title", title, .Fill, t.ink, 14.0, FACE_SEMIBOLD, 18.0)
+        body(mut v)
+        if !hint.is_empty() { body_text(mut v, "part-hint", hint, t.muted, 13.0, 17.0) }
+    }
+}
+
+fn edit_line(mut v: ui.View<Action>, key: str, hint: str, value: str, most: u64, usable: bool, t: Chrome, send: |move str| -> Action) {
+    let count = std.text.char_count(value)
+    let over = count > most
+    let frame = v.style(ui.Style { bg: .Some(t.input), border: .Some(if over { rgb(bloodycord.tokens.DO_NOT_DISTURB) } else { t.field_line }), border_w: 1.0, radius: 6.0, opacity: if usable { 1.0 } else { 0.5 }, pad: ui.Insets.xy(12.0, 0.0) })
+    v.row("${key}-box", ui.Box { h: .Fixed(40.0), style: frame, align: .Center, gap: 8.0 }) { mut v =>
+        if usable { v.field(key, hint, value, bare_field(mut v, t, value.is_empty(), 14.0, 36.0), send) }
+        else { line_text(mut v, "fixed", if value.is_empty() { hint } else { value }, .Fill, t.muted, 14.0, FACE_REGULAR, 18.0) }
+        if count + 10 > most { line_text(mut v, "count", "${count}/${most}", .Hug, if over { rgb(bloodycord.tokens.DO_NOT_DISTURB) } else { t.muted }, 12.0, FACE_REGULAR, 16.0) }
+    }
+}
+
+fn profile_fields(s: AppState, t: Chrome, mut v: ui.View<Action>) {
+    let e = s.editor
+    let main = e.server == 0
+    let styled = can_style(s)
+    // Without Nitro a server profile only has a nickname.
+    let rest = main || styled
+    edit_part(mut v, "name-part", if main { "Display name" } else { "Server nickname" }, "", t) { mut v =>
+        edit_line(mut v, "profile-name", if main { "How others see you" } else { person_name(s, 1) }, e.name, NAME_MOST, true, t, |move text| .Editor(.Name(move text)))
+    }
+    edit_part(mut v, "pronouns-part", "Pronouns", "", t) { mut v =>
+        edit_line(mut v, "profile-pronouns", "Add your pronouns", e.pronouns, PRONOUNS_MOST, rest, t, |move text| .Editor(.Pronouns(move text)))
+    }
+    edit_part(mut v, "avatar-part", "Avatar", if styled { "PNG, JPEG, WebP or GIF, up to 10 MB." } else { "PNG, JPEG or WebP, up to 10 MB. Moving avatars need Nitro." }, t) { mut v =>
+        v.row("avatar-buttons", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+            push_button(mut v, "change", "Change Avatar", .Primary, .Hug, 32.0, .None, rest && !e.busy, t, .Editor(.Choose(1)))
+            if !edited_avatar(s).is_empty() { push_button(mut v, "remove", "Remove", .Ghost, .Hug, 32.0, .None, rest && !e.busy, t, .Editor(.Clear(1))) }
+        }
+    }
+    edit_part(mut v, "banner-part", "Banner", if styled { "" } else { "Discord keeps banner pictures for accounts with Nitro." }, t) { mut v =>
+        v.row("banner-buttons", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+            push_button(mut v, "change", "Change Banner", .Primary, .Hug, 32.0, .None, styled && !e.busy, t, .Editor(.Choose(2)))
+            if !edited_banner(s).is_empty() { push_button(mut v, "remove", "Remove", .Ghost, .Hug, 32.0, .None, styled && !e.busy, t, .Editor(.Clear(2))) }
+            if main {
+                let dot = v.style(ui.Style { bg: .Some(if parse_hex(e.color) is .Some(color) { rgb(color) } else { t.button }), border: .Some(t.edge), border_w: 1.0, radius: 8.0 })
+                v.rect("color-sample", ui.Box { w: .Fixed(28.0), h: .Fixed(28.0), style: dot })
+                small_field(mut v, "banner-color", "#5865f2", e.color, 110.0, t, |move text| .Editor(.Color(move text)))
+            }
+        }
+    }
+    edit_part(mut v, "bio-part", "About me", if rest { "Enter adds a line and Backspace removes an empty one. You can use emoji and Markdown." } else { "" }, t) { mut v =>
+        let count = std.text.char_count(e.bio)
+        let over = count > BIO_MOST
+        let red = rgb(bloodycord.tokens.DO_NOT_DISTURB)
+        let frame = v.style(ui.Style { bg: .Some(t.input), border: .Some(if over { red } else { t.field_line }), border_w: 1.0, radius: 6.0, opacity: if rest { 1.0 } else { 0.5 }, pad: ui.Insets { left: 12.0, right: 12.0, top: 6.0, bottom: 4.0 } })
+        v.col("bio-box", ui.Box { style: frame }) { mut v =>
+            v.col("bio-lines", ui.Box { min_h: 84.0 }) { mut v =>
+                if rest { v.on_click(.Editor(.BioFocus)) }
+                let lines = bio_lines(e.bio)
+                for i in 0..lines.len() {
+                    let hint = if lines.len() == 1 { "Say something about yourself" } else { "" }
+                    if !rest { line_text(mut v, "fixed-${i}", if lines[i].is_empty() { hint } else { lines[i] }, .Fill, t.muted, 14.0, FACE_REGULAR, 20.0); continue }
+                    let empty = lines[i].is_empty()
+                    v.field("bio-${i}", hint, lines[i], bare_field(mut v, t, empty, 14.0, 20.0), |move text| .Editor(.BioText(i, move text)))
+                    v.on_input_masked(ui.InputMask.of(.Key), |move event| { match event.kind {
+                        .Key { key: .Enter, .. } => .Send(.Editor(.BioBreak(i)))
+                        .Key { key: .Backspace, .. } if empty && i > 0 => .Send(.Editor(.BioJoin(i)))
+                        _ => .Pass
+                    } })
+                }
+            }
+            line_text(mut v, "count", "${count}/${BIO_MOST}", .Fill, if over { red } else { t.muted }, 12.0, FACE_REGULAR, 16.0)
+        }
+    }
+    if main { edit_part(mut v, "effects-part", "Decorations, effects and theme colors", "Discord doesn't document how to change these, and Bloodycord doesn't draw them. Use the official client.", t) { mut v => push_button(mut v, "none", "Not Available", .Plain, .Hug, 32.0, .None, false, t, .Close) } }
+}
+
+/// Picture that the avatar will have after saving.
+pub fn edited_avatar(s: AppState) -> str {
+    match s.editor.avatar {
+        .File(path) => "file:${path}"
+        .Clear => ""
+        .Keep => {
+            if s.editor.server != 0 { return if known_profile(s, 1, s.editor.server) is .Some(p) { p.member.avatar.clone() } else { "" } }
+            if linked(s) { s.avatars.lookup(s.me) ?? "" } else { person_avatar(s, 1) }
+        }
+    }
+}
+
+pub fn edited_banner(s: AppState) -> str {
+    match s.editor.banner {
+        .File(path) => "file:${path}"
+        .Clear => ""
+        .Keep => if known_profile(s, 1, s.editor.server) is .Some(p) { if s.editor.server == 0 { p.banner.clone() } else { p.member.banner.clone() } } else { "" }
+    }
+}
+
+/// The main profile shows through wherever the server's one is empty.
+fn preview_sources(s: AppState) -> (str, str) {
+    let face = edited_avatar(s)
+    let banner = edited_banner(s)
+    if s.editor.server != 0 {
+        if face.is_empty() { face = person_avatar(s, 1) }
+        if banner.is_empty() { if known_profile(s, 1, s.editor.server) is .Some(p) { banner = p.banner.clone() } }
+    } else if face.is_empty() && linked(s) { face = bloodycord.discord.default_face(s.me) }
+    (face, banner)
+}
+
+fn profile_sample(s: AppState, t: Chrome, mut v: ui.View<Action>) {
+    let e = s.editor
+    let (face, banner) = preview_sources(s)
+    let main = known_profile(s, 1, 0)
+    let card = v.style(ui.Style { bg: .Some(t.user_panel), border: .Some(t.edge), border_w: 1.0, radius: 12.0, clip_children: true })
+    v.col("sample", ui.Box { w: .Fixed(CARD_W), style: card }) { mut v =>
+        let name = if e.name.trim().is_empty() { person_name(s, 1) } else { e.name.clone() }
+        v.stack("sample-top", ui.Box { w: .Fixed(CARD_W), h: .Fixed(151.0) }) { mut v =>
+            let ground = if parse_hex(e.color) is .Some(color) { rgb(color) } else { banner_color(s, main, t) }
+            banner_box(s, mut v, "banner", banner, CARD_W, 105.0, ground)
+            v.stack("ring-layer", ui.Box { h: .Fixed(151.0) }) { mut v =>
+                let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(10.0, 59.0, 92.0, 92.0), fill: t.user_panel, radius: 46.0 })
+                let inset = v.style(ui.Style { pad: ui.Insets { left: 16.0, top: 65.0 } })
+                v.col("face-place", ui.Box { style: inset }) { mut v => plain_avatar(mut v, "face", name, face_picture(s, face, PROFILE_PX), 80.0, member_status(s, 1), t.user_panel, t, 1) }
+            }
+        }
+        let inner = v.style(ui.Style { pad: ui.Insets { left: 16.0, right: 16.0, top: 8.0, bottom: 16.0 } })
+        v.col("sample-body", ui.Box { style: inner, gap: 12.0 }) { mut v =>
+            v.col("names", ui.Box { gap: 4.0 }) { mut v =>
+                line_text(mut v, "name", clip_text(name, 32), .Fill, t.ink, 20.0, FACE_BOLD, 24.0)
+                let said = if e.pronouns.trim().is_empty() && e.server != 0 { if main is .Some(p) { p.pronouns.clone() } else { "" } } else { e.pronouns.trim() }
+                let handle = shown_handle(s, 1)
+                line_text(mut v, "handle", clip_text(if said.is_empty() { handle } else { "${handle} • ${said}" }, 36), .Fill, t.dim, 14.0, FACE_REGULAR, 18.0)
+            }
+            let bio = if e.bio.trim().is_empty() && e.server != 0 { if main is .Some(p) { p.bio.clone() } else { "" } } else { e.bio.trim() }
+            if !bio.is_empty() { rich_text(s, mut v, "bio", short_bio(bio), t.ink, 13.0, 18.0) }
+        }
+    }
+}
+
+/// Floats over the page while something is not saved.
+fn unsaved_bar(s: AppState, t: Chrome, mut v: ui.View<Action>) {
+    let e = s.editor
+    let place = v.style(ui.Style { blocks_input: false, pad: ui.Insets.all(24.0) })
+    v.col("unsaved-place", ui.Box { h: .Fill, style: place, align: .Center, justify: .End }) { mut v =>
+        let red = rgb(bloodycord.tokens.DO_NOT_DISTURB)
+        let card = v.style(ui.Style { overlay: true, bg: .Some(t.popover), border: .Some(if e.nudged || !e.error.is_empty() { red } else { t.edge }), border_w: 1.0, radius: 8.0, pad: ui.Insets { left: 16.0, right: 12.0 }, shadow_blur: 16.0, shadow_dy: 8.0, shadow_alpha: 0.3 })
+        v.row("unsaved", ui.Box { max_w: 700.0, h: .Fixed(60.0), style: card, align: .Center, gap: 8.0 }) { mut v =>
+            let text = if !e.error.is_empty() { e.error.clone() } else if e.nudged { "Save or undo your changes first. Close again to leave them." } else { "You have changes that aren't saved." }
+            line_text(mut v, "text", clip_text(text, 84), .Fill, if e.error.is_empty() { t.ink } else { red }, 14.0, FACE_MEDIUM, 18.0)
+            push_button(mut v, "undo", "Undo", .Ghost, .Hug, 32.0, .None, !e.busy, t, .Editor(.Undo))
+            push_button(mut v, "save", if e.busy { "Saving…" } else { "Save Changes" }, .Primary, .Hug, 32.0, .None, !e.busy, t, .Editor(.Save))
+        }
+    }
+}

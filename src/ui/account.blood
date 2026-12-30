@@ -1,4 +1,5 @@
-/// The card over the user panel: the account, its status and its custom status.
+/// The bar at the bottom of the rail and sidebar, and what opens from it: the account's card and
+/// the microphone and headphones menus.
 namespace bloodycord
 
 /// One line of text whose emoji are pictures. The last run takes the width that is left.
@@ -20,6 +21,135 @@ pub fn note_line(s: AppState, mut v: ui.View<Action>, key: str, text: str, most:
     }
 }
 
+/// Floats over the bottom of the rail and the sidebar.
+fn account_card(s: AppState, t: Chrome, mut v: ui.View<Action>) {
+    let inset = bloodycord.tokens.USER_PANEL_INSET
+    let sliver = s.sidebar_folded && !s.sidebar_open
+    let place = v.style(ui.Style { blocks_input: false, pad: ui.Insets { left: inset, bottom: inset } })
+    let width = bloodycord.tokens.RAIL_W + (if sliver { 34.0 } else { bloodycord.tokens.SIDEBAR_W }) - inset * 2.0
+    v.col("account-place", ui.Box { w: .Fixed(width + inset), h: .Fill, style: place, justify: .End }) { mut v => user_panel(s, sliver, t, mut v) }
+}
+
+const FACE_CELL_W: f32 = 52.0
+
+fn user_panel(s: AppState, sliver: bool, t: Chrome, mut v: ui.View<Action>) {
+    let style = v.style(ui.Style { overlay: true, bg: .Some(t.user_panel), border: .Some(t.outline), border_w: 1.0, radius: 8.0, pad: ui.Insets { right: if sliver { 4.0 } else { 8.0 } } })
+    v.row("account", ui.Box { h: .Fixed(bloodycord.tokens.USER_PANEL_H), style, align: .Center }) { mut v =>
+        let me = person_name(s, 1)
+        let known = member_status(s, 1)
+        let status = if known.is_empty() { "Offline" } else { known }
+        let hot = v.hover_within(v.scope_id().child("who"))
+        let wash = v.style(ui.Style {
+            bg: .Some(if s.account { t.row_hover } else { ui.Color.clear() }), hover_bg: .Some(t.row_hover), radius: 6.0, pad: ui.Insets { left: 6.0, right: 6.0 },
+        })
+        let edge = v.style(ui.Style { pad: ui.Insets { left: 4.0, right: 2.0 } })
+        v.row("who-room", ui.Box { w: .Fill, h: .Fixed(50.0), style: edge, align: .Center }) { mut v =>
+            v.row("who", ui.Box { w: .Fill, h: .Fixed(50.0), style: wash, align: .Center }) { mut v =>
+                v.on_click(.Account)
+                v.describe_label("${me}: ${status_label(status)}. Open the account menu")
+                v.row("face-cell", ui.Box { w: .Fixed(FACE_CELL_W - 4.0), h: .Fixed(40.0), align: .Center }) { mut v =>
+                    plain_avatar(mut v, "face", me, face_picture(s, person_avatar(s, 1), FACE_PX), 40.0, status, if hot || s.account { t.row_hover } else { t.user_panel }, t, 1)
+                }
+                if !sliver {
+                    v.col("identity", ui.Box {}) { mut v =>
+                        line_text(mut v, "me", clip_text(me, 24), .Fill, t.ink, 15.0, FACE_BOLD, 19.0)
+                        let note = if known.is_empty() { "" } else { member_note(s, 1) }
+                        let name = shown_handle(s, 1)
+                        // The username takes the place of the status under the pointer.
+                        let second = if hot && !name.is_empty() { name } else if note.is_empty() { status_label(status) } else { note }
+                        note_line(s, mut v, "presence", second, 22, t.muted, 13.0, 17.0)
+                    }
+                }
+            }
+        }
+        if sliver { return }
+        let muted = enabled(s, "muted")
+        let deafened = enabled(s, "deafened")
+        v.row("account-tools", ui.Box { w: .Hug, align: .Center, gap: 5.0 }) { mut v =>
+            sound_button(mut v, "mute", if muted || deafened { .MicOff } else { .Mic }, 20.0, muted || deafened, s.device == 1,
+                if muted { "Calls will start muted. Unmute" } else { "Calls will start unmuted. Mute" }, "Input options", t,
+                .Pref("muted", if muted { "0" } else { "1" }), .Device(1))
+            sound_button(mut v, "deafen", if deafened { .HeadphonesOff } else { .Headphones }, 21.0, deafened, s.device == 2,
+                if deafened { "Calls will start deafened. Undeafen" } else { "Calls will start with sound. Deafen" }, "Output options", t,
+                .Pref("deafened", if deafened { "0" } else { "1" }), .Device(2))
+            if linked(s) && !s.online { bar_glyph(mut v, "reconnect", .Refresh, 20.0, "Reconnect to Discord", t.dim, t, .Reconnect) }
+            bar_glyph(mut v, "settings", .Settings, 24.0, tr(s, .Settings), t.dim, t, .Settings(.Account))
+        }
+    }
+}
+
+fn bar_glyph(mut v: ui.View<Action>, key: str, which: Icon, glyph: f32, hint: str, color: ui.Color, t: Chrome, move action: Action) {
+    let hot = v.hover_within(v.scope_id().child(key))
+    let style = v.style(ui.Style { bg: .Some(ui.Color.clear()), hover_bg: .Some(t.row_hover), radius: 4.0 })
+    v.row(key, ui.Box { w: .Fixed(32.0), h: .Fixed(32.0), style, align: .Center, justify: .Center }) { mut v =>
+        v.on_click(move action)
+        v.describe_label(hint)
+        icon(mut v, "icon", which, glyph, if hot { t.ink } else { color })
+    }
+}
+
+/// A switch and the caret that opens its menu. Both sit on one red ground while it is off.
+fn sound_button(mut v: ui.View<Action>, key: str, which: Icon, glyph: f32, off: bool, open: bool, hint: str, menu: str, t: Chrome, move toggle: Action, move open_menu: Action) {
+    let hot = v.hover_within(v.scope_id().child(key))
+    let ground = v.style(ui.Style { bg: .Some(if off { ui.Color.from_rgb(0xda373c, 0.14) } else { ui.Color.clear() }), radius: 4.0, clip_children: true })
+    v.row(key, ui.Box { w: .Fixed(52.0), h: .Fixed(32.0), style: ground, align: .Center }) { mut v =>
+        if off { let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(32.0, 0.0, 1.0, 32.0), fill: ui.Color.from_rgb(0x000000, 0.15) }) }
+        let half = v.style(ui.Style { bg: .Some(ui.Color.clear()), hover_bg: .Some(t.row_hover) })
+        let color = if off { rgb(bloodycord.tokens.DO_NOT_DISTURB) } else if hot { t.ink } else { t.dim }
+        v.row("switch", ui.Box { w: .Fixed(32.0), h: .Fixed(32.0), style: half, align: .Center, justify: .Center }) { mut v =>
+            v.on_click(move toggle)
+            v.on_right_click(open_menu.clone())
+            v.describe_label(hint)
+            icon(mut v, "icon", which, glyph, color)
+        }
+        v.row("caret", ui.Box { w: .Fixed(20.0), h: .Fixed(32.0), style: half, align: .Center, justify: .Center }) { mut v =>
+            v.on_click(open_menu.clone())
+            v.describe_label(menu)
+            icon(mut v, "icon", if open { .ChevronUp } else { .ChevronDown }, 16.0, color)
+        }
+    }
+}
+
+/// Everything about sound waits for calls, so these menus say so instead of listing made-up devices.
+fn device_popover(s: AppState, t: Chrome, mut v: ui.View<Action>) {
+    let input = s.device == 1
+    let kind = if input { "Input" } else { "Output" }
+    let layer = v.style(ui.Style { overlay: true })
+    v.stack("device-layer", ui.Box { h: .Fill, style: layer }) { mut v =>
+        v.key(.Escape, ui.Mods {}, .Close)
+        backdrop(mut v, 0.0, .Close)
+        let left = bloodycord.tokens.RAIL_W + bloodycord.tokens.SIDEBAR_W - (if input { 210.0 } else { 154.0 })
+        let place = v.style(ui.Style { blocks_input: false, pad: ui.Insets { left, bottom: bloodycord.tokens.USER_PANEL_INSET + bloodycord.tokens.USER_PANEL_H + 4.0 } })
+        v.col("device-place", ui.Box { h: .Fill, style: place, justify: .End }) { mut v =>
+            let card = float_style(mut v, t, 6.0)
+            v.col("device-menu", ui.Box { w: .Fixed(280.0), style: card, gap: 4.0 }) { mut v =>
+                let faded = v.style(ui.Style { opacity: 0.5 })
+                v.col("off", ui.Box { style: faded, gap: 4.0 }) { mut v =>
+                    device_line(mut v, "device", "${kind} Device", "Not available", t)
+                    menu_line(mut v, "line-a", t)
+                    device_line(mut v, "volume", "${kind} Volume", "Not available", t)
+                    if input { device_line(mut v, "noise", "Noise Suppression", "Not available", t) }
+                }
+                let inset = v.style(ui.Style { pad: ui.Insets.xy(8.0, 4.0) })
+                v.col("why", ui.Box { style: inset }) { mut v => body_text(mut v, "text", NO_AUDIO, t.muted, 12.0, 16.0) }
+                menu_line(mut v, "line-b", t)
+                account_row(mut v, "voice", .Settings, "Voice Settings", .None, t, .Settings(.Voice))
+            }
+        }
+    }
+}
+
+/// Said wherever a control depends on calls.
+pub const NO_AUDIO: str = "Bloodycord has no calls yet, so it opens no microphone, speaker or camera. This needs a WebRTC and audio library."
+
+fn device_line(mut v: ui.View<Action>, key: str, name: str, detail: str, t: Chrome) {
+    let inset = v.style(ui.Style { pad: ui.Insets.xy(8.0, 0.0) })
+    v.col(key, ui.Box { h: .Fixed(44.0), style: inset, justify: .Center }) { mut v =>
+        line_text(mut v, "name", name, .Fill, t.ink, 14.0, FACE_MEDIUM, 18.0)
+        line_text(mut v, "detail", detail, .Fill, t.muted, 12.0, FACE_REGULAR, 16.0)
+    }
+}
+
 fn account_popover(s: AppState, t: Chrome, mut v: ui.View<Action>) {
     let layer = v.style(ui.Style { overlay: true })
     v.stack("account-layer", ui.Box { h: .Fill, style: layer }) { mut v =>
@@ -29,7 +159,7 @@ fn account_popover(s: AppState, t: Chrome, mut v: ui.View<Action>) {
         let place = v.style(ui.Style { blocks_input: false, pad: ui.Insets { left: inset, bottom: inset + bloodycord.tokens.USER_PANEL_H + 4.0 } })
         v.col("account-popover-place", ui.Box { h: .Fill, style: place, justify: .End }) { mut v =>
             let card = card_style(mut v, t.user_panel, t, 8.0, 0.0)
-            v.scroll("account-popover", ui.Box { w: .Fixed(300.0), max_h: v.vp().h - 100.0, style: card }) { mut v => account_view(s, t, mut v) }
+            v.scroll("account-popover", ui.Box { w: .Fixed(300.0), max_h: v.vp().h - 76.0 - TITLE_BAR_H, style: card }) { mut v => account_view(s, t, mut v) }
         }
     }
 }
@@ -38,36 +168,40 @@ fn account_view(s: AppState, t: Chrome, mut v: ui.View<Action>) {
     let name = person_name(s, 1)
     let status = member_status(s, 1)
     v.col("account-card", ui.Box {}) { mut v =>
-        v.stack("account-top", ui.Box { h: .Fixed(124.0) }) { mut v =>
-            let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(0.0, 0.0, 300.0, 80.0), fill: ui.Color.mix_srgb(t.accent, t.rail, 0.25) })
-            let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(12.0, 36.0, 88.0, 88.0), fill: t.user_panel, radius: 44.0 })
-            let inset = v.style(ui.Style { pad: ui.Insets { left: 16.0, top: 40.0 } })
-            v.col("account-face", ui.Box { style: inset }) { mut v =>
-                plain_avatar(mut v, "face", name, face_picture(s, person_avatar(s, 1), PROFILE_PX), 80.0, status, t.user_panel, t, 1)
+        v.stack("account-top", ui.Box { h: .Fixed(156.0), w: .Fixed(300.0) }) { mut v =>
+            banner_view(s, mut v, "banner", 1, 300.0, 80.0, t)
+            v.stack("ring-layer", ui.Box { h: .Fixed(156.0) }) { mut v =>
+                let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(12.0, 36.0, 88.0, 88.0), fill: t.user_panel, radius: 44.0 })
+                let inset = v.style(ui.Style { pad: ui.Insets { left: 16.0, top: 40.0, right: 16.0 } })
+                v.col("account-face", ui.Box { style: inset, gap: 8.0 }) { mut v =>
+                    v.stack("face-press", ui.Box { w: .Fixed(80.0), h: .Fixed(80.0) }) { mut v =>
+                        v.on_click(.FullProfile(1, 0))
+                        v.describe_label("Open your profile")
+                        plain_avatar(mut v, "face", name, face_picture(s, person_avatar(s, 1), PROFILE_PX), 80.0, status, t.user_panel, t, 1)
+                    }
+                    line_text(mut v, "name", clip_text(name, 32), .Fill, t.ink, 20.0, FACE_BOLD, 24.0)
+                }
             }
         }
         let inner = v.style(ui.Style { pad: ui.Insets { left: 16.0, right: 16.0, top: 4.0, bottom: 16.0 } })
         v.col("account-body", ui.Box { style: inner, gap: 12.0 }) { mut v =>
-            v.col("names", ui.Box { gap: 2.0 }) { mut v =>
-                line_text(mut v, "name", clip_text(name, 32), .Fill, t.ink, 20.0, FACE_BOLD, 24.0)
-                let note = member_note(s, 1)
-                if !note.is_empty() { note_line(s, mut v, "note", note, 60, t.dim, 13.0, 18.0) }
+            let handle = shown_handle(s, 1)
+            let note = member_note(s, 1)
+            if !handle.is_empty() || !note.is_empty() {
+                v.col("names", ui.Box { gap: 4.0 }) { mut v =>
+                    if !handle.is_empty() { line_text(mut v, "handle", handle, .Fill, t.dim, 14.0, FACE_REGULAR, 18.0) }
+                    if !note.is_empty() { note_line(s, mut v, "note", note, 60, t.dim, 13.0, 18.0) }
+                }
             }
             account_group(mut v, "mine", t) { mut v =>
-                account_row(mut v, "edit-profile", .Edit, "Edit Profile", false, t, .Settings(1))
+                account_row(mut v, "edit-profile", .Edit, "Edit Profile", .None, t, .Settings(.Profiles))
                 rule(mut v, "mine-rule", t)
-                status_row(mut v, "status", status, status_label(status), "", .Some(if s.account_states { .ChevronDown } else { .ChevronRight }), t, .AccountStates)
-                if s.account_states {
-                    for choice in ["Online", "Idle", "Do not disturb", "Invisible"] {
-                        let hint = match choice { "Do not disturb" => "You won't get message notifications.", "Invisible" => "You'll appear offline.", _ => "" }
-                        status_row(mut v, "set-${choice}", choice, status_label(choice), hint, if choice == status { .Some(.Check) } else { .None }, t, .SetStatus(choice.clone()))
-                    }
-                }
-                account_row(mut v, "note", .Emoji, if member_note(s, 1).is_empty() { "Set a custom status" } else { "Change custom status" }, false, t, .NoteOpen)
+                status_choices(s, status, t, mut v)
+                account_row(mut v, "note", .React, if note.is_empty() { "Set a custom status" } else { "Change custom status" }, .None, t, .NoteOpen)
             }
             account_group(mut v, "more", t) { mut v =>
-                if linked(s) { account_row(mut v, "copy-id", .Copy, "Copy User ID", false, t, .Copy("${s.me}")) }
-                account_row(mut v, "settings", .Settings, "User Settings", false, t, .Settings(0))
+                if linked(s) && !enabled(s, "streamer") { account_row(mut v, "copy-id", .IdCard, "Copy User ID", .None, t, .Copy("${s.me}")) }
+                account_row(mut v, "settings", .Settings, "User Settings", .None, t, .Settings(.Account))
             }
         }
     }
@@ -75,60 +209,16 @@ fn account_view(s: AppState, t: Chrome, mut v: ui.View<Action>) {
 
 fn account_group(mut v: ui.View<Action>, key: str, t: Chrome, body: |mut ui.View<Action>| -> ()) {
     let style = v.style(ui.Style { bg: .Some(t.raised), radius: 8.0, pad: ui.Insets.all(8.0) })
-    v.col(key, ui.Box { style }) { mut v => body(mut v) }
+    v.col(key, ui.Box { style, gap: 4.0 }) { mut v => body(mut v) }
 }
 
-fn account_row(mut v: ui.View<Action>, key: str, which: Icon, name: str, open: bool, t: Chrome, move action: Action) {
-    let style = list_row_style(mut v, t, open)
-    v.row(key, ui.Box { h: .Fixed(40.0), style, align: .Center, gap: 12.0 }) { mut v =>
+fn account_row(mut v: ui.View<Action>, key: str, which: Icon, name: str, mark: Option<Icon>, t: Chrome, move action: Action) {
+    let style = list_row_style(mut v, t, false)
+    v.row(key, ui.Box { h: .Fixed(40.0), style, align: .Center, gap: 8.0 }) { mut v =>
         v.on_click(move action)
         v.describe_label(name)
         icon(mut v, "icon", which, 18.0, t.dim)
         line_text(mut v, "name", name, .Fill, t.ink, 14.0, FACE_MEDIUM, 18.0)
-    }
-}
-
-fn status_row(mut v: ui.View<Action>, key: str, status: str, name: str, hint: str, mark: Option<Icon>, t: Chrome, move action: Action) {
-    let style = list_row_style(mut v, t, false)
-    v.row(key, ui.Box { h: .Fixed(if hint.is_empty() { 40.0 } else { 48.0 }), style, align: .Center, gap: 12.0 }) { mut v =>
-        v.on_click(move action)
-        v.describe_label("Status: ${name}")
-        v.row("slot", ui.Box { w: .Fixed(18.0), h: .Fixed(18.0), align: .Center, justify: .Center }) { mut v =>
-            status_dot(mut v, "dot", if status.is_empty() { "Offline" } else { status }, t.raised)
-        }
-        v.col("texts", ui.Box {}) { mut v =>
-            line_text(mut v, "name", if name.is_empty() { "Not connected" } else { name }, .Fill, t.ink, 14.0, FACE_MEDIUM, 18.0)
-            if !hint.is_empty() { line_text(mut v, "hint", hint, .Fill, t.muted, 12.0, FACE_REGULAR, 16.0) }
-        }
-        if mark is .Some(which) { icon(mut v, "mark", which, 16.0, t.dim) }
-    }
-}
-
-const CLEAR_CHOICES: [(u64, str); 5] = [(0, "Never"), (30, "30 minutes"), (60, "1 hour"), (240, "4 hours"), (1, "Today")]
-
-fn note_dialog(s: AppState, t: Chrome, mut v: ui.View<Action>) {
-    dialog(s, "Set a custom status", 460.0, 420.0, t, mut v) { mut v =>
-        let spec = field_style(mut v, t, s.note_text.is_empty())
-        v.field("note-text", "What's happening?", s.note_text, spec, |move text| .NoteText(move text))
-        caption(mut v, "note-hint", "Start with an emoji, or with its name such as :coffee:", t)
-        if linked(s) {
-            eyebrow(mut v, "clear-title", "Clear after", t)
-            v.row("clear-choices", ui.Box { gap: 6.0 }) { mut v =>
-                for (minutes, name) in CLEAR_CHOICES {
-                    let active = s.note_clear == minutes
-                    let style = v.style(ui.Style {
-                        bg: .Some(if active { t.accent } else { t.button }), hover_bg: .Some(if active { t.accent_hover } else { t.button_hover }),
-                        color: .Some(if active { t.on_accent } else { t.ink }), radius: 6.0, pad: ui.Insets.xy(10.0, 0.0),
-                        text_align: .Some(.Center), text_trim: .Cap, font: ui.Font.sized(13.0, FACE_MEDIUM),
-                    })
-                    v.button_box("clear-${minutes}", name, .Hug, .Fixed(32.0), style, .NoteClear(minutes))
-                }
-            }
-        }
-        v.row("note-buttons", ui.Box { justify: .End, gap: 8.0 }) { mut v =>
-            if !member_note(s, 1).is_empty() { control(mut v, "note-remove", "Clear status", .Hug, t, false, .NoteSave("")) }
-            control(mut v, "note-cancel", "Cancel", .Hug, t, false, .Close)
-            control(mut v, "note-save", "Save", .Hug, t, true, .NoteSave(s.note_text.clone()))
-        }
+        if mark is .Some(found) { icon(mut v, "mark", found, 16.0, t.dim) }
     }
 }

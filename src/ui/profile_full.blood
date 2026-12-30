@@ -1,0 +1,237 @@
+/// The full profile over the window: who the person is on the left, and tabs on the right.
+namespace bloodycord
+
+pub fn full_profile(s: AppState, t: Chrome, mut v: ui.View<Action>) {
+    let id = s.profile
+    let server = profile_server(s)
+    let found = known_profile(s, id, server)
+    let w = std.num.min(v.vp().w - 32.0, 960.0)
+    let h = std.num.min(v.vp().h - 32.0 - TITLE_BAR_H, 798.0)
+    let layer = v.style(ui.Style { overlay: true, fade_enter: t.motion, fade_exit: t.motion })
+    v.stack("full-layer", ui.Box { h: .Fill, style: layer }) { mut v =>
+        v.key(.Escape, ui.Mods {}, .Close)
+        backdrop(mut v, 0.7, .Close)
+        let place = v.style(ui.Style { blocks_input: false, pad: ui.Insets { top: TITLE_BAR_H } })
+        v.col("full-place", ui.Box { h: .Fill, style: place, align: .Center, justify: .Center }) { mut v =>
+            let card = card_style(mut v, t.base, t, 16.0, 0.0)
+            v.stack("full-card", ui.Box { w: .Fixed(w), h: .Fixed(h), style: card }) { mut v =>
+                let side = std.num.min(w * 0.035, 32.0)
+                let gap = std.num.min(w * 0.025, 24.0)
+                let inner = v.style(ui.Style { pad: ui.Insets { left: side, right: side, top: 46.0, bottom: 16.0 } })
+                v.row("full-columns", ui.Box { h: .Fill, style: inner, gap }) { mut v =>
+                    let left = ((w - side * 2.0 - gap) * 0.47).round()
+                    let ground = v.style(ui.Style { bg: .Some(t.user_panel), radius: 12.0, clip_children: true })
+                    v.scroll("full-left", ui.Box { w: .Fixed(left), h: .Fill, style: ground }) { mut v => v.col("person", ui.Box {}) { mut v => full_person(s, id, found, left, t, mut v) } }
+                    v.col("full-right", ui.Box { h: .Fill }) { mut v => full_tabs(s, id, found, t, mut v) }
+                }
+                let corner = v.style(ui.Style { pad: ui.Insets.all(8.0) })
+                v.row("full-close", ui.Box { style: corner, justify: .End }) { mut v => icon_button(mut v, "close", .Close, 20.0, "Close", t, false, .Close) }
+            }
+        }
+        if s.profiles.menu { more_menu(s, (v.vp().w - w) / 2.0 + 190.0, (v.vp().h + TITLE_BAR_H - h) / 2.0 + 330.0, t, mut v) }
+    }
+}
+
+fn full_person(s: AppState, id: i64, found: Option<bloodycord.discord.Profile>, w: f32, t: Chrome, mut v: ui.View<Action>) {
+    let name = profile_name(s, id, found)
+    let own = is_me(s, id)
+    v.stack("full-top", ui.Box { w: .Fixed(w), h: .Fixed(218.0) }) { mut v =>
+        banner_view(s, mut v, "banner", id, w, 152.0, t)
+        v.stack("ring-layer", ui.Box { h: .Fixed(218.0) }) { mut v =>
+            let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(18.0, 84.0, 132.0, 132.0), fill: t.user_panel, radius: 66.0 })
+            let inset = v.style(ui.Style { pad: ui.Insets { left: 24.0, top: 90.0 } })
+            v.col("face-place", ui.Box { style: inset }) { mut v =>
+                plain_avatar(mut v, "face", name, face_picture(s, profile_face(s, id, found), PROFILE_PX), 120.0, member_status(s, id), t.user_panel, t, id)
+            }
+            let note = member_said(s, id)
+            if !note.is_empty() {
+                let beside = v.style(ui.Style { pad: ui.Insets { left: 160.0, top: 162.0, right: 16.0 } })
+                v.row("said-place", ui.Box { w: .Fixed(w), style: beside }) { mut v =>
+                    let bubble = v.style(ui.Style { bg: .Some(t.raised), radius: 14.0, pad: ui.Insets.xy(12.0, 7.0) })
+                    v.col("said", ui.Box { style: bubble }) { mut v => note_line(s, mut v, "text", note, ((w - 200.0) / 6.6).to_u64(), t.ink, 13.0, 18.0) }
+                }
+            }
+        }
+    }
+    let inner = v.style(ui.Style { pad: ui.Insets { left: 24.0, right: 24.0, top: 8.0, bottom: 24.0 } })
+    v.col("full-body", ui.Box { style: inner, gap: 16.0 }) { mut v =>
+        profile_names(s, id, name, found, 22.0, w - 48.0, t, mut v)
+        v.row("full-actions", ui.Box { h: .Fixed(32.0), gap: 8.0, align: .Center }) { mut v =>
+            if own { push_button(mut v, "edit", "Edit Profile", .Primary, .Hug, 32.0, .Some(.Edit), true, t, .Settings(.Profiles)) }
+            else {
+                let relation = relation_of(s, id)
+                let busy = s.people.busy.contains(id)
+                match relation {
+                    1 => push_button(mut v, "friends", "Friends", .Plain, .Hug, 32.0, .Some(.UserCheck), !busy, t, .Person(.Menu))
+                    2 => push_button(mut v, "unblock", if busy { "Unblocking…" } else { "Unblock" }, .Plain, .Hug, 32.0, .None, !busy, t, .People(.Change(id, .Remove)))
+                    _ => if friend_offer(relation) is .Some((which, text, act)) {
+                        push_button(mut v, "offer", text, if act is .Some(_) { .Primary } else { .Plain }, .Hug, 32.0, .Some(which), !busy && act is .Some(_), t, .People(.Change(id, act ?? .Request)))
+                    }
+                }
+                if relation != 2 && (linked(s) || direct_with(s, id) != 0) { round_button(mut v, "message", .Message, 32.0, 18.0, "Message", t.button, t.button_hover, t.ink, true, message_person(id, s)) }
+                round_button(mut v, "more", .More, 32.0, 18.0, "More actions", t.button, t.button_hover, t.ink, true, .Person(.Menu))
+            }
+        }
+        let problem = s.people.failed.lookup(id) ?? ""
+        if !problem.is_empty() { body_text(mut v, "problem", problem, rgb(bloodycord.tokens.DO_NOT_DISTURB), 13.0, 18.0) }
+        if found is .Some(p) { if !p.shown_bio().is_empty() { rich_text(s, mut v, "bio", p.shown_bio(), t.ink, 14.0, 20.0) } }
+        else { profile_wait(s, id, profile_server(s), t, mut v) }
+        let real = if own { me_id(s) } else { id }
+        if bloodycord.discord.is_synced(real) {
+            profile_part(mut v, "since", "Member Since", t) { mut v =>
+                v.row("dates", ui.Box { h: .Fixed(18.0), gap: 8.0, align: .Center }) { mut v =>
+                    line_text(mut v, "discord", long_date(s, bloodycord.discord.created_at(real) / 86400), .Hug, t.ink, 14.0, FACE_REGULAR, 18.0)
+                    if found is .Some(p) { if !p.member.joined.is_empty() { line_text(mut v, "server", "·  ${long_date(s, day_of(p.member.joined))} in this server", .Hug, t.dim, 14.0, FACE_REGULAR, 18.0) } }
+                }
+            }
+        }
+        if found is .Some(p) {
+            if !known_roles(s, p).is_empty() { profile_part(mut v, "roles-part", "Roles", t) { mut v => role_chips(s, p, 60, w - 48.0, id, t, mut v) } }
+            if !p.links.is_empty() && option_on(s, "show_connections") {
+                profile_part(mut v, "links", "Connections", t) { mut v => for i in 0..p.links.len() { linked_row(p.links[i], i, t, mut v) } }
+            }
+        }
+        if !own { profile_part(mut v, "memo-part", "Note (only visible to you)", t) { mut v => memo_field(s, found, t, mut v) } }
+    }
+}
+
+fn profile_part(mut v: ui.View<Action>, key: str, title: str, t: Chrome, body: |mut ui.View<Action>| -> ()) {
+    v.col(key, ui.Box { gap: 6.0 }) { mut v =>
+        line_text(mut v, "part-title", title, .Fill, t.ink, 12.0, FACE_BOLD, 16.0)
+        body(mut v)
+    }
+}
+
+fn linked_row(link: bloodycord.discord.Linked, i: u64, t: Chrome, mut v: ui.View<Action>) {
+    let page = bloodycord.discord.service_page(link)
+    v.row("link-${i}", ui.Box { h: .Fixed(32.0), align: .Center, gap: 10.0 }) { mut v =>
+        if !page.is_empty() { v.on_click(.OpenPage(page.clone())) }
+        v.describe_label("${bloodycord.discord.service_name(link.kind)}: ${link.name}")
+        icon(mut v, "mark", .Link, 18.0, t.dim)
+        line_text(mut v, "service", bloodycord.discord.service_name(link.kind), .Hug, t.muted, 13.0, FACE_REGULAR, 18.0)
+        line_text(mut v, "name", clip_text(link.name, 26), .Hug, t.ink, 14.0, FACE_MEDIUM, 18.0)
+        if link.verified { icon(mut v, "verified", .Check, 14.0, t.success) }
+        if !page.is_empty() { icon(mut v, "open", .External, 14.0, t.muted) }
+    }
+}
+
+fn memo_field(s: AppState, found: Option<bloodycord.discord.Profile>, t: Chrome, mut v: ui.View<Action>) {
+    if s.profiles.memo_open {
+        let frame = v.style(ui.Style { bg: .Some(t.input), border: .Some(t.field_line), border_w: 1.0, radius: 6.0, pad: ui.Insets { left: 10.0, right: 4.0 } })
+        v.row("memo-box", ui.Box { h: .Fixed(38.0), style: frame, align: .Center, gap: 4.0 }) { mut v =>
+            v.field("memo-text", "Click to add a note", s.profiles.memo, bare_field(mut v, t, s.profiles.memo.is_empty(), 14.0, 34.0), |move text| .Person(.Memo(move text)))
+            v.on_input_masked(ui.InputMask.of(.Key), |move event| { match event.kind { .Key { key: .Enter, .. } => .Send(.Person(.MemoSave)), _ => .Pass } })
+            push_button(mut v, "save", "Save", .Primary, .Hug, 28.0, .None, true, t, .Person(.MemoSave))
+        }
+        return
+    }
+    let memo = if found is .Some(p) { p.memo.clone() } else { "" }
+    let style = v.style(ui.Style { hover_bg: .Some(t.row_hover), bg: .Some(ui.Color.clear()), radius: 4.0, pad: ui.Insets.xy(4.0, 4.0) })
+    v.col("memo-press", ui.Box { style }) { mut v =>
+        if found is .Some(_) { v.on_click(.Person(.MemoOpen)) }
+        v.describe_label(if memo.is_empty() { "Add a note" } else { "Change your note" })
+        body_text(mut v, "text", if memo.is_empty() { "Click to add a note" } else { memo }, if memo.is_empty() { t.muted } else { t.ink }, 14.0, 18.0)
+    }
+}
+
+fn full_tabs(s: AppState, id: i64, found: Option<bloodycord.discord.Profile>, t: Chrome, mut v: ui.View<Action>) {
+    let own = is_me(s, id)
+    let names: Vec<str> = ["Activity"]
+    if !own {
+        if found is .Some(p) {
+            names.push(if p.friends.is_empty() { "Mutual Friends" } else { counted(p.friends.len(), "Mutual Friend") })
+            names.push(if p.servers.is_empty() { "Mutual Servers" } else { counted(p.servers.len(), "Mutual Server") })
+        } else { names.push("Mutual Friends"); names.push("Mutual Servers") }
+    }
+    let open = if s.profiles.tab < names.len() { s.profiles.tab } else { 0u64 }
+    v.row("full-tab-row", ui.Box { h: .Fixed(32.0), gap: 16.0 }) { mut v =>
+        for i in 0..names.len() {
+            let active = i == open
+            v.col("full-tab-${i}", ui.Box { w: .Hug, h: .Fixed(32.0) }) { mut v =>
+                v.on_click(.Person(.Tab(i)))
+                v.describe_label("${names[i]}${if active { ", open" } else { "" }}")
+                line_text(mut v, "name", names[i], .Hug, if active { t.ink } else { t.dim }, 14.0, FACE_MEDIUM, 30.0)
+                let line = surface(mut v, if active { t.ink } else { ui.Color.clear() }, 0.0, 1.0)
+                v.rect("line", ui.Box { h: .Fixed(2.0), style: line })
+            }
+        }
+    }
+    rule(mut v, "full-tab-rule", t)
+    let body = v.style(ui.Style { pad: ui.Insets { top: 12.0 } })
+    v.scroll("full-tab-body-${open}", ui.Box { h: .Fill, style: body }) { mut v =>
+        v.col("full-tab-list", ui.Box { gap: 4.0 }) { mut v =>
+            if open == 0 {
+                let doing = s.around.doing.lookup(id) ?? []
+                for i in 0..doing.len() { activity_card(s, doing[i], i, t, mut v) }
+                if doing.is_empty() { empty_tab(mut v, if own { "Your activity isn't shared" } else { "Nothing going on" }, if own { "Bloodycord doesn't detect games or music yet." } else { "Games, music and streams that Discord reports show up here." }, t) }
+                return
+            }
+            let .Some(p) = found else {
+                if s.profiles.busy.contains(profile_key(s, id, profile_server(s))) { for i in 0..5 { skeleton_row(mut v, i, t) } }
+                else { empty_tab(mut v, "Not available", "This part of the profile comes from Discord.", t) }
+                return
+            }
+            if open == 1 { mutual_friends(s, p, t, mut v) } else { mutual_servers(s, p, t, mut v) }
+        }
+    }
+}
+
+fn empty_tab(mut v: ui.View<Action>, title: str, text: str, t: Chrome) {
+    let inset = v.style(ui.Style { pad: ui.Insets.all(32.0) })
+    v.col("empty-tab", ui.Box { style: inset, align: .Center, gap: 6.0 }) { mut v =>
+        line_text(mut v, "title", title, .Hug, t.ink, 16.0, FACE_BOLD, 20.0)
+        body_text(mut v, "text", text, t.muted, 14.0, 18.0)
+    }
+}
+
+fn skeleton_row(mut v: ui.View<Action>, i: u64, t: Chrome) {
+    let inset = v.style(ui.Style { pad: ui.Insets.xy(8.0, 0.0) })
+    v.row("wait-${i}", ui.Box { h: .Fixed(40.0), style: inset, align: .Center, gap: 12.0 }) { mut v =>
+        let round = surface(mut v, t.raised, 0.0, 16.0)
+        let bar = surface(mut v, t.raised, 0.0, 6.0)
+        v.rect("face", ui.Box { w: .Fixed(32.0), h: .Fixed(32.0), style: round })
+        v.rect("name", ui.Box { w: .Fixed(90.0 + (i % 3).to_f32() * 34.0), h: .Fixed(12.0), style: bar })
+    }
+}
+
+fn mutual_friends(s: AppState, p: bloodycord.discord.Profile, t: Chrome, mut v: ui.View<Action>) {
+    if p.friends.is_empty() { empty_tab(mut v, "No friends in common", "Friends that you both have show up here.", t); return }
+    if p.friends.len() > 8 { search_field(mut v, "mutual-search", "Search", s.profiles.filter, 36.0, t, |move text| .Person(.Filter(move text))) }
+    let wanted = std.text.ascii_lower_str(s.profiles.filter.trim())
+    for one in p.friends {
+        let name = person_name(s, one.id)
+        if !wanted.is_empty() && !std.text.ascii_lower_str(name).contains(wanted) && !std.text.ascii_lower_str(one.username).contains(wanted) { continue }
+        let style = list_row_style(mut v, t, false)
+        let key = "mutual-${one.id}"
+        let hot = v.hover_within(v.scope_id().child(key))
+        v.row(key, ui.Box { h: .Fixed(40.0), style, align: .Center, gap: 12.0 }) { mut v =>
+            v.on_click(.FullProfile(one.id, 0))
+            v.describe_label(name)
+            plain_avatar(mut v, "face", name, face_picture(s, person_avatar(s, one.id), FACE_PX), 32.0, member_status(s, one.id), if hot { t.row_hover } else { t.base }, t, one.id)
+            line_text(mut v, "name", clip_text(name, 34), .Fill, t.ink, 15.0, FACE_MEDIUM, 20.0)
+        }
+    }
+}
+
+fn mutual_servers(s: AppState, p: bloodycord.discord.Profile, t: Chrome, mut v: ui.View<Action>) {
+    if p.servers.is_empty() { empty_tab(mut v, "No servers in common", "Servers that you both are in show up here.", t); return }
+    for one in p.servers {
+        let name = "Unknown server"
+        let mark = ""
+        for server in s.servers { if server.id == one.id { name = server.name.clone(); mark = server.icon_url.clone() } }
+        let style = list_row_style(mut v, t, false)
+        v.row("server-${one.id}", ui.Box { h: .Fixed(if one.nick.is_empty() { 40.0 } else { 46.0 }), style, align: .Center, gap: 12.0 }) { mut v =>
+            v.on_click(.Server(one.id))
+            v.describe_label(name)
+            if face_picture(s, mark, FACE_PX) is .Some(found) { picture_box(mut v, "face", .Some(found), 32.0, 32.0, 10.0, t.raised) }
+            else {
+                let square = v.style(ui.Style { bg: .Some(t.button), radius: 10.0 })
+                v.row("face", ui.Box { w: .Fixed(32.0), h: .Fixed(32.0), style: square, align: .Center, justify: .Center }) { mut v => line_text(mut v, "mark", capitals(initials(name)), .Hug, t.ink, 14.0, FACE_SEMIBOLD, 18.0) }
+            }
+            v.col("texts", ui.Box {}) { mut v =>
+                line_text(mut v, "name", clip_text(name, 34), .Fill, t.ink, 15.0, FACE_MEDIUM, 20.0)
+                if !one.nick.is_empty() { line_text(mut v, "nick", clip_text(one.nick, 34), .Fill, t.muted, 12.0, FACE_REGULAR, 16.0) }
+            }
+        }
+    }
+}

@@ -4,6 +4,11 @@ namespace bloodycord.browser
 pub fn open(url: str) -> bool needs { std.sys.Process } {
     let cmd = std.sys.command("xdg-open")
     std.sys.arg(mut cmd, url)
+    launch(cmd)
+}
+
+/// Starts a program that lives on its own. The answer says whether it could be started.
+pub fn launch(cmd: std.sys.Command) -> bool needs { std.sys.Process } {
     let options = std.sys.SpawnOptions {
         stdin: .Null, stdout: .Null, stderr: .Null, own_group: true, reset_sigpipe: true, detached: true,
     }

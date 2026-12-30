@@ -1,0 +1,119 @@
+/// Settings: their pages, what is open in them, and how the rest of the program reads them.
+/// The catalog in src/ui/settings_catalog.blood says what each page shows.
+namespace bloodycord
+
+@derive(Copy, Eq, Show)
+pub enum Section {
+    Account, Profiles, Discord, ConnectedApps, Games, Voice, Messages, Notifications, Sounds, Keybinds,
+    Accessibility, LanguageTime, Appearance, Themes, Window, Streamer, Plugins, Advanced, About,
+}
+
+pub struct Options {
+    pub section: Section = .Account,
+    pub filter: str = "",
+    /// Shortcut that takes the next key press.
+    pub recording: Option<u64> = .None,
+    pub record_note: str = "",
+    /// Accounts on other services and apps with access, as Discord sent them.
+    pub links: Vec<bloodycord.discord.Linked> = [],
+    pub grants: Vec<bloodycord.discord.Grant> = [],
+    pub ready: bool = false,
+    pub asked: bool = false,
+    pub error: str = "",
+    /// The entry whose button waits for Discord, and the one that waits for a second press.
+    pub waiting: str = "",
+    pub sure: str = "",
+    /// A page for the browser, taken by the desktop loop.
+    pub page: str = "",
+    /// Theme page: installed ones or the own palette.
+    pub theme_tab: u64 = 0,
+}
+
+pub enum OptionAct {
+    Filter(str), Record(u64), StopRecord, Pressed(ui.KeyIn, ui.Mods), ResetKey(u64), Links, ShowLink(str, str, bool), DropLink(str, str), AddLink(str), DropGrant(str),
+    ThemeTab(u64), Autostart, SignOut, TestNotice,
+}
+
+/// Switches that are on until somebody turns them off.
+const STARTS_ON: [str; 15] = [
+    "link_previews", "send_typing", "reply_ping", "collapse_long", "split_long", "play_gifs", "play_stickers", "play_emoji",
+    "notify_text", "developer", "hide_blocked", "show_badges", "show_banners", "show_connections", "desktop_notify",
+]
+
+pub fn starts_on(key: str) -> bool {
+    for known in STARTS_ON { if known == key { return true } }
+    false
+}
+
+pub fn option_on(s: AppState, key: str) -> bool { preference(s, key, if starts_on(key) { "1" } else { "0" }) == "1" }
+
+/// Opens a page. The editor keeps its place while it has unsaved changes.
+pub fn open_section(mut s: AppState, section: Section) {
+    s.account = false
+    s.device = 0
+    if s.panel == .Settings && s.options.section == .Profiles && section != .Profiles && is_dirty(s.editor) { s.editor.nudged = true; return }
+    if section == .Profiles && (s.panel != .Settings || s.options.section != .Profiles) {
+        start_editor(mut s, 0)
+        ask_profile(mut s, 1, 0)
+    }
+    s.panel = .Settings
+    s.options.section = section
+    s.options.filter = ""
+    s.options.recording = .None
+    s.options.record_note = ""
+    s.options.sure = ""
+    if section == .ConnectedApps { ask_links(mut s) }
+}
+
+fn ask_links(mut s: AppState) {
+    if !linked(s) || s.options.asked { return }
+    s.options.error = ""
+    if !s.online { s.options.error = "Offline. Connected apps come from Discord."; return }
+    s.options.asked = true
+    s.outbox.push(.Social(.Links))
+}
+
+/// Sends a change of a linked account. The ones that take something away need a second press.
+fn ask_change(mut s: AppState, key: str, careful: bool, ask: bloodycord.social.Ask) {
+    if !linked(s) || !s.options.waiting.is_empty() { return }
+    if careful && s.options.sure != key { s.options.sure = key.clone(); return }
+    s.options.sure = ""
+    s.options.error = ""
+    if !s.online { s.options.error = "Offline. Nothing was changed."; return }
+    s.options.waiting = key.clone()
+    s.outbox.push(.Social(ask.clone()))
+}
+
+pub fn change_options(mut s: AppState, move act: OptionAct) needs { sql.Db, std.sys.Fs, std.sys.Env, std.sys.Process } fails { sql.Error } {
+    match move act {
+        .Filter(text) => s.options.filter = move text
+        .Record(which) => { s.options.recording = .Some(which); s.options.record_note = "" }
+        .StopRecord => s.options.recording = .None
+        .Pressed(key, mods) => {
+            let .Some(which) = s.options.recording else { return }
+            if key == .Escape && !mods.cmd && !mods.ctrl { s.options.recording = .None; return }
+            let text = shortcut_text(key, mods)
+            if text.is_empty() { s.options.record_note = "Bloodycord can't use that key."; return }
+            for i in 0..SHORTCUTS.len() {
+                if i != which && shortcut_of(s, i) == text { s.options.record_note = "${text} already does “${SHORTCUTS[i]}”."; return }
+            }
+            save_pref(mut s, "key:${which}", text)?
+            s.options.recording = .None
+            s.options.record_note = ""
+        }
+        .ResetKey(which) => { s.options.record_note = ""; save_pref(mut s, "key:${which}", DEFAULT_KEYS[which].clone())? }
+        .Links => ask_links(mut s)
+        .ShowLink(kind, id, shown) => ask_change(mut s, "${kind}:${id}", false, .ShowLink { kind: kind.clone(), id: id.clone(), shown })
+        .DropLink(kind, id) => ask_change(mut s, "${kind}:${id}", true, .DropLink { kind: kind.clone(), id: id.clone() })
+        .AddLink(kind) => ask_change(mut s, "add:${kind}", false, .LinkPage(kind.clone()))
+        .DropGrant(id) => ask_change(mut s, "grant:${id}", true, .DropGrant(id.clone()))
+        .ThemeTab(tab) => s.options.theme_tab = tab
+        .SignOut => { if s.options.sure == "sign-out" { s.options.sure = ""; s.panel = .Chat; s.outbox.push(.SignOut) } else { s.options.sure = "sign-out" } }
+        .TestNotice => { if !bloodycord.notify.send("Bloodycord", "Notifications work.") { s.info = "Your desktop didn't take the notification. It needs notify-send, from libnotify." } }
+        .Autostart => {
+            let on = !enabled(s, "autostart")
+            let problem = bloodycord.autostart.set(on)
+            if problem.is_empty() { save_pref(mut s, "autostart", if on { "1" } else { "0" })? } else { s.info = problem }
+        }
+    }
+}

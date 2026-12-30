@@ -1,0 +1,26 @@
+/// Dates in the form that the person chose in the settings.
+namespace bloodycord
+
+const MONTHS: [str; 12] = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]
+
+/// Days from 1970 to a date written as 2024-05-02.
+pub fn day_of(date: str) -> i64 {
+    let parts = date.split("-")
+    if parts.len() != 3 { return 0 }
+    let year = std.num.parse_i64(parts[0]) catch { _ => return 0 }
+    let month = std.num.parse_i64(parts[1]) catch { _ => return 0 }
+    let day = std.num.parse_i64(parts[2]) catch { _ => return 0 }
+    // The year starts in March here, so the leap day is its last one.
+    let y = if month <= 2 { year - 1 } else { year }
+    let days = (153 * (month + (if month > 2 { -3i64 } else { 9i64 })) + 2) / 5 + day - 1
+    365 * y + y / 4 - y / 100 + y / 400 + days - 719468
+}
+
+/// `day` counts from 1970.
+pub fn long_date(s: AppState, day: i64) -> str {
+    let iso = std.time.format_date(std.time.civil_from_days(day))
+    let parts = iso.split("-")
+    let month = MONTHS[std.num.clamp(std.num.parse_u64(parts[1]) catch { _ => 1u64 }, 1u64, 12u64) - 1]
+    let number = std.num.parse_u64(parts[2]) catch { _ => 1u64 }
+    match preference(s, "date_format", "0") { "1" => "${month} ${number}, ${parts[0]}", "2" => iso.clone(), _ => "${number} ${month} ${parts[0]}" }
+}

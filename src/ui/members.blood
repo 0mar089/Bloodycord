@@ -64,7 +64,7 @@ fn member_roster(s: AppState, roster: Roster, t: Chrome, mut v: ui.View<Action>)
         let count: i64 = 0
         for size in roster.sizes { if size.group == row.group { count = size.count } }
         let role = std.num.parse_i64(row.group) catch { _ => 0i64 }
-        let name = match row.group { "online" => "Online", "offline" => "Offline", _ => s.around.roles.lookup(role) ?? "Role" }
+        let name = match row.group { "online" => "Online", "offline" => "Offline", _ => if s.around.roles.lookup(role) is .Some(known) { known.name.clone() } else { "Role" } }
         group_title(s, mut v, row.group, "${name} — ${count}", first, t)
         first = false
     }
@@ -80,6 +80,7 @@ fn member_row(s: AppState, id: i64, name: str, t: Chrome, mut v: ui.View<Action>
     let faded = v.style(ui.Style { opacity: if status == "Offline" { 0.4 } else { 1.0 } })
     v.row(key, ui.Box { h: .Fixed(bloodycord.tokens.MEMBER_H), style, align: .Center }) { mut v =>
         v.on_click(.Profile(id))
+        v.on_right_click(.People(.Menu(id)))
         v.describe_label(name)
         v.row("who", ui.Box { style: faded, align: .Center, gap: 12.0 }) { mut v =>
             status_avatar(s, mut v, "face", name, bloodycord.tokens.AVATAR_LIST, if linked(s) && status == "Offline" { "" } else { status }, if hot { t.row_hover } else { t.base }, t, id)
