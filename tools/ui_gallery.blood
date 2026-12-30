@@ -1,0 +1,71 @@
+/// Renders every section of the interface to PNG files with demo data. Not part of the shipped app.
+/// Usage: DIRECTORY
+namespace bloodycord.ui_gallery
+
+const SECTIONS: [str; 21] = [
+    "chat", "hover", "context-menu", "profile", "emoji", "gifs", "stickers", "settings", "accessibility", "themes", "friends",
+    "add-friend", "pending", "direct", "search", "switcher", "voice", "composer", "browse", "delete", "unread",
+]
+
+fn prepare(mut s: bloodycord.AppState, section: str) needs { sql.Db, std.sys.Fs, std.sys.Env, std.sys.Process } fails { sql.Error } {
+    let cmds = ui.Cmds.new<bloodycord.Action>()
+    let last = s.rows[s.rows.len() - 1].id
+    let actions: Vec<bloodycord.Action> = match section {
+        "hover" => [.MessageHover(s.rows[s.rows.len() - 2].id, true), .React(s.rows[s.rows.len() - 3].id, "♥")]
+        "context-menu" => [.Menu(last)]
+        "profile" => [.Profile(100)]
+        "emoji" => [.Pick(.Emoji)]
+        "gifs" => [.Pick(.Gif)]
+        "stickers" => [.Pick(.Sticker)]
+        "settings" => [.Settings(1)]
+        "accessibility" => [.Settings(3)]
+        "themes" => [.Settings(9)]
+        "friends" => [.Home]
+        "add-friend" => [.Home, .FriendTab(4), .Input("mara")]
+        "pending" => [.Home, .FriendTab(2)]
+        "direct" => [.Channel(-1)]
+        "search" => [.Open(.Search), .Query("the")]
+        "switcher" => [.Open(.Switcher)]
+        "voice" => [.Server(2), .Voice(4)]
+        "composer" => [
+            .Draft("**Bold**, *emphasis*, __underline__, ~~strike~~, `code` and ||spoiler|| with a link https://example.com/docs for @Omar and a line long enough to wrap around the edge of the timeline"), .Send,
+            .Draft("```\nfn main() -> u8 {\n    0\n}\n```"), .Send, .Draft("[attachment: notes.pdf]"), .Send,
+            .Reply(last), .ComposerTools, .Draft("Looks good to me"),
+        ]
+        "browse" => [.Open(.Browse)]
+        "delete" => [.Draft("Bye"), .Send, .Open(.Delete)]
+        "unread" => [
+            .Pref("unread_channel:2", "1"), .Pref("mentions:2", "3"), .Pref("unread_server:2", "1"), .Pref("mentions:-1", "12"),
+            .Pref("mute_channel:-5", "1"), .Pref("topic:1", "Sketches, notes and small wins"), .Unread(s.rows[s.rows.len() - 4].id),
+        ]
+        _ => []
+    }
+    s.press_x = if section == "profile" { 1060.0 } else { 620.0 }
+    s.press_y = if section == "profile" { 200.0 } else { 420.0 }
+    for action in actions { bloodycord.update(mut s, action.clone(), mut cmds)? }
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        let args = std.os.args()
+        if args.len() != 1 { std.sys.Stdio.eprintln("Usage: DIRECTORY"); return 2u8 }
+        for section in SECTIONS {
+            let ok = try {
+                provide { sql.sqlite.Memory, ui.WindowHost } {
+                    bloodycord.prepare_local()?
+                    let s = bloodycord.initial_state()?
+                    prepare(mut s, section)?
+                    let win = ui.Window.open(1280.0, 800.0, "Bloodycord", .Dark, .Headless {})
+                    if !win.is_open() { false } else {
+                        defer win.close()
+                        bloodycord.load_fonts(mut win)
+                        bloodycord.render_to(mut win, mut s, "${args[0]}/${section}.png", 3)?
+                    }
+                }
+            } catch { _ => false }
+            std.sys.Stdio.eprintln("${section}: ${if ok { "ok" } else { "failed" }}")
+            if !ok { return 1u8 }
+        }
+        0u8
+    }
+}
