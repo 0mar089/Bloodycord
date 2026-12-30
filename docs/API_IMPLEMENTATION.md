@@ -16,7 +16,7 @@ live messages. See [QR_LOGIN.md](QR_LOGIN.md). The session was read-only.
 
 - [x] Send messages and replies (`POST /channels/{id}/messages`; the Gateway echoes them). Plain text only, never retried.
 - [x] Subscribe to the open server (op 37), so large servers deliver live messages.
-- [ ] Load older messages (`?before=`).
+- [x] Load older messages (`?before=`). Reopening a channel goes back to the newest 50.
 - [ ] Open a DM with a friend (`POST /users/@me/channels`).
 
 ## Rules

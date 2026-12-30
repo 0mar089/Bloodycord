@@ -6,6 +6,8 @@ pub enum Command {
     Start, SignIn, Cancel, SignOut, History(i64),
     /// A message the user typed. `reply` is 0 unless it answers another one.
     Send { channel: i64, content: str, reply: i64 },
+    /// The page of messages before this one.
+    Older { channel: i64, before: i64 },
     /// The server on screen.
     Watch(i64),
     Stop,
@@ -26,6 +28,7 @@ pub enum Notice {
     Event(bloodycord.discord.Event),
     History { channel: i64, messages: Vec<bloodycord.discord.Message> },
     HistoryFailed { channel: i64, reason: str },
+    Older { channel: i64, messages: Vec<bloodycord.discord.Message> },
     Sent(bloodycord.discord.Message),
     /// Carries the text back so that it is not lost.
     SendFailed { channel: i64, content: str, reason: str },
@@ -50,7 +53,7 @@ pub fn work(commands: std.sync.Channel<Command>, notices: std.sync.Channel<Notic
                 }
                 .SignIn => token = sign_in(commands, notices, at)
                 .SignOut => { bloodycord.keyring.clear(); tell(notices, .SignedOut) }
-                .Cancel | .History(_) | .Send { .. } | .Watch(_) => ()
+                .Cancel | .History(_) | .Send { .. } | .Watch(_) | .Older { .. } => ()
             }
             continue
         }
@@ -118,6 +121,7 @@ fn stay_online(token: str, commands: std.sync.Channel<Command>, notices: std.syn
                 .Ok(.SignOut) => return .SignOut
                 .Ok(.SignIn) => return .SignIn
                 .Ok(.History(channel)) => tell(notices, .HistoryFailed { channel, reason: "Offline. Showing saved messages." })
+                .Ok(.Older { channel, .. }) => tell(notices, .HistoryFailed { channel, reason: "Offline. Couldn't load older messages." })
                 .Ok(.Send { channel, content, .. }) => tell(notices, .SendFailed { channel, content: content.clone(), reason: "Offline. The message was not sent." })
                 .Err(.Closed) => return .Stop
                 _ => ()
@@ -148,12 +152,22 @@ fn converse(token: str, mut conn: http.WsConn, commands: std.sync.Channel<Comman
             .Ok(.SignOut) => return .Asked(.SignOut)
             .Ok(.History(channel)) => {
                 try {
-                    let messages = bloodycord.api.history(at, token, channel)?
+                    let messages = bloodycord.api.history(at, token, channel, 0)?
                     tell(notices, .History { channel, messages })
                 } catch {
                     bloodycord.api.HistoryError.SignedOut => return .Rejected
                     bloodycord.api.HistoryError.NoAccess => tell(notices, .HistoryFailed { channel, reason: "You don't have access to this channel's messages." })
                     bloodycord.api.HistoryError.Unavailable => tell(notices, .HistoryFailed { channel, reason: "Couldn't load messages. Showing saved ones." })
+                }
+            }
+            .Ok(.Older { channel, before }) => {
+                try {
+                    let messages = bloodycord.api.history(at, token, channel, before)?
+                    tell(notices, .Older { channel, messages })
+                } catch {
+                    bloodycord.api.HistoryError.SignedOut => return .Rejected
+                    bloodycord.api.HistoryError.NoAccess => tell(notices, .HistoryFailed { channel, reason: "You don't have access to this channel's messages." })
+                    bloodycord.api.HistoryError.Unavailable => tell(notices, .HistoryFailed { channel, reason: "Couldn't load older messages." })
                 }
             }
             .Ok(.Watch(server)) => {

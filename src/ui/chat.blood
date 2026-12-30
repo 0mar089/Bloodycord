@@ -112,7 +112,13 @@ fn feed_rows(s: AppState, t: Chrome, mut v: ui.View<Action>) {
         let end = std.num.min(s.rows.len(), first + visible_count(s).to_u64())
         if s.page == 0 && s.total > 0 {
             v.row("history-edge", ui.Box { h: .Fixed(52.0), align: .Center, justify: .Center }) { mut v =>
-                caption(mut v, "start", if linked(s) { "Showing the latest messages." } else { "This is the beginning of ${channel_name(s, s.channel)}." }, t)
+                if !linked(s) || s.older_end == s.channel {
+                    caption(mut v, "start", "This is the beginning of ${channel_name(s, s.channel)}.", t)
+                } else if s.older_busy == s.channel {
+                    caption(mut v, "start", "Loading older messages…", t)
+                } else {
+                    control(mut v, "load-older", "Load older messages", .Hug, t, false, .LoadOlder)
+                }
             }
         }
         for i in first..end {

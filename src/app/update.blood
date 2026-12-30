@@ -196,6 +196,7 @@ pub fn update(mut s: AppState, move msg: Action, mut cmds: ui.Cmds<Action>) need
             save_pref(mut s, "draft:${s.channel}", s.draft.clone())?
         }
         .Send => { if linked(s) { send_to_discord(mut s)? } else { send_draft(mut s)? } }
+        .LoadOlder => load_older(mut s)?
         .Page(delta) => read_window(mut s, s.page + delta, false)?
         .Present => {
             s.unread = 0

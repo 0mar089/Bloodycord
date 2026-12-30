@@ -106,6 +106,9 @@ async def history(request):
         return web.json_response({"message": "Missing Access"}, status=403)
     if channel != GENERAL:
         return web.json_response([text_message(MARA, "Hey! Are you around tonight?", 30, channel=channel)])
+    if "before" in request.query:
+        assert int(request.query["before"]) > 0
+        return web.json_response([text_message(MARA, "Older two.", 200, 41), text_message(NIKO, "Older one.", 201, 40)])
     lines = [(MARA, "The new build is up."), (NIKO, "Trying it now."), (NIKO, "QR sign-in worked on the first try."),
              (ME, "Nice. Keep the logs, please."), (MARA, "**Reminder:** standup moves to 10:00 tomorrow."), (NIKO, "Works for me.")]
     found = [text_message(who, line, 60 - i * 7, i) for i, (who, line) in enumerate(lines)]

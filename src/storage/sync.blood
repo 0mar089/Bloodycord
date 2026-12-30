@@ -222,9 +222,27 @@ pub fn apply_notice(mut s: AppState, notice: bloodycord.session.Notice) needs { 
             }?
             for message in messages { remember(mut s, message.author)? }
             s.prefs = sql"SELECT key,value FROM ui_preferences ORDER BY key".query_as<Preference>()?
+            s.older_end = if messages.len() < bloodycord.api.PAGE_SIZE { channel } else { 0i64 }
             if channel == s.channel { read_window(mut s, std.i64.MAX, true)? }
         }
-        .HistoryFailed { channel, reason } => { if channel == s.channel { s.info = reason.clone() } }
+        .Older { channel, messages } => {
+            let before = s.total
+            sql.tx_write<()>() { mut tx => for message in messages { store_message(tx, message)? } }?
+            for message in messages { remember(mut s, message.author)? }
+            s.prefs = sql"SELECT key,value FROM ui_preferences ORDER BY key".query_as<Preference>()?
+            s.older_busy = 0
+            if messages.len() < bloodycord.api.PAGE_SIZE { s.older_end = channel }
+            if channel == s.channel {
+                // Show the end of the new page, just above what was on screen.
+                let total = sql"SELECT count(*) FROM messages WHERE channel_id=$channel".scalar<i64>()?
+                let position = std.num.max(0i64, total - before + s.page - visible_count(s))
+                read_window(mut s, position, true)?
+            }
+        }
+        .HistoryFailed { channel, reason } => {
+            if s.older_busy == channel { s.older_busy = 0 }
+            if channel == s.channel { s.info = reason.clone() }
+        }
         // The Gateway echoes the same id later, so this does not duplicate.
         .Sent(message) => {
             apply_event(mut s, .MessageAdded(message.clone()))?
@@ -312,6 +330,17 @@ pub fn request_history(mut s: AppState, id: i64) {
         s.outbox.push(.History(id))
         let server = server_of(s, id)
         if bloodycord.discord.is_synced(server) { s.outbox.push(.Watch(server)) }
+    }
+}
+
+/// Queues the page before the oldest saved message of the open channel.
+pub fn load_older(mut s: AppState) needs { sql.Db } fails { sql.Error } {
+    let channel = s.channel
+    if !can_chat(s, channel) || s.older_busy == channel || s.older_end == channel { return }
+    let oldest = sql"SELECT id FROM messages WHERE channel_id=$channel ORDER BY id LIMIT 1".scalar_opt<i64>()?
+    if oldest is .Some(before) {
+        s.older_busy = channel
+        s.outbox.push(.Older { channel, before })
     }
 }
 

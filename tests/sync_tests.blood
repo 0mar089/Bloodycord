@@ -59,9 +59,24 @@ test "a Discord account syncs beside the local demo and sign-out removes it" {
         apply_notice(mut s, .Event(.MessageAdded(sent)))?
         assert s.total == 4 && preference(s, "reply:${first + 4}", "") == "${first}"
 
+        // A short history page means there is nothing older to ask for.
+        assert s.older_end == general
+        update(mut s, .LoadOlder, mut effects)?
+        assert s.outbox.len() == 3
+        // Otherwise it is asked for once, from the oldest saved message.
+        s.older_end = 0
+        update(mut s, .LoadOlder, mut effects)?
+        update(mut s, .LoadOlder, mut effects)?
+        assert s.outbox.len() == 4
+        assert match s.outbox[3] { .Older { channel, before } => channel == general && before == first, _ => false }
+        apply_notice(mut s, .Older { channel: general, messages: [
+            bloodycord.discord.Message { id: first - 1, channel: general, author: mara.clone(), content: "zero" },
+        ] })?
+        assert s.total == 5 && s.older_end == general && s.older_busy == 0 && s.rows[0].content == "zero"
+
         // Reconnecting repeats READY without duplicating anything.
         apply_text(mut s, bloodycord.discord_tests.READY)?
-        assert s.total == 4 && s.channels.len() == 5
+        assert s.total == 5 && s.channels.len() == 5
 
         apply_notice(mut s, .SignedOut)?
         assert !linked(s) && s.welcome

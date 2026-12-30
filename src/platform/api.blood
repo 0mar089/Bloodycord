@@ -10,9 +10,14 @@ pub fn request(method: http.Method, url: str) -> http.ClientRequest {
     r
 }
 
-pub fn history(at: bloodycord.tls_ws.Endpoints, token: str, channel: i64) -> Vec<bloodycord.discord.Message>
+/// Discord returns at most this many messages per request.
+pub const PAGE_SIZE: u64 = 50
+
+/// The newest page, or the one before `before` when it is not 0.
+pub fn history(at: bloodycord.tls_ws.Endpoints, token: str, channel: i64, before: i64) -> Vec<bloodycord.discord.Message>
     needs { http.Client } fails { HistoryError } {
-    let r = request(.Get, "${at.api}/channels/${channel}/messages?limit=50")
+    let older = if before != 0 { "&before=${before}" } else { "" }
+    let r = request(.Get, "${at.api}/channels/${channel}/messages?limit=${PAGE_SIZE}${older}")
     r.headers.set("Authorization", token) catch { _ => fail .Unavailable }
     let reply = http.Client.execute(r) catch { _ => fail .Unavailable }
     if reply.status == 401 { fail .SignedOut }
