@@ -1,0 +1,35 @@
+# Handoff: `feat/api-implementation`
+
+Read this first if you are continuing the work. Update it in the same commit as each feature.
+
+## Goal (from the owner)
+
+QR sign-in, friends, servers, the data needed to use them, and chat over the Gateway.
+No voice, video or calls. One commit per feature, pushed as soon as it passes.
+
+## Already on `master` (do not rebuild)
+
+QR sign-in, keyring, Gateway v9, servers, categories, channels, DMs, friends, last 50 messages,
+live messages. See [QR_LOGIN.md](QR_LOGIN.md). The session was read-only.
+
+## Plan for this branch
+
+- [ ] Send messages and replies (`POST /channels/{id}/messages`; the Gateway echoes them).
+- [ ] Subscribe to the open server (op 37), so large servers deliver live messages.
+- [ ] Load older messages (`?before=`).
+- [ ] Open a DM with a friend (`POST /users/@me/channels`).
+
+## Rules
+
+- `blood check` and `blood test` before each commit; `scripts/check-session.sh` for network changes.
+- Token only in `src/platform/session.blood`; never in SQLite, logs or arguments.
+- No `tls.Unaudited`. No CAPTCHA solving.
+- Identify as Bloodycord. Do not imitate the official client to avoid detection.
+- Yapfast is GPL-3.0: use it for protocol facts, do not copy its code.
+- Nothing here has run against real Discord. Say so until the owner reports a result.
+
+## Environment
+
+Blood 0.0.27, `BLOOD_CC=clang-19` for check and test; the GPU build needs wgpu-native v29
+(see the README). `check-session.sh` needs python3-aiohttp, cryptography, gnome-keyring,
+libsecret-tools and dbus.
