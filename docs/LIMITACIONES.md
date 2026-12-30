@@ -1,8 +1,12 @@
 # Limitaciones de la alpha de interfaz
 
-- No hay autenticación real de Discord ni tokens de usuario.
-- La aplicación está en modo local. El enlace por QR y la sincronización de servidores, canales, amigos y mensajes de Discord siguen pendientes.
-- Blood 0.0.27 resolvió y compiló `tls.openssl` en una prueba aislada. El backend sigue fuera de la aplicación. [Seguridad](SEGURIDAD.md).
+- El inicio de sesión por QR está probado contra un servidor local, no contra Discord. Solo funciona en Linux. [Estado](QR_LOGIN.md).
+- La sesión de Discord es de solo lectura: no envía, edita, borra ni reacciona. Tampoco marca mensajes como leídos en Discord.
+- Cada canal muestra los 50 mensajes más recientes y los que lleguen después. No se cargan mensajes anteriores.
+- Quedan pendientes los hilos, avatares, imágenes, presencia, la lista completa de miembros, los apodos por servidor y los no leídos de Discord. El panel de miembros enseña a quienes han escrito hace poco en el canal.
+- Los canales sin permiso se ocultan al conectar. Los cambios de permisos posteriores se aplican al reconectar.
+- Una conexión perdida se vuelve a identificar desde cero, sin `RESUME`. Mientras se carga el historial, el resto de eventos espera.
+- `READY` se recibe sin comprimir, con un máximo de 64 MiB. No se ha medido la memoria con cuentas grandes.
 - Voz, video, screen share, cancelación de eco, supresión de ruido y Go Live requieren FFI a WebRTC/Audio nativo auditado.
 - Plugins QuickJS, Rich Presence, Matrix, auto-update, captchas y multi-cuenta real no están implementados.
 - La lógica de aplicación, caché SQLite, tests y modo headless es portable entre Linux, macOS y Windows. La ventana nativa se verifica en Linux; macOS y Windows están automatizados como objetivos de build/test de CI y necesitan validación manual de cada backend gráfico.
