@@ -48,10 +48,15 @@ pub fn workspace_header(s: AppState, t: Chrome, mut v: ui.View<Action>) {
                 bg: .Some(t.rail), hover_bg: .Some(t.raised), color: .Some(t.dim),
                 pad: ui.Insets.xy(9.0, 0.0), radius: 5.0, font: ui.Font.sized(13.0, ui.FACE_REGULAR),
             })
-            let text = if v.vp().w >= 1120.0 { "⌕  ${tr(s, .Search)} ${clip_text(name, 12)}" } else { "⌕" }
-            let width = if v.vp().w >= 1120.0 { 155.0 } else { 30.0 }
-            v.button_box("search", text, .Fixed(width), .Fixed(28.0), search, .Open(.Search))
-            v.describe_label(tr(s, .Search))
+            let wide = v.vp().w >= 1120.0
+            v.row("search", ui.Box {
+                w: .Fixed(if wide { 155.0 } else { 34.0 }), h: .Fixed(28.0), style: search, align: .Center, gap: 5.0,
+            }) { mut v =>
+                v.on_click(.Open(.Search))
+                v.describe_label(tr(s, .Search))
+                toolbar_symbol(mut v, "search-icon", "⌕", t.dim)
+                if wide { label(mut v, "hint", "${tr(s, .Search)} ${clip_text(name, 12)}", t.dim, 13.0, ui.FACE_REGULAR) }
+            }
         }
     }
     rule(mut v, "header-rule", t)

@@ -79,8 +79,29 @@ pub fn toolbar_button(mut v: ui.View<Action>, key: str, glyph: str, hint: str, t
         radius: 5.0, text_align: .Some(.Center), text_trim: .Cap,
         font: ui.Font.sized(18.0, ui.FACE_SEMIBOLD),
     })
-    v.button_box(key, glyph, .Fixed(30.0), .Fixed(30.0), style, move action)
-    v.describe_label(hint)
+    if glyph == "⌕" || glyph == "⏻" {
+        v.row(key, ui.Box { w: .Fixed(30.0), h: .Fixed(30.0), style, align: .Center, justify: .Center }) { mut v =>
+            v.on_click(move action)
+            v.describe_label(hint)
+            toolbar_symbol(mut v, "symbol", glyph, if active { t.accent } else { t.dim })
+        }
+    } else {
+        v.button_box(key, glyph, .Fixed(30.0), .Fixed(30.0), style, move action)
+        v.describe_label(hint)
+    }
+}
+
+pub fn toolbar_symbol(mut v: ui.View<Action>, key: str, glyph: str, color: ui.Color) {
+    let stroke = ui.canvas.StrokeStyle { ink: color, width: 1.65 }
+    v.canvas_static(key, ui.Size { w: 18.0, h: 18.0 }) { mut canvas =>
+        if glyph == "⏻" {
+            canvas.arc(ui.canvas.Pt.new(9.0, 9.0), 5.4, -0.84, 3.98, stroke)
+            canvas.line(ui.canvas.Pt.new(9.0, 2.0), ui.canvas.Pt.new(9.0, 8.5), stroke)
+        } else {
+            canvas.arc(ui.canvas.Pt.new(7.5, 7.5), 4.5, 0.0, 6.283185, stroke)
+            canvas.line(ui.canvas.Pt.new(10.9, 10.9), ui.canvas.Pt.new(15.0, 15.0), stroke)
+        }
+    }
 }
 
 pub fn field_style(mut v: ui.View<Action>, t: Chrome) -> ui.FieldSpec {
