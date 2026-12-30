@@ -26,8 +26,17 @@ Presence and typing are in `src/core/presence.blood` (decoding, member list), `s
 - [x] `PRESENCE_UPDATE`, `READY` presences and `GUILD_MEMBER_LIST_UPDATE` (op 37 with rows 0 to 99). List ids are a murmur3 hash of the channel's permissions.
 - [x] Own status: `GET`/`PATCH /users/@me/settings-proto/1`, then op 3 at most every 4 s. A write returns the whole status part, with unknown fields; settings that cannot be read are never written.
 
+Friends, profiles and settings are in `src/platform/social.blood` (requests), `src/core/profile.blood` (decoding), `src/app/people.blood`,
+`src/app/profile.blood` and `src/app/options.blood` (state). The screens are listed in [UI_PARITY.md](UI_PARITY.md).
+
+- [x] Every request is a `Command.Social` of the session worker, which is the only one with the token. Its answer comes back as `Notice.Social`, and the state changes only then.
+- [x] Relationships, message requests, `GET /users/{id}/profile`, notes, `PATCH /users/@me` and `/users/@me/profile`, connections and `oauth2/tokens`.
+- [x] A CAPTCHA answer becomes a message that sends the person to the official client.
+- [x] A setting without an effect goes in `settings_catalog.blood` as `missing(name, why)`, never as a switch that does nothing.
+
 What is left is the owner's test with a real secondary account:
 sign in, open a large server, look at its member list, change the own status, send a message and a reply, load older messages, open a DM.
+`CHECK_MODES="sign-in people sign-out" scripts/check-session.sh` runs only the friends and profile round.
 `python3 tools/fake_discord.py PORT DIR --long` serves two full pages of history to check scrolling.
 
 ## Rules

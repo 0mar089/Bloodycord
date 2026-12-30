@@ -13,6 +13,6 @@
 | Escape | Close the current panel or return to present and clear unread |
 | Enter / Shift+Enter in composer | Send / insert a line break |
 
-The first eight configurable actions are listed in Settings → Keybinds. Enter chords such as `Ctrl+k`, `Ctrl+Shift+t` or `Shift+PageUp`. Values are stored per local database. Invalid values remain visible in the editor and are skipped by the shortcut router.
+The first eight configurable actions are listed in Settings → Keybinds. Press **Change** and then the new keys: Ctrl or Alt with another key, or Page Up and Page Down. Escape cancels. A shortcut that another action already has is refused. Values are stored per local database.
 
 The panel also supports pointer controls. Alt-click a channel for a preview, or middle-click a server to mark it read.

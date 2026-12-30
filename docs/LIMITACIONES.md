@@ -8,12 +8,18 @@
 - Las imágenes solo se piden a los servidores de Discord y se guardan en memoria: al abrir la aplicación se descargan otra vez. Los avatares e iconos animados se quedan en el primer fotograma y los vídeos se abren en el navegador. Al compilar desde el código, los stickers Lottie necesitan `librlottie0-1` y los enlaces de GIF las bibliotecas de FFmpeg 6 (`libavformat60`, `libavcodec60`): sin ellas se ve el nombre o una imagen fija. Los paquetes ya las llevan dentro.
 - La búsqueda de GIF no tiene favoritos ni sugerencias y muestra una sola página de resultados.
 - Sin Nitro solo se ofrecen los emoji fijos y los stickers del servidor abierto, además de los stickers de Discord.
-- Los mensajes directos se abren con el botón **Message** de la lista de amigos. No se crean grupos ni se envían solicitudes de amistad.
+- Los mensajes directos se abren con el botón **Message** de la lista de amigos. No se crean grupos.
 - Quedan pendientes los hilos, los apodos por servidor en el chat y los no leídos de Discord.
 - La lista de miembros enseña las primeras 100 filas. Mientras Discord no la envía, el panel muestra a quienes han escrito hace poco en el canal.
 - Si cambian los permisos de un canal, su lista de miembros puede no aparecer hasta reconectar.
 - Discord solo informa del estado de amigos, de personas con conversación abierta y de los miembros visibles. De los demás no se muestra ningún estado.
-- El estado personalizado se escribe a mano, con el emoji o su nombre (`:coffee:`) al principio. La tarjeta de cuenta no tiene insignias, imagen de portada ni cambio de cuenta, y **Edit Profile** solo cambia datos de este equipo.
+- **Amistades y perfiles, sin probar con Discord real.** Las llamadas siguen documentación no oficial y se han probado contra un servidor local. Discord puede pedir un CAPTCHA al añadir a alguien: Bloodycord no lo resuelve y remite al cliente oficial.
+- No hay cambio de cuenta: el llavero guarda una sola sesión.
+- Banner con imagen, avatar animado y perfil por servidor necesitan Nitro. Sin él, en un servidor solo se cambia el apodo. No se dibujan ni se editan decoraciones, efectos ni colores del perfil.
+- **«About me» por líneas.** El campo de texto de Blood es de una sola línea, así que cada línea es un campo: Enter añade una y Retroceso quita una vacía. Una línea larga se desplaza en vez de ajustarse.
+- Los apodos de personas son locales. Discord no los recibe.
+- Las notificaciones usan `notify-send` y solo saltan con menciones y mensajes directos de conversaciones que no están abiertas. No tienen sonido ni se pueden pulsar.
+- El modo streamer se activa a mano. El ausente automático cuenta el tiempo sin tocar Bloodycord, no el del equipo.
 - Los canales sin permiso se ocultan al conectar. Los cambios de permisos posteriores se aplican al reconectar.
 - Una conexión perdida se vuelve a identificar desde cero, sin `RESUME`. Mientras se carga el historial, el resto de eventos espera.
 - `READY` se recibe sin comprimir, con un máximo de 64 MiB. No se ha medido la memoria con cuentas grandes.
@@ -26,7 +32,7 @@
 - **Emoji en el campo de texto.** Blood 0.0.28 dibuja el texto con un solo canal, así que los emoji en color son imágenes y solo aparecen en los mensajes. Al elegir uno, el campo muestra su nombre (`:thumbs_up:`) y se convierte al enviarlo. Los que se escriben con el teclado del sistema pueden verse en blanco o como un cuadro hasta enviarlos.
 - **Bloqueo: cursiva.** Blood no permite elegir la variante cursiva de una familia de fuentes. El énfasis usa un peso mayor.
 - La interfaz sigue medidas escritas de Discord y no se ha comparado con capturas del cliente oficial. [Detalle](UI_PARITY.md).
-- Foros e hilos se representan como canales de demostración. Las fichas de foro con etiquetas/imagen, los formularios completos de roles y permisos y los efectos de perfil siguen pendientes. Los ajustes de dispositivos, permisos avanzados y apps conectadas son locales o de demostración.
+- Foros e hilos se representan como canales de demostración. Las fichas de foro con etiquetas/imagen, los formularios completos de roles y permisos y los efectos de perfil siguen pendientes. Los ajustes de voz, sonido, juegos y plugins salen desactivados con su motivo. Los permisos avanzados son de demostración.
 - El catálogo de 12 idiomas traduce controles de navegación. Las vistas secundarias y parte del texto descriptivo siguen en inglés. Los atajos configurables cubren las acciones enumeradas en [KEYBINDS.md](KEYBINDS.md).
 - El editor de temas aplica colores hexadecimales en vivo. Quedan pendientes la importación de paquetes, el modo automático del escritorio y la ventana con blur. En la demo, los adjuntos se muestran desde el propio disco y no se suben.
 - SQLite file-backed ya se conecta al arranque y se carga antes de construir la UI. `sql.sqlite.Open` usa `synchronous = NORMAL` en Blood 0.0.26: ofrece mejor rendimiento, pero un corte de luz puede perder commits recientes. No se fuerza `synchronous = FULL` porque la API pública de `OpenOptions` no expone ese ajuste en esta versión; cambiarlo requerirá una API posterior o FFI cuidadosamente auditado.

@@ -6,7 +6,7 @@ Bloodycord conserva su marca. Los iconos de contorno son de [Lucide](https://luc
 
 ## Cómo se ha comprobado
 
-- `tools/ui_gallery.blood` dibuja 22 secciones a 1280 × 800 con densidad 2×. Se revisaron una a una buscando desalineaciones y tamaños distintos en el mismo componente.
+- `tools/ui_gallery.blood` dibuja 53 secciones a 1280 × 800 con densidad 2×, y `GALLERY_SIZE=960x600` cambia el tamaño. Se revisaron una a una buscando desalineaciones y tamaños distintos en el mismo componente.
 - En la captura del chat, los píxeles del fondo, la barra de canales y el rail miden `#313338`, `#2B2D31` y `#1E1F22`.
 - En una ventana real (Xvfb, Vulkan por software) se probaron el scroll, **Jump to present**, los tooltips del rail, el menú contextual, Ctrl+K, el envío, el perfil, el cierre y el QR contra el servidor local.
 
@@ -27,22 +27,43 @@ target/ui-gallery target/capturas
 | Cabecera | 48 px, iconos de 24 en cajas de 32 | [chat](capturas/chat.png) |
 | Mensajes | Avatar de 40, texto de 16/22, autor de 16, hora de 12, agrupación por autor | [chat](capturas/chat.png), [acciones](capturas/hover.png), [no leídos](capturas/unread.png) |
 | Miembros | 240 px, filas de 42, avatar de 32 con estado | [chat](capturas/chat.png) |
-| Panel y tarjeta de cuenta | Panel de 58 px; tarjeta de 300 con portada de 80, avatar de 80 y filas de 40 | [cuenta](capturas/account.png), [estado personalizado](capturas/status.png) |
+| Panel y tarjeta de cuenta | Panel de 58 px; tarjeta de 300 con banner, avatar de 80 y grupos de filas | [cuenta](capturas/account.png), [estado personalizado](capturas/status.png) |
 | Estados y escritura | Punto de 12 px o móvil, pastilla de escritura en los mensajes directos y línea de 16 px sobre el composer | [servidor](capturas/around.png), [directos](capturas/around-direct.png) |
 | Composer | 44 px de alto, radio 8, iconos de 24 | [composer](capturas/composer.png) |
-| Perfil | 300 px, avatar de 80 | [perfil](capturas/profile.png) |
+| Perfil | Tarjeta de 300 px con banner de 105 y avatar de 80; ventana completa con pestañas | [tarjeta](capturas/profile.png), [completo](capturas/around-full.png) |
 | Emoji, GIF y stickers | 498 × 486, casillas de 56 con emoji de 36, stickers de 96 | [emoji](capturas/emoji.png), [GIF](capturas/gifs.png), [stickers](capturas/stickers.png) |
 | Imágenes | Hasta 550 × 350, dos por fila si hay varias, radio 8, stickers de 160, vistas previas de 432 | [imágenes](capturas/media.png) |
 | Menú contextual | 188 px, filas de 32, se abre en el puntero | [menú](capturas/context-menu.png) |
-| Ajustes | Barra lateral de 218 px | [perfil](capturas/settings.png), [accesibilidad](capturas/accessibility.png), [temas](capturas/themes.png) |
+| Ajustes | Barra lateral de 266 px, contenido de 696 como máximo (960 en perfiles y temas), interruptores de 48 × 24 | [perfil](capturas/settings.png), [voz](capturas/set-voice.png), [atajos](capturas/set-keybinds.png), [búsqueda](capturas/set-search.png), [accesibilidad](capturas/accessibility.png), [temas](capturas/themes.png) |
 | Cambio rápido y búsqueda | 500 px de ancho, 400 de alto como máximo, filtros en pastillas | [Ctrl+K](capturas/switcher.png), [búsqueda](capturas/search.png) |
-| Amigos | Pestañas, filas de 64 | [todos](capturas/friends.png), [pendientes](capturas/pending.png), [añadir](capturas/add-friend.png) |
+| Amigos | Pestañas, filas de 64 | [todos](capturas/friends.png), [pendientes](capturas/pending.png), [añadir](capturas/add-friend.png), [bloqueados](capturas/blocked.png), [menú](capturas/person-menu.png) |
 | Mensajes directos | Avatar de 32, vista previa de 12 px, contador | [conversación](capturas/direct.png) |
 | Diálogos | Confirmar y explorar canales | [borrar](capturas/delete.png), [explorar](capturas/browse.png) |
 
 Los valores exactos están en `src/ui/tokens.blood`. Solo Bonfire usa todos; los demás temas conservan sus colores.
 
+## Yapfast y Bloodycord, pieza a pieza
+
+Referencia: Yapfast en `98f12ca`, carpeta `crates/yapfast-iced/src`. Las medidas se leyeron de su código y el código de Bloodycord es propio. **No se han comparado capturas de los dos programas**: Yapfast necesita herramientas que no estaban en el equipo (Weston, Deno, protoc y sus dependencias de Rust). Solo se miró la captura de su README.
+
+| Yapfast | Bloodycord |
+| --- | --- |
+| Barra de usuario y menús de audio | `src/ui/account.blood` |
+| Menú de cuenta y elección de estado | `src/ui/account.blood`, `src/ui/status.blood` |
+| Diálogo de estado personalizado | `src/ui/status.blood`, `src/app/around.blood` |
+| Tarjeta de perfil y panel lateral | `src/ui/profiles.blood` |
+| Perfil completo | `src/ui/profile_full.blood` |
+| Editor del perfil propio | `src/ui/profile_edit.blood`, `src/app/profile.blood` |
+| Amigos, añadir y bloqueados | `src/ui/friends.blood`, `src/app/people.blood` |
+| Solicitudes de amistad, mensajes y spam | `src/ui/requests.blood` |
+| Marco, navegación y búsqueda de ajustes | `src/ui/settings.blood`, `src/ui/settings_catalog.blood` |
+| Controles de los formularios | `src/ui/settings_form.blood`, `src/ui/components/controls.blood` |
+| Páginas de ajustes | `src/ui/settings_pages.blood`, `src/app/options.blood` |
+| Operaciones con Discord | `src/platform/social.blood`, `src/core/profile.blood` |
+
 ## Diferencias que quedan
+
+- **Perfiles y ajustes.** Los textos son propios. Faltan decoraciones, efectos y colores del perfil, el cambio de cuenta y las páginas de plugins en marcha. «About me» no ajusta las líneas largas. Las causas están en [LIMITACIONES.md](LIMITACIONES.md).
 
 - **Emoji en el campo de texto.** Se ve el nombre (`:thumbs_up:`) hasta enviar el mensaje. En los mensajes salen en color.
 - **Cursiva.** Blood no permite elegir la variante cursiva de una familia. El énfasis usa un peso mayor.
