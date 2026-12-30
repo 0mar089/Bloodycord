@@ -7,28 +7,53 @@ pub const SETTINGS_PAGES: [str; 14] = [
 ]
 
 pub fn pref_field(s: AppState, key: str, hint: str, t: Chrome, mut v: ui.View<Action>) {
-    caption(mut v, "label-${key}", hint, t)
-    let spec = field_style(mut v, t, false)
-    v.field(key, hint, preference(s, key, ""), spec, |move text| .Pref(key.clone(), move text))
+    v.col("field-${key}", ui.Box { gap: 8.0 }) { mut v =>
+        eyebrow(mut v, "label", hint, t)
+        let spec = field_style(mut v, t, preference(s, key, "").is_empty())
+        v.field(key, hint, preference(s, key, ""), spec, |move text| .Pref(key.clone(), move text))
+    }
 }
 
-pub fn settings_view(s: AppState, t: Chrome, mut v: ui.View<Action>) {
-    let nav = surface(mut v, t.rail, 10.0, 10.0)
-    v.row("settings-layout", ui.Box { h: .Fill, gap: 14.0 }) { mut v =>
-        v.scroll("settings-sidebar", ui.Box { w: .Fixed(176.0), h: .Fill, style: nav }) { mut v =>
-            v.col("settings-nav", ui.Box { gap: 5.0 }) { mut v =>
-                for i in 0..SETTINGS_PAGES.len() {
-                    let name = match i { 2 => tr(s, .Appearance), 8 => tr(s, .Language), 9 => tr(s, .Themes), _ => SETTINGS_PAGES[i].clone() }
-                    control(mut v, "page-${i}", name, .Fill, t, s.settings == i, .Settings(i))
+pub fn settings_modal(s: AppState, t: Chrome, mut v: ui.View<Action>) {
+    let layer = v.style(ui.Style { overlay: true, fade_enter: t.motion, fade_exit: t.motion })
+    v.stack("overlay", ui.Box { h: .Fill, style: layer }) { mut v =>
+        v.key(.Escape, ui.Mods {}, .Close)
+        backdrop(mut v, 0.7, .Close)
+        let place = v.style(ui.Style { blocks_input: false, pad: ui.Insets.all(24.0) })
+        v.col("place", ui.Box { h: .Fill, style: place, align: .Center, justify: .Center }) { mut v =>
+            let card = card_style(mut v, t.base, t, 8.0, 0.0)
+            v.row("dialog", ui.Box { w: .Fill, h: .Fill, max_w: 1040.0, max_h: 760.0, style: card }) { mut v =>
+                let nav = v.style(ui.Style { bg: .Some(t.panel), pad: ui.Insets.xy(8.0, 0.0) })
+                v.scroll("settings-sidebar", ui.Box { w: .Fixed(218.0), h: .Fill, style: nav }) { mut v =>
+                    v.col("settings-nav", ui.Box { gap: 2.0 }) { mut v =>
+                        let title = v.style(ui.Style { pad: ui.Insets.xy(8.0, 0.0) })
+                        v.row("settings-title", ui.Box { h: .Fixed(48.0), style: title, align: .Center }) { mut v => eyebrow(mut v, "text", tr(s, .Settings), t) }
+                        for i in 0..SETTINGS_PAGES.len() { settings_tab(mut v, i, settings_name(s, i), s.settings == i, t) }
+                    }
+                }
+                v.col("settings-main", ui.Box { h: .Fill }) { mut v =>
+                    dialog_header(mut v, settings_name(s, s.settings), t)
+                    rule(mut v, "settings-rule", t)
+                    let inner = v.style(ui.Style { pad: ui.Insets.all(24.0) })
+                    v.scroll("settings-scroll-${s.settings}", ui.Box { h: .Fill, style: inner }) { mut v =>
+                        v.col("settings-content", ui.Box { gap: 16.0 }) { mut v => settings_page(s, t, mut v) }
+                    }
                 }
             }
         }
-        v.scroll("settings-main", ui.Box { h: .Fill }) { mut v =>
-            v.col("settings-content", ui.Box { gap: 9.0 }) { mut v =>
-                heading(mut v, "page-title", SETTINGS_PAGES[s.settings], t)
-                settings_page(s, t, mut v)
-            }
-        }
+    }
+}
+
+fn settings_name(s: AppState, i: u64) -> str {
+    match i { 2 => tr(s, .Appearance), 8 => tr(s, .Language), 9 => tr(s, .Themes), _ => SETTINGS_PAGES[i].clone() }
+}
+
+fn settings_tab(mut v: ui.View<Action>, i: u64, name: str, active: bool, t: Chrome) {
+    let style = list_row_style(mut v, t, active)
+    v.row("page-${i}", ui.Box { h: .Fixed(32.0), style, align: .Center }) { mut v =>
+        v.on_click(.Settings(i))
+        v.describe_label(name)
+        line_text(mut v, "name", name, .Fill, if active { t.channel_open } else { t.dim }, 16.0, FACE_MEDIUM, 20.0)
     }
 }
 
@@ -117,8 +142,8 @@ fn settings_page(s: AppState, t: Chrome, mut v: ui.View<Action>) {
             control(mut v, "spotify", "Connect Spotify", .Hug, t, false, .Stub("Spotify"))
         }
         _ => {
-            label(mut v, "version", "Bloodycord · 0.0.3-ui-alpha", t.ink, 17.0, ui.FACE_SEMIBOLD)
-            caption(mut v, "about", "Blood 0.0.26 · License pending", t)
+            label(mut v, "version", "Bloodycord · ${bloodycord.app.VERSION}", t.ink, 17.0, FACE_SEMIBOLD)
+            caption(mut v, "about", "Blood 0.0.27 · License pending", t)
             control(mut v, "updates", "Check for updates", .Hug, t, false, .Stub("Automatic updates"))
         }
     }
@@ -132,10 +157,10 @@ fn advanced(s: AppState, t: Chrome, mut v: ui.View<Action>) {
     caption(mut v, "database", "Database file  ${s.db_bytes} bytes", t)
     caption(mut v, "cache", "Message buffer  ${s.rows.len()} rows", t)
     pref_field(s, "proxy", "Network proxy (preview)", t, mut v)
-    label(mut v, "logs", "Session log", t.ink, 17.0, ui.FACE_SEMIBOLD)
+    label(mut v, "logs", "Session log", t.ink, 17.0, FACE_SEMIBOLD)
     if s.log.is_empty() { caption(mut v, "empty-logs", "No events have been recorded.", t) }
     for i in 0..s.log.len() { caption(mut v, "log-${i}", s.log[i], t) }
-    label(mut v, "ignored", "Ignored users", t.ink, 17.0, ui.FACE_SEMIBOLD)
+    label(mut v, "ignored", "Ignored users", t.ink, 17.0, FACE_SEMIBOLD)
     for id in [100i64, 101i64, 102i64, 200i64, 201i64] {
         if enabled(s, "ignore:${id}") {
             control(mut v, "unignore-${id}", "Unignore ${person_name(s, id)}", .Hug, t, false, .Pref("ignore:${id}", "0"))
@@ -157,6 +182,7 @@ fn themes_view(s: AppState, t: Chrome, mut v: ui.View<Action>) {
     let tracks: Vec<ui.GridTrack> = [.Fixed(150.0)]
     if v.vp().w >= 870.0 { tracks.push(.Fixed(150.0)) }
     if v.vp().w >= 1080.0 { tracks.push(.Fixed(150.0)) }
+    if v.vp().w >= 1140.0 { tracks.push(.Fixed(150.0)) }
     let saved = preference(s, "theme", DEFAULT_THEME)
     v.grid("theme-gallery", ui.Box { gap: 10.0 }, tracks) { mut v =>
         for i in 0..PALETTES.len() {
@@ -164,8 +190,8 @@ fn themes_view(s: AppState, t: Chrome, mut v: ui.View<Action>) {
             let active = saved == "${i}"
             let preview = s.theme_preview == .Some(i)
             let tile = v.style(ui.Style {
-                bg: .Some(t.rail), border: .Some(if active || preview { t.accent } else { t.edge }),
-                border_w: 1.0, radius: 8.0, pad: ui.Insets.all(7.0),
+                bg: .Some(t.rail), border: .Some(if active || preview { t.accent } else { t.line }),
+                border_w: 1.0, radius: 8.0, pad: ui.Insets.all(8.0),
             })
             v.col("theme-${i}", ui.Box { w: .Fixed(150.0), style: tile, gap: 6.0 }) { mut v =>
                 let base = surface(mut v, ui.Color.from_rgb(p.base, 1.0), 0.0, 4.0)
@@ -179,7 +205,7 @@ fn themes_view(s: AppState, t: Chrome, mut v: ui.View<Action>) {
                         v.rect("input", ui.Box { w: .Fixed(70.0), h: .Fixed(8.0), style: accent })
                     }
                 }
-                label(mut v, "name", p.name, t.ink, 13.0, ui.FACE_SEMIBOLD)
+                line_text(mut v, "name", clip_text(p.name, 18), .Fill, t.ink, 14.0, FACE_SEMIBOLD, 18.0)
                 v.row("actions", ui.Box { gap: 4.0 }) { mut v =>
                     control(mut v, "try", "Try", .Hug, t, preview, .TryTheme(i))
                     control(mut v, "apply", if active { "Active" } else { "Apply" }, .Hug, t, active, .Theme(i))
