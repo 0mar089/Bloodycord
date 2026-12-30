@@ -1,42 +1,88 @@
 namespace bloodycord
 
-pub fn rail_button(s: AppState, t: Chrome, mut v: ui.View<Action>, id: i64, name: str, move action: Action) {
-    let key = "rail-${id}"
-    let active = s.server == id
-    let badge: (str, u32) = match id {
-        0 => ("◆", 0xb94459)
-        1 => ("✦", 0x7551a4)
-        2 => ("◈", 0x237781)
-        _ => (initials(name), 0x4a5573)
-    }
-    let (mark, tone) = move badge
-    let fill = ui.Color.from_rgb(tone, 1.0)
-    let unread = enabled(s, "unread_server:${id}")
-    v.row("tile-${id}", ui.Box { h: .Fixed(48.0), gap: 4.0, align: .Center, justify: .Center }) { mut v =>
-        let hot = v.is_hovered(v.scope_id().child(key))
-        let style = v.style(ui.Style {
-            bg: .Some(fill), hover_bg: .Some(ui.Color.mix_srgb(fill, t.accent, 0.28)),
-            radius: if hot { 24.0 } else { 16.0 },
-            text_align: .Some(.Center), text_trim: .Cap, color: .Some(ui.Color.from_rgb(0xfaf8f5, 1.0)),
-            font: ui.Font.sized(18.0, ui.FACE_BOLD),
-        })
-        let indicator = surface(mut v, if active || unread { t.accent } else if hot { t.dim } else { t.rail }, 0.0, 2.0)
-        v.rect("indicator", ui.Box { w: .Fixed(4.0), h: .Fixed(if active { 28.0 } else { 12.0 }), style: indicator })
-        v.button_box(key, mark, .Fixed(48.0), .Fixed(48.0), style, move action)
-        v.describe_label(name)
-        if id > 0 {
-            v.on_right_click(.RailMenu(id))
-            v.on_input_masked(ui.InputMask.of(.Down), |move ev| {
-                match ev.kind {
-                    .Down { button: .Middle, .. } => .Send(.ReadServer(id))
-                    _ => .Pass
+fn server_rail(s: AppState, t: Chrome, mut v: ui.View<Action>) {
+    let bg = surface(mut v, t.rail, 0.0, 0.0)
+    v.scroll("rail", ui.Box { w: .Fixed(bloodycord.tokens.RAIL_W), h: .Fill, style: bg }) { mut v =>
+        v.col("icons", ui.Box { gap: 8.0 }) { mut v =>
+            v.spacer("top", .Fill, .Fixed(4.0))
+            rail_tile(mut v, "home", tr(s, .Home), t, s.server == 0, false, server_mentions(s, -1), t.accent, true, .Home) { mut v =>
+                icon(mut v, "mark", .Message, 24.0, rgb(0xffffff))
+            }
+            v.row("rail-rule", ui.Box { h: .Fixed(2.0), justify: .Center }) { mut v =>
+                let line = surface(mut v, t.edge, 0.0, 1.0)
+                v.rect("line", ui.Box { w: .Fixed(32.0), h: .Fixed(2.0), style: line })
+            }
+            rail_servers(s, t, mut v)
+            if !linked(s) {
+                rail_tile(mut v, "add", "Add a server", t, false, false, 0, t.success, false, .Create("server")) { mut v =>
+                    icon(mut v, "mark", .Plus, 24.0, t.ink)
                 }
-            })
-        }
-        if hot {
-            ui.kit.tooltip(mut v, "tip-${id}", clip_text(name, 44), .Dark)
+            }
+            rail_tile(mut v, "discover", "Discover", t, false, false, 0, t.success, false, .Open(.Discovery)) { mut v =>
+                icon(mut v, "mark", .Compass, 24.0, t.ink)
+            }
+            rail_tile(mut v, "quit", "Quit Bloodycord", t, false, false, 0, t.danger, false, .Quit) { mut v =>
+                icon(mut v, "mark", .Power, 24.0, t.ink)
+            }
+            v.spacer("bottom", .Fill, .Fixed(4.0))
         }
     }
+}
+
+/// One 48 px tile centered in the 72 px rail. The pill at the left edge shows unread, hover and open.
+fn rail_tile(
+    mut v: ui.View<Action>, key: str, name: str, t: Chrome, active: bool, unread: bool, mentions: i64,
+    fill: ui.Color, filled: bool, move action: Action, face: |mut ui.View<Action>| -> (),
+) {
+    let hot = v.hover_within(v.scope_id().child("tile-${key}"))
+    v.row("tile-${key}", ui.Box { h: .Fixed(48.0), align: .Center }) { mut v =>
+        let height: f32 = if active { 40.0 } else if hot { 20.0 } else if unread || mentions > 0 { 8.0 } else { 0.0 }
+        let pill = v.style(ui.Style { bg: .Some(if height > 0.0 { rgb(0xffffff) } else { t.rail }), radius: 2.0 })
+        v.rect("indicator", ui.Box { w: .Fixed(4.0), h: .Fixed(std.num.max(height, 1.0)), style: pill })
+        v.spacer("gap", .Fixed(8.0), .Fixed(1.0))
+        let round = v.style(ui.Style {
+            bg: .Some(if filled || active || hot { fill } else { t.base }),
+            radius: if hot { bloodycord.tokens.RADIUS_ROUND } else { bloodycord.tokens.RADIUS_TILE },
+        })
+        v.stack("frame", ui.Box { w: .Fixed(48.0), h: .Fixed(48.0) }) { mut v =>
+            v.row("button", ui.Box { w: .Fixed(48.0), h: .Fixed(48.0), style: round, align: .Center, justify: .Center }) { mut v =>
+                v.on_click(move action)
+                v.describe_label(if mentions > 0 { "${name}, ${mentions} mentions" } else { name.clone() })
+                face(mut v)
+            }
+            if mentions > 0 {
+                v.col("corner", ui.Box { w: .Fixed(48.0), h: .Fixed(48.0), align: .End, justify: .End }) { mut v =>
+                    let ring = v.style(ui.Style { bg: .Some(t.rail), radius: 12.0, pad: ui.Insets.all(3.0) })
+                    v.row("ring", ui.Box { w: .Hug, h: .Hug, style: ring }) { mut v => count_badge(mut v, "mentions", mentions, t) }
+                }
+            }
+        }
+    }
+}
+
+pub fn rail_button(s: AppState, t: Chrome, mut v: ui.View<Action>, id: i64, name: str, move action: Action) {
+    rail_tile(mut v, "${id}", name, t, s.server == id, enabled(s, "unread_server:${id}"), server_mentions(s, id), t.accent, false, move action) { mut v =>
+        line_text(mut v, "mark", short_name(name), .Hug, t.ink, 16.0, FACE_MEDIUM, 20.0)
+    }
+    v.on_right_click(.RailMenu(id))
+    v.on_input_masked(ui.InputMask.of(.Down), |move ev| {
+        match ev.kind {
+            .Down { button: .Middle, .. } => .Send(.ReadServer(id))
+            _ => .Pass
+        }
+    })
+}
+
+/// First letters of up to three words: "Night Shift" becomes "NS".
+pub fn short_name(name: str) -> str {
+    let out = ""
+    let count: u64 = 0
+    for word in name.split(" ") {
+        if word.is_empty() || count == 3 { continue }
+        out.push(initials(word))
+        count += 1
+    }
+    out
 }
 
 pub fn rail_servers(s: AppState, t: Chrome, mut v: ui.View<Action>) {
@@ -53,13 +99,11 @@ pub fn rail_servers(s: AppState, t: Chrome, mut v: ui.View<Action>) {
         rail_entry(s, t, listed, i, mut v)
     }
     if !folder.is_empty() {
-        let folder_t = t
-        folder_t.accent = ui.Color.from_rgb(parse_hex(preference(s, "folder-color", "")) ?? palette(s).accent, 1.0)
-        control(mut v, "folder", "▣", .Fill, folder_t, s.folder_open, .ToggleFolder)
-        v.on_right_click(.RailMenu(0))
-        if v.is_hovered(v.scope_id().child("folder")) {
-            ui.kit.tooltip(mut v, "folder-tip", clip_text(folder, 40), .Dark)
+        let tint = ui.Color.from_rgb(parse_hex(preference(s, "folder-color", "")) ?? palette(s).accent, 1.0)
+        rail_tile(mut v, "folder", folder, t, false, false, 0, ui.Color.mix_srgb(t.rail, tint, 0.4), true, .ToggleFolder) { mut v =>
+            icon(mut v, "mark", .Folder, 24.0, tint)
         }
+        v.on_right_click(.RailMenu(0))
         if s.folder_open {
             for i in 0..listed.len() {
                 if enabled(s, "folder-member:${listed[i].id}") { rail_entry(s, t, listed, i, mut v) }

@@ -35,26 +35,6 @@ pub fn shell(s: AppState, mut v: ui.View<Action>) {
     }
 }
 
-fn server_rail(s: AppState, t: Chrome, mut v: ui.View<Action>) {
-    let bg = surface(mut v, t.rail, 8.0, 0.0)
-    v.col("rail", ui.Box { w: .Fixed(72.0), h: .Fill, gap: 9.0, style: bg }) { mut v =>
-        rail_button(s, t, mut v, 0, tr(s, .Home), .Home)
-        rule(mut v, "rail-rule", t)
-        v.scroll("rail-list", ui.Box { h: .Fill }) { mut v =>
-            v.col("icons", ui.Box { gap: 8.0 }) { mut v =>
-                rail_servers(s, t, mut v)
-            }
-        }
-        v.row("rail-tools", ui.Box { justify: .Center }) { mut v =>
-            toolbar_button(mut v, "add", "+", "Create server", t, false, .Create("server"))
-            toolbar_button(mut v, "discover", "◇", "Server discovery", t, false, .Open(.Discovery))
-        }
-        v.row("rail-footer", ui.Box { justify: .Center }) { mut v =>
-            toolbar_button(mut v, "quit", "⏻", "Quit Bloodycord", t, false, .Quit)
-        }
-    }
-}
-
 fn channel_sidebar(s: AppState, t: Chrome, mut v: ui.View<Action>) {
     let sliver = s.sidebar_folded && !s.sidebar_open
     let bg = surface(mut v, t.panel, 0.0, 0.0)
