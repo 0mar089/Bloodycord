@@ -32,7 +32,7 @@ Discord can answer the ticket exchange with an hCaptcha. **The person completes 
 
 It stops after three CAPTCHAs in one sign-in, after 10 minutes, or when the person cancels. The answer is not written to disk or logs.
 
-The widget is told that its host is `discord.com`, because the site key belongs to Discord. The owner approved that on 2026-12-30. Requests to Discord still identify as Bloodycord. Yapfast uses the same approach and served as a protocol reference; its code (GPL-3.0) was not copied. Field and header names come from the unofficial [CAPTCHA page](https://docs.discord.food/topics/captcha-handling).
+The widget is told that its host is `discord.com`, because the site key belongs to Discord. The owner approved that on 2026-12-30. Requests to Discord identify as Firefox on Linux, not as Bloodycord. It is still an unofficial client, and the account can be banned. [Security](SEGURIDAD.md). Yapfast uses the same approach and served as a protocol reference; its code (GPL-3.0) was not copied. Field and header names come from the unofficial [CAPTCHA page](https://docs.discord.food/topics/captcha-handling).
 
 **Not verified:** whether Discord accepts the answer. It can reject a correct one if it distrusts the client.
 

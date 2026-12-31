@@ -28,4 +28,6 @@ Los mensajes, canales y nombres sincronizados se guardan **sin cifrar** en `cach
 
 La app solo escribe en Discord cuando haces algo que lo pide (enviar, editar, reaccionar, guardar un perfil…), y con los avisos de escritura, el ausente automático y las marcas de lectura, que se pueden desactivar en Ajustes. No reintenta sola. Escribir desde un cliente no oficial aumenta el riesgo de suspensión frente a solo leer.
 
-Discord no permite clientes no oficiales con cuentas de usuario y puede suspenderlas. Bloodycord se identifica como `Bloodycord` en el Gateway. Usa una cuenta secundaria para probar.
+**Bloodycord se presenta a Discord como Firefox 162 en Linux**, no con su nombre, tanto en las peticiones HTTP y WebSocket (`User-Agent`) como en las propiedades del Gateway. Los valores están en `src/platform/tls_ws.blood` y `src/platform/gateway.blood`.
+
+Eso no lo convierte en Firefox ni en un cliente oficial. Discord no permite clientes no oficiales con cuentas de usuario y puede suspender o cerrar cualquier cuenta que se use con Bloodycord. Presentarse como otro programa no evita ese riesgo y puede contar en contra de la cuenta. No uses una cuenta que no quieras perder.

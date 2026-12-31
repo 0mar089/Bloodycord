@@ -4,6 +4,10 @@
 
 ## Sin publicar
 
+**Seguridad**
+
+- Los documentos dicen ahora que Bloodycord se presenta a Discord como Firefox, que sigue siendo un cliente no oficial y que la cuenta puede acabar baneada.
+
 **Mensajes**
 
 - Con una cuenta de Discord puedes editar y borrar mensajes, responder, reaccionar, fijar, reenviar a un máximo de cinco sitios y marcar como no leído. El menú, la barra bajo el puntero, las reacciones, el cuadro de edición, los mensajes fijados y los dos diálogos siguen a Yapfast. Nada cambia en pantalla antes de que Discord acepte, un rechazo dice por qué y nada se envía dos veces. El menú solo ofrece lo que permiten los permisos. Comprobado contra el servidor falso local y con pruebas unitarias, no contra el Discord real. Un mensaje fijado que este equipo no ha cargado todavía no se puede abrir desde la lista.

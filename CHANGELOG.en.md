@@ -4,6 +4,10 @@
 
 ## Unreleased
 
+**Security**
+
+- The documents now say that Bloodycord identifies to Discord as Firefox, that it is still an unofficial client, and that the account can be banned.
+
 **Messages**
 
 - With a Discord account you can edit and delete messages, reply, react, pin, forward to up to five places and mark as unread. The menu, the bar under the pointer, the reactions, the edit box, the pinned messages and both dialogs follow Yapfast. Nothing changes on screen before Discord accepts, a refusal says why, and nothing is sent twice. The menu only offers what the permissions allow. Checked against the local fake server and with unit tests, not against the real Discord. A pinned message that this device has not loaded can't be opened from the list yet.

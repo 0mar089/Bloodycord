@@ -50,7 +50,7 @@ sign in, open a large server, look at its member list, change the own status, se
 - `blood check` and `blood test` before each commit; `scripts/check-session.sh` for network changes.
 - Token only in `src/platform/session.blood`; never in SQLite, logs or arguments.
 - No `tls.Unaudited`. No automatic CAPTCHA solving: only the person completes it.
-- Identify as Bloodycord. Do not imitate the official client to avoid detection.
+- Since `725c9c8` the app identifies to Discord as Firefox on Linux, in HTTP, WebSocket and the Gateway (`src/platform/tls_ws.blood`, `src/platform/gateway.blood`). It is still an unofficial client and accounts can be banned. Do not extend this or add other ways to look like another client.
 - Bloodycord is GPL-3.0-or-later, like Yapfast, so interface code can be ported from it. Put a `Ported from Yapfast` note at the top of the file and add it to the table in [THIRD-PARTY-NOTICES.md](../THIRD-PARTY-NOTICES.md). Do not take its name, its logo, or anything that identifies the program as another client.
 - On 2026-12-30 the owner reported that sign-in, chat, profile pictures, server icons, stickers and GIFs work against real Discord. Sending files, stickers and GIFs, GIF search, live messages in large servers, typing, statuses and the member list are not confirmed there yet.
 
