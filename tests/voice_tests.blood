@@ -201,6 +201,8 @@ test "voices add up without wrapping around" {
 
 test "Opus keeps a voice's loudness and hides a lost packet" {
     provide { bloodycord.voice_native.Native } {
+        // Calls work only on Linux. Elsewhere the codec must say that it isn't there.
+        if !std.os.linux() { assert bloodycord.voice_native.Native.encoder(bloodycord.sound.BITRATE) is .None && bloodycord.voice_native.Native.decoder() is .None; return }
         let .Some(encoder) = bloodycord.voice_native.Native.encoder(bloodycord.sound.BITRATE) else { assert false; return }
         defer bloodycord.voice_native.Native.encoder_free(encoder)
         let .Some(decoder) = bloodycord.voice_native.Native.decoder() else { assert false; return }
@@ -217,7 +219,7 @@ test "Opus keeps a voice's loudness and hides a lost packet" {
         assert loud > want * 0.5 && loud < want * 1.5
         let .Some(hidden) = decoder.conceal() else { assert false; return }
         assert hidden.len() == bloodycord.sound.SAMPLES && bloodycord.sound.power(hidden) > 0.0
-        assert decoder.decode([255, 255, 255, 255, 0]) is .None || true
+        assert decoder.decode([255, 255, 255, 255, 0]) is .None
     }
 }
 
@@ -225,6 +227,7 @@ test "both of the transport's encryptions open what they closed and refuse chang
     provide { bloodycord.voice_native.Native } {
         for mode in [bloodycord.voice.Mode.Aes, bloodycord.voice.Mode.XChaCha] {
             let key: Vec<u8> = Vec.filled(32, 7)
+            if !std.os.linux() { assert bloodycord.voice_native.Native.seal_new(mode.code(), key.slice(0, 32)) is .None; continue }
             let .Some(mine) = bloodycord.voice_native.Native.seal_new(mode.code(), key.slice(0, 32)) else { assert false; return }
             defer bloodycord.voice_native.Native.seal_free(mine)
             let .Some(other) = bloodycord.voice_native.Native.seal_new(mode.code(), key.slice(0, 32)) else { assert false; return }
