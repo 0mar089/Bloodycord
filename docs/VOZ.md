@@ -60,7 +60,7 @@ scripts/build-libdave.sh .
 
 ## Prueba manual
 
-Discord no permite clientes no oficiales y el 31/12/2026 cerró una cuenta usada con Bloodycord. Usa solo una cuenta que puedas perder. Los dos con auriculares.
+Discord no permite clientes no oficiales con cuentas de usuario y puede cerrar la cuenta. Usa solo una que no te importe perder. Los dos con auriculares.
 
 **Canal de servidor**
 

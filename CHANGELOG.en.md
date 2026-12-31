@@ -4,6 +4,10 @@
 
 ## Unreleased
 
+**Documentation**
+
+- The READMEs in the three languages show pictures of the real window with made-up people, say on which systems it has been tested and on which it has not, and how to see the demo without an account. `tools/yapfast/readme_demo.py` makes them. The window has not been tested on Windows or macOS.
+
 **Security**
 
 - The documents now say that Bloodycord identifies to Discord as Firefox, that it is still an unofficial client, and that the account can be banned.
@@ -59,8 +63,6 @@
 - Compared with Yapfast at 1280 × 800 and 960 × 600. The menus of people and servers have its size and icons, a long message request takes two lines, a name plate shows only on the pointed or open conversation, and the profile stays beside a direct message in a 960 px window. What still differs is in UI_PARITY.md.
 
 Tested with sample data, a local server that imitates Discord, and the window on a virtual screen. **Not tested** with a real Discord account, nor the notifications and the automatic start on a real desktop.
-
-On 2026-12-31 Discord closed the account that the owner used with Bloodycord. The exact reason is not known.
 
 ## v0.0.6-alpha · 2026-12-30
 
