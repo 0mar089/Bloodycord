@@ -4,8 +4,9 @@
   window.py start [--size 1280x800] [--fake "--servers 3 ..."]     needs target/check and tools/yapfast/reference.py's folder
   window.py do 'move X Y' 'click X Y' 'rightclick X Y' 'scroll N' 'type TEXT' 'key Escape' 'sleep S' 'shot NAME' 'post /_control/...'
   window.py stop
+  window.py show [--fake "..."]     opens the window on your own screen, to use by hand. Closing it, or Ctrl+C, ends everything
 
-The window is on a private X display with a throwaway home, keyring and bus. Everything it reaches is on the loopback:
+Except with show, the window is on a private X display. It always has a throwaway home, keyring and bus. Everything it reaches is on the loopback:
 a TLS server that passes what it gets to the fake one. Pictures go to target/window.
 """
 import asyncio, base64, ctypes, hashlib, json, os, pathlib, shlex, shutil, signal, subprocess, sys, tempfile, time, uuid
@@ -117,12 +118,14 @@ class Pointer:
             self.key(('Shift_L+' if shifted else '') + name)
 
 
-def inside(size, fake_args):
-    """Owns the display, the servers and the window. They end with it."""
+def inside(size, fake_args, shown=False):
+    """Owns the display, the servers and the window. They end with it. `shown` uses the screen of whoever runs it."""
     import socket as net
     import threading
     import urllib.request
     width, height = size.split('x')
+    if shown and not os.environ.get('DISPLAY'):
+        raise SystemExit('There is no X display here. Run it from a terminal of your desktop.')
     home = pathlib.Path(tempfile.mkdtemp(prefix='bloodycord-window-'))
     for part in ('run', 'data'):
         (home / part).mkdir(mode=0o700)
@@ -131,13 +134,15 @@ def inside(size, fake_args):
             s.bind(('127.0.0.1', 0))
             return s.getsockname()[1]
     upstream, port, screen = free(), free(), f':{90 + os.getpid() % 900}'
-    started = []
+    started, window = [], None
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
     def run(command, log, **more):
         started.append(subprocess.Popen(command, stdout=(STATE / log).open('wb'), stderr=subprocess.STDOUT, **more))
         return started[-1]
     try:
         run([str(REF / 'bun/bun'), str(REF / 'yapfast/testing/fake_discord.ts'), '--port', str(upstream), *shlex.split(fake_args)], 'fake.log', cwd=REF / 'yapfast')
-        run(['Xvfb', screen, '-screen', '0', f'{width}x{height}x24', '-nolisten', 'tcp'], 'display.log')
+        if not shown:
+            run(['Xvfb', screen, '-screen', '0', f'{width}x{height}x24', '-nolisten', 'tcp'], 'display.log')
         ready = threading.Event()
         threading.Thread(target=lambda: asyncio.run(bridge(port, upstream, home / 'tls', ready)), daemon=True).start()
         ready.wait(10)
@@ -148,10 +153,22 @@ def inside(size, fake_args):
             except OSError:
                 time.sleep(.1)
         env = {k: v for k, v in os.environ.items() if k not in ('WAYLAND_DISPLAY', 'DBUS_SESSION_BUS_ADDRESS', 'XAUTHORITY')}
-        env.update(HOME=str(home), XDG_RUNTIME_DIR=str(home / 'run'), XDG_DATA_HOME=str(home / 'data'), DISPLAY=screen, TZ='UTC', XDG_SESSION_TYPE='x11',
-                   VK_DRIVER_FILES=os.environ.get('VK_DRIVER_FILES', '/usr/share/vulkan/icd.d/lvp_icd.json'))
+        env.update(HOME=str(home), XDG_RUNTIME_DIR=str(home / 'run'), XDG_DATA_HOME=str(home / 'data'), XDG_SESSION_TYPE='x11')
+        for name in ('XDG_CONFIG_HOME', 'XDG_CACHE_HOME', 'XDG_STATE_HOME'):
+            env.pop(name, None)
+        if shown:
+            # The home changes, so the key of the display has to be named.
+            env['XAUTHORITY'] = os.environ.get('XAUTHORITY') or str(pathlib.Path.home() / '.Xauthority')
+        else:
+            env.update(DISPLAY=screen, TZ='UTC', VK_DRIVER_FILES=os.environ.get('VK_DRIVER_FILES', '/usr/share/vulkan/icd.d/lvp_icd.json'))
         script = 'printf test | gnome-keyring-daemon --unlock --components=secrets >/dev/null 2>&1; exec "$0" "$@"'
         window = run(['dbus-run-session', '--', 'sh', '-c', script, str(ROOT / 'target/check'), str(port), str(home / 'tls/ca.pem'), 'window'], 'app.log', env=env, start_new_session=True)
+        if shown:
+            print('Bloodycord is open with made-up data. Close its window, or press Ctrl+C here, to end.', flush=True)
+            code = window.wait()
+            if code:
+                raise SystemExit(f'It ended with code {code}; see {STATE / "app.log"}')
+            return
         time.sleep(1.5)
         hand = Pointer(screen)
         resize(hand, int(width), int(height))
@@ -196,10 +213,17 @@ def inside(size, fake_args):
     finally:
         for process in started[::-1]:
             try:
-                os.killpg(process.pid, signal.SIGTERM) if os.getpgid(process.pid) == process.pid else process.terminate()
+                # The helpers of the window's bus outlive it, in its group.
+                os.killpg(process.pid, signal.SIGTERM) if process is window else process.terminate()
             except ProcessLookupError:
                 pass
-        shutil.rmtree(home, ignore_errors=True)
+            process.wait(5)
+        # The bus's helpers have folders mounted there until they end.
+        for _ in range(30):
+            shutil.rmtree(home, ignore_errors=True)
+            if not home.exists():
+                break
+            time.sleep(.1)
 
 
 def resize(hand, width, height):
@@ -285,6 +309,15 @@ if __name__ == '__main__':
         send(args)
     elif verb == 'stop':
         stop()
+    elif verb == 'show':
+        if args and (len(args) != 2 or args[0] != '--fake'):
+            raise SystemExit(__doc__)
+        stop()
+        STATE.mkdir(parents=True, exist_ok=True)
+        try:
+            inside('1280x800', args[1] if args else '', shown=True)
+        except KeyboardInterrupt:
+            pass
     elif verb == 'inside':
         inside(*args)
     else:
