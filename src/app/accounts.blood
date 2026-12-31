@@ -1,0 +1,235 @@
+/// The accounts on this computer. Each one has its own keyring entry and its own cache file, and the
+/// window shows one at a time. The list has names and pictures, never a token.
+/// The dialog and the menu are ported from Yapfast (yapfast-iced: accounts.rs, status.rs), GPL-3.0-or-later.
+/// See THIRD-PARTY-NOTICES.md.
+namespace bloodycord
+
+/// The cache of the demo, and of the only account of older versions.
+pub const FIRST_CACHE: str = "cache.db"
+
+@derive(Eq, Show)
+pub struct Account {
+    pub id: i64, pub name: str, pub avatar: str = "",
+    /// Its cache, inside the data folder.
+    pub file: str = "cache.db",
+    /// Discord ended its session, or the keyring lost it.
+    pub needs_login: bool = false,
+}
+
+@derive(std.Default)
+pub struct Accounts {
+    pub list: Vec<Account> = [],
+    /// The one in the window, or 0.
+    pub active: i64 = 0,
+    /// The cache that is open.
+    pub file: str = "cache.db",
+    /// The dialog, the account whose menu it shows, and its sign-in step.
+    pub open: bool = false,
+    pub menu: i64 = 0,
+    pub linking: bool = false,
+    /// The list beside Switch Accounts, and when it closes after the pointer leaves.
+    pub fly: bool = false,
+    pub fly_until: u64 = 0,
+    /// Where the row is, once it is drawn.
+    pub fly_y: f32 = 0.0,
+    /// The account on its way to the window.
+    pub moving: i64 = 0,
+    /// The list must be written again.
+    pub changed: bool = false,
+    /// The window must show this account. 0 is the demo.
+    pub go: Option<i64> = .None,
+    /// Caches of accounts that were signed out.
+    pub drop: Vec<str> = [],
+}
+
+@derive(Eq, Show)
+pub enum AccountAct {
+    Open, Close,
+    /// Escape: the menu first, then the sign-in step, then the dialog.
+    Back,
+    Menu(i64), Add, Switch(i64), LogOut(i64),
+}
+
+/// How long the list stays without the pointer.
+pub const FLY_NS: u64 = 180_000_000
+
+/// The account that the open cache belongs to.
+pub fn current_account(s: AppState) -> i64 {
+    if s.me != 0 { return s.me }
+    std.num.parse_i64(preference(s, "account", "0")) catch { _ => 0i64 }
+}
+
+pub fn account_at(accounts: Accounts, id: i64) -> Option<u64> {
+    for i in 0..accounts.list.len() { if accounts.list[i].id == id { return .Some(i) } }
+    .None
+}
+
+/// The cache of an account. The first one takes the file that older versions used.
+pub fn account_file(accounts: Accounts, id: i64) -> str {
+    if id == 0 { return FIRST_CACHE }
+    if account_at(accounts, id) is .Some(i) { return accounts.list[i].file.clone() }
+    for account in accounts.list { if account.file == FIRST_CACHE { return "account-${id}.db" } }
+    FIRST_CACHE
+}
+
+/// Adds an account or renews what is known about it.
+pub fn keep_account(mut s: AppState, id: i64, name: str, avatar: str) {
+    let next = Account { id, name: name.clone(), avatar: avatar.clone(), file: account_file(s.accounts, id) }
+    match account_at(s.accounts, id) {
+        .Some(i) => { if s.accounts.list[i] == next { return }; s.accounts.list[i] = next }
+        .None => s.accounts.list.push(next)
+    }
+    s.accounts.changed = true
+}
+
+fn ask_login(mut s: AppState, id: i64) {
+    if account_at(s.accounts, id) is .Some(i) { s.accounts.list[i].needs_login = true; s.accounts.changed = true }
+}
+
+/// Takes an account off the list and returns it.
+fn take_account(mut s: AppState, id: i64) -> Option<Account> {
+    let found: Option<Account> = .None
+    let kept: Vec<Account> = []
+    for account in s.accounts.list { if account.id == id { found = .Some(account.clone()) } else { kept.push(account.clone()) } }
+    if found is .Some(_) { s.accounts.list = kept; s.accounts.changed = true }
+    found
+}
+
+/// After the account in the window signed out: the next one with a session takes its place.
+fn leave_account(mut s: AppState, id: i64) {
+    s.accounts.active = 0
+    s.accounts.changed = true
+    let ended = account_at(s.accounts, id) is .Some(i) && s.accounts.list[i].needs_login
+    if ended { return }
+    if take_account(mut s, id) is .Some(old) && old.file != FIRST_CACHE { s.accounts.drop.push(old.file.clone()) }
+    for account in s.accounts.list {
+        if account.needs_login { continue }
+        s.accounts.moving = account.id
+        s.outbox.push(.Switch(account.id))
+        return
+    }
+    if s.accounts.file != FIRST_CACHE { s.accounts.go = .Some(0) }
+}
+
+fn stop_linking(mut s: AppState) {
+    if !s.accounts.linking { return }
+    s.accounts.linking = false
+    if s.link.phase != .Idle && s.link.phase != .Failed { s.outbox.push(.Cancel) }
+    s.link = Link {}
+}
+
+fn holds(at: Option<ui.Rect>, x: f32, y: f32) -> bool { match at { .Some(r) => x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h, .None => false } }
+
+/// Opens the list while the pointer is on its row, and closes it a moment after the pointer left both.
+/// Returns true when the picture changes.
+fn settle_fly(scene: ui.Scene<Action>, mut s: AppState, x: f32, y: f32) -> bool {
+    if !s.account {
+        let before = s.accounts.fly
+        s.accounts.fly = false
+        s.accounts.fly_y = 0.0
+        return before
+    }
+    let layer = ui.key("root").child("account-layer")
+    let row = scene.rect_of(layer.child("account-popover-place").child("account-popover").child("account-card").child("account-body").child("more").child("switch"))
+    let now = std.perf.now_ns()
+    if holds(row, x, y) || (s.accounts.fly && holds(scene.rect_of(layer.child("fly-place").child("fly")), x, y)) {
+        s.accounts.fly_until = now + FLY_NS
+        let top = match row { .Some(r) => r.y, .None => 0.0 }
+        if s.accounts.fly && s.accounts.fly_y == top { return false }
+        s.accounts.fly = true
+        s.accounts.fly_y = top
+        return true
+    }
+    if s.accounts.fly && now >= s.accounts.fly_until { s.accounts.fly = false; return true }
+    false
+}
+
+pub fn change_accounts(mut s: AppState, act: AccountAct) {
+    match act {
+        .Open => {
+            s.account = false
+            s.accounts.fly = false
+            s.accounts.open = !s.accounts.list.is_empty()
+            s.accounts.menu = 0
+            s.accounts.linking = false
+        }
+        .Close => { stop_linking(mut s); s.accounts.open = false; s.accounts.menu = 0 }
+        .Back => {
+            if s.accounts.menu != 0 { s.accounts.menu = 0 }
+            else if s.accounts.linking { stop_linking(mut s) }
+            else { s.accounts.open = false }
+        }
+        .Menu(id) => s.accounts.menu = if s.accounts.menu == id { 0i64 } else { id }
+        .Add => { s.accounts.menu = 0; s.accounts.linking = true; s.link = Link {} }
+        .Switch(id) => {
+            s.accounts.menu = 0
+            if id == s.me || s.accounts.moving != 0 { return }
+            let .Some(i) = account_at(s.accounts, id) else { return }
+            if s.accounts.list[i].needs_login { change_accounts(mut s, .Open); change_accounts(mut s, .Add); return }
+            s.accounts.moving = id
+            s.outbox.push(.Switch(id))
+        }
+        .LogOut(id) => {
+            s.accounts.menu = 0
+            if s.accounts.moving != 0 { return }
+            if id == s.me { s.outbox.push(.SignOut); return }
+            let .Some(old) = take_account(mut s, id) else { return }
+            s.accounts.drop.push(old.file.clone())
+            s.outbox.push(.Forget(id))
+            if s.accounts.list.is_empty() { s.accounts.open = false }
+        }
+    }
+}
+
+/// The list as it is saved: `{"active":"1","accounts":[…]}`.
+pub fn accounts_text(accounts: Accounts) -> str {
+    let out = std.bytes.Bytes.new()
+    out.push_str("{\"active\":\"${accounts.active}\",\"accounts\":[")
+    for i in 0..accounts.list.len() {
+        let account = accounts.list[i]
+        if i != 0 { out.push_str(",") }
+        out.push_str("{\"id\":\"${account.id}\",\"name\":")
+        std.json.push_str(mut out, account.name)
+        out.push_str(",\"avatar\":")
+        std.json.push_str(mut out, account.avatar)
+        out.push_str(",\"file\":")
+        std.json.push_str(mut out, account.file)
+        out.push_str(",\"needs_login\":${account.needs_login}}")
+    }
+    out.push_str("]}\n")
+    out.to_str() catch { _ => "" }
+}
+
+/// Reads the saved list. A file name that leads elsewhere is not taken.
+pub fn read_accounts(text: str) -> Accounts {
+    let out = Accounts {}
+    let active = try {
+        let c = std.json.Cursor.new(std.bytes.of_str(text).view_of())
+        bloodycord.discord.each<std.json.Bad>(c, "accounts") { item =>
+            let id = bloodycord.discord.id_of(item, "id")?
+            let file = item.opt_str("file")? ?? ""
+            if id != 0 && (file == FIRST_CACHE || file == "account-${id}.db") && account_at(out, id) is .None {
+                out.list.push(Account { id, name: item.opt_str("name")? ?? "", avatar: item.opt_str("avatar")? ?? "", file, needs_login: item.opt_bool("needs_login")? ?? false })
+            }
+        }?
+        bloodycord.discord.id_of(c, "active")?
+    } catch { _ => 0i64 }
+    if account_at(out, active) is .None { active = 0 }
+    out.active = active
+    out.file = account_file(out, active)
+    out
+}
+
+/// What a new account's cache takes from the one before: how the app looks and behaves, and nothing about people.
+pub fn device_prefs(prefs: Vec<Preference>) -> Vec<Preference> {
+    let out: Vec<Preference> = []
+    for one in prefs {
+        let shared = !one.key.contains(":") || one.key.starts_with("own_theme:") || one.key.starts_with("key:")
+        for own in OWN_KEYS { if one.key == own { shared = false } }
+        if shared { out.push(Preference { key: one.key.clone(), value: one.value.clone() }) }
+    }
+    out
+}
+
+const OWN_KEYS: [str; 22] = ["account", "synced_channel", "channel", "premium", "nitro", "username", "bio", "pronouns", "avatar_file", "banner_file", "banner_color",
+    "custom_status", "custom_status_until", "presence", "friend_request", "folder-name", "recent_emoji", "mock", "muted", "deafened", "unread", "draft"]

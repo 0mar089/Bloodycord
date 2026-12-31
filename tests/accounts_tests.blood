@@ -1,0 +1,87 @@
+namespace bloodycord
+
+const ACC_ONE: i64 = 1_000_000_000_000_000_001
+const ACC_TWO: i64 = 1_000_000_000_000_000_009
+
+test "the list of accounts is saved without secrets and read back" {
+    let accounts = Accounts { active: ACC_TWO }
+    accounts.list = [Account { id: ACC_ONE, name: "a \"quoted\" name", avatar: "avatars/1/abc" }, Account { id: ACC_TWO, name: "two", file: "account-${ACC_TWO}.db", needs_login: true }]
+    let back = read_accounts(accounts_text(accounts))
+    assert back.list == accounts.list && back.active == ACC_TWO && back.file == "account-${ACC_TWO}.db"
+    // A file can't lead out of the folder, an account can't come twice, and an unknown one is not in use.
+    let odd = read_accounts("{\"active\":\"7\",\"accounts\":[{\"id\":\"5\",\"file\":\"../../x.db\"},{\"id\":\"6\",\"file\":\"cache.db\"},{\"id\":\"6\",\"file\":\"cache.db\"}]}")
+    assert odd.list.len() == 1 && odd.list[0].id == 6 && odd.active == 0 && odd.file == FIRST_CACHE
+    assert read_accounts("").list.is_empty() && read_accounts("not json").file == FIRST_CACHE
+}
+
+test "each account has its own cache and keyring entry" {
+    let accounts = Accounts {}
+    assert account_file(accounts, ACC_ONE) == FIRST_CACHE && account_file(accounts, 0) == FIRST_CACHE
+    accounts.list.push(Account { id: ACC_ONE, name: "one" })
+    assert account_file(accounts, ACC_ONE) == FIRST_CACHE && account_file(accounts, ACC_TWO) == "account-${ACC_TWO}.db"
+    assert bloodycord.keyring.entry(ACC_ONE) != bloodycord.keyring.entry(ACC_TWO)
+    // The entry of older versions must not be found by a search for an account, nor the other way around.
+    assert bloodycord.keyring.entry(0).contains("session") && !bloodycord.keyring.entry(ACC_ONE).contains("session")
+}
+
+test "a new cache takes the look, and nothing about people" {
+    let taken = device_prefs([Preference { key: "theme", value: "light" }, Preference { key: "own_theme:1", value: "x" }, Preference { key: "key:search", value: "ctrl+k" },
+        Preference { key: "account", value: "1" }, Preference { key: "note:55", value: "secret" }, Preference { key: "draft:9", value: "hello" }, Preference { key: "channel", value: "4" }])
+    let keys: Vec<str> = []
+    for one in taken { keys.push(one.key.clone()) }
+    assert keys == ["theme", "own_theme:1", "key:search"]
+}
+
+test "the dialog switches, signs out and backs out one step at a time" {
+    provide { std.sys.Host, sql.sqlite.Memory } {
+        prepare_local()?
+        let s = initial_state()?
+        let cmds = ui.Cmds.new<Action>()
+        update(mut s, .Accounts(.Open), mut cmds)?
+        assert !s.accounts.open
+        keep_account(mut s, ACC_ONE, "one", "")
+        keep_account(mut s, ACC_TWO, "two", "")
+        keep_account(mut s, ACC_TWO + 1, "three", "")
+        s.me = ACC_ONE
+        update(mut s, .Accounts(.Open), mut cmds)?
+        update(mut s, .Accounts(.Menu(ACC_TWO)), mut cmds)?
+        update(mut s, .Accounts(.Back), mut cmds)?
+        assert s.accounts.open && s.accounts.menu == 0
+        update(mut s, .Accounts(.Add), mut cmds)?
+        apply_notice(mut s, .Preparing)?
+        update(mut s, .Accounts(.Back), mut cmds)?
+        // Leaving the step stops the sign-in that was under way.
+        assert s.accounts.open && !s.accounts.linking && s.outbox.len() == 1 && s.outbox[0] is .Cancel
+        update(mut s, .Accounts(.Back), mut cmds)?
+        assert !s.accounts.open
+        s.outbox = []
+        // The account in use, and a second press, ask for nothing.
+        for id in [ACC_ONE, ACC_TWO, ACC_TWO, ACC_TWO + 1] { update(mut s, .Accounts(.Switch(id)), mut cmds)? }
+        assert s.outbox.len() == 1 && s.outbox[0] is .Switch(ACC_TWO) && s.accounts.moving == ACC_TWO
+        apply_notice(mut s, .NoSession(ACC_TWO))?
+        assert s.accounts.moving == 0 && s.accounts.list[1].needs_login && s.me == ACC_ONE
+        // An account without a session asks for the code.
+        update(mut s, .Accounts(.Switch(ACC_TWO)), mut cmds)?
+        assert s.outbox.len() == 1 && s.accounts.open && s.accounts.linking
+        update(mut s, .Accounts(.LogOut(ACC_TWO)), mut cmds)?
+        assert s.outbox.len() == 2 && s.outbox[1] is .Forget(ACC_TWO) && s.accounts.list.len() == 2 && s.accounts.drop == ["account-${ACC_TWO}.db"]
+        // After the one on screen, the next one opens.
+        update(mut s, .Accounts(.LogOut(ACC_ONE)), mut cmds)?
+        assert s.outbox.len() == 3 && s.outbox[2] is .SignOut && s.accounts.list.len() == 2
+        apply_notice(mut s, .SignedOut)?
+        assert s.accounts.list.len() == 1 && s.outbox[3] is .Switch(_) && s.accounts.moving == ACC_TWO + 1 && s.me == 0
+    }
+}
+
+test "an account whose session ended stays on the list" {
+    provide { std.sys.Host, sql.sqlite.Memory } {
+        prepare_local()?
+        let s = initial_state()?
+        keep_account(mut s, ACC_ONE, "one", "")
+        s.me = ACC_ONE
+        apply_notice(mut s, .Ended)?
+        apply_notice(mut s, .Failed("Discord ended this session. Sign in again."))?
+        apply_notice(mut s, .SignedOut)?
+        assert s.welcome && s.accounts.list.len() == 1 && s.accounts.list[0].needs_login && s.link.phase == .Failed && s.outbox.is_empty()
+    }
+}

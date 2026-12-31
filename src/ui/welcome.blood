@@ -58,6 +58,7 @@ fn discord_welcome(s: AppState, t: Chrome, es: bool, mut v: ui.View<Action>) {
                 welcome_text(mut v, "help", if es { "Escanea un código con la app móvil de Discord." } else { "Scan a code with the Discord mobile app." }, t)
                 welcome_text(mut v, "risk", if es { "Discord no admite clientes no oficiales y puede suspender la cuenta." } else { "Discord doesn't allow unofficial clients and may suspend the account." }, t)
                 primary_button(mut v, "sign-in", if es { "Mostrar código QR" } else { "Show QR code" }, t, .SignIn)
+                welcome_accounts(s, t, es, mut v)
             }
             .Preparing => {
                 welcome_text(mut v, "help", if es { "Preparando el código…" } else { "Getting a code…" }, t)
@@ -85,6 +86,7 @@ fn discord_welcome(s: AppState, t: Chrome, es: bool, mut v: ui.View<Action>) {
             .Failed => {
                 welcome_text(mut v, "help", s.link.note, t)
                 primary_button(mut v, "sign-in", if es { "Intentar de nuevo" } else { "Try again" }, t, .SignIn)
+                welcome_accounts(s, t, es, mut v)
             }
         }
     }
@@ -109,10 +111,11 @@ fn wide_button(mut v: ui.View<Action>, key: str, value: str, fill: ui.Color, tex
 }
 
 /// Black on white in every theme, with the four-module quiet zone that scanners need.
-fn qr_view(code: bloodycord.qr.Code, mut v: ui.View<Action>) {
-    let module: f32 = 6.0
+fn qr_view(code: bloodycord.qr.Code, mut v: ui.View<Action>) { qr_square(code, 6.0, 8.0, mut v) }
+
+fn qr_square(code: bloodycord.qr.Code, module: f32, radius: f32, mut v: ui.View<Action>) {
     let side = (bloodycord.qr.SIZE + 8).to_f32() * module
-    let paper = surface(mut v, ui.Color.from_rgb(0xffffff, 1.0), 0.0, 8.0)
+    let paper = surface(mut v, ui.Color.from_rgb(0xffffff, 1.0), 0.0, radius)
     v.stack("qr-code", ui.Box { w: .Fixed(side), h: .Fixed(side), style: paper }) { mut v =>
         let dark = ui.Color.from_rgb(0x000000, 1.0)
         for y in 0..bloodycord.qr.SIZE {

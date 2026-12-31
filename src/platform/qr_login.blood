@@ -51,9 +51,15 @@ pub fn parse(text: str) -> Step fails { std.json.Bad } {
 }
 
 /// `id:discriminator:avatar:username`
-pub fn scanned_name(payload: str) -> str {
+pub fn scanned(payload: str) -> bloodycord.session.Who {
     let parts = payload.split(":")
-    if parts.len() < 4 { "Discord user" } else { std.text.join(parts.slice(3, parts.len()), ":") }
+    let who = bloodycord.session.Who { name: "Discord user" }
+    if parts.len() < 4 { return who }
+    who.id = std.num.parse_i64(parts[0]) catch { _ => 0i64 }
+    who.name = std.text.join(parts.slice(3, parts.len()), ":")
+    // An avatar is a hash of the picture. "0" stands for none.
+    if parts[2].len() > 1 && who.id != 0 { who.avatar = "avatars/${who.id}/${parts[2]}" }
+    who
 }
 
 /// Discord's working clients prove the nonce as base64url(SHA-256(nonce)).
@@ -133,7 +139,7 @@ pub fn run(
 
 pub enum Shown {
     Link(str),
-    Account(str),
+    Account(bloodycord.session.Who),
     /// The address of the page where the person completes Discord's CAPTCHA.
     Captcha(str),
     Answered,
@@ -183,7 +189,7 @@ fn converse(
             .Scanned(sealed) => {
                 let payload = key.decrypt_base64(sealed) catch { _ => fail .Untrusted }
                 let text = payload.to_str() catch { _ => fail .Untrusted }
-                show(.Account(scanned_name(text)))
+                show(.Account(scanned(text)))
             }
             .Approved(ticket) => return ticket
             .Cancelled => fail .Cancelled

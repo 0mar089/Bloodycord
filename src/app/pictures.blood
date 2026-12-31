@@ -114,6 +114,7 @@ fn add_note(mut out: Vec<str>, note: str) needs { bloodycord.assets.Native } {
 /// Everything on screen that is a picture, the most important first.
 pub fn wanted(s: AppState) -> Vec<str> needs { bloodycord.assets.Native } {
     let out: Vec<str> = []
+    if s.welcome || s.accounts.open || s.accounts.fly { for account in s.accounts.list { add_face(mut out, account.avatar) } }
     if s.welcome { return out }
     if s.viewing is .Some((id, place)) {
         if s.media.lookup(id) is .Some(items) && place < items.len() { out.push(viewer_key(items[place])) }

@@ -23,6 +23,7 @@ pub fn shell(s: AppState, mut v: ui.View<Action>) {
         else if s.panel != .Chat && s.panel != .Friends { overlay(s, t, mut v) }
         if s.account { account_popover(s, t, mut v) }
         if s.device != 0 { device_popover(s, t, mut v) }
+        if s.accounts.open { accounts_dialog(s, t, mut v) }
         if s.note_open {
             note_dialog(s, t, mut v)
             if s.picker != .Closed { picker_popout(s, t, mut v) }

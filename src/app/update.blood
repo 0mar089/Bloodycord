@@ -161,6 +161,7 @@ fn change(mut s: AppState, move msg: Action, mut cmds: ui.Cmds<Action>) needs { 
             s.link = Link {}
             s.outbox.push(.Cancel)
         }
+        .Accounts(act) => change_accounts(mut s, act)
         .SignOut => {
             s.panel = .Chat
             s.outbox.push(.SignOut)
@@ -182,6 +183,7 @@ fn change(mut s: AppState, move msg: Action, mut cmds: ui.Cmds<Action>) needs { 
         }
         .Close => {
             if s.viewing is .Some(_) { s.viewing = .None }
+            else if s.accounts.open { change_accounts(mut s, .Back) }
             else if s.note_open {
                 if s.picker != .Closed { s.picker = .Closed } else { s.note_open = false; s.note_busy = false }
             }
@@ -457,7 +459,7 @@ fn change(mut s: AppState, move msg: Action, mut cmds: ui.Cmds<Action>) needs { 
                 if enabled(s, "mock") { cmds.after(std.time.millis(2500), .Tick(s.mock_generation)) }
             }
         }
-        .Account => { s.account = !s.account; s.account_states = false; s.device = 0 }
+        .Account => { s.account = !s.account; s.accounts.fly = false; s.account_states = false; s.device = 0 }
         .AccountStates => s.account_states = !s.account_states
         .SetStatus(name) => set_status(mut s, name)?
         .NoteOpen => {

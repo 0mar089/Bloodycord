@@ -60,7 +60,7 @@ const BLINK_NS: u64 = 500_000_000
 const AWAY_NS: u64 = 600_000_000_000
 
 pub fn run_local(at: bloodycord.tls_ws.Endpoints) -> u8
-    needs { sql.Db, std.sys.Fs, std.sys.Env, std.sys.Process, ui.WindowHost, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup, http.Client, tls.Tls, bloodycord.rsa.Native, bloodycord.frame.Native, bloodycord.assets.Native, std.tasks.Tasks }
+    needs { std.sys.Fs, std.sys.Env, std.sys.Process, ui.WindowHost, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup, http.Client, tls.Tls, bloodycord.rsa.Native, bloodycord.frame.Native, bloodycord.assets.Native, std.tasks.Tasks }
     fails { sql.Error } {
     let commands = std.sync.Channel.new<bloodycord.session.Command>(64)
     let notices = std.sync.Channel.new<bloodycord.session.Notice>(256)
@@ -92,29 +92,103 @@ pub fn run_local(at: bloodycord.tls_ws.Endpoints) -> u8
     result?
 }
 
+/// Why the window left a cache: it closed, or another account comes next.
+enum Left { Closed, Moving { accounts: Accounts, pictures: Map<str, Picture>, prefs: Vec<Preference> } }
+
+/// Opens the window, and one cache after another in it. Everything that the window knows about an account
+/// goes away with its cache, so two accounts never mix.
 fn run_window(commands: std.sync.Channel<bloodycord.session.Command>, notices: std.sync.Channel<bloodycord.session.Notice>,
     jobs: std.sync.Channel<bloodycord.media.Job>, done: std.sync.Channel<bloodycord.media.Done>) -> u8
-    needs { sql.Db, std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock, ui.WindowHost, bloodycord.frame.Native, bloodycord.assets.Native } fails { sql.Error } {
-    let before = std.perf.now_ns()
-    prepare_local()?
-    let state = initial_state()?
-    state.welcome = true
-    state.utc_offset = bloodycord.assets.utc_offset()
-    state.startup_ms = (std.perf.now_ns() - before) / 1_000_000
+    needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock, std.sys.Random, ui.WindowHost, bloodycord.frame.Native, bloodycord.assets.Native } fails { sql.Error } {
+    let folder = bloodycord.storage.database_dir()
+    std.sys.Fs.make_dir_all(folder) catch { _ => () }
+    let accounts = read_accounts(std.sys.Fs.read_text("${folder}/${ACCOUNTS_FILE}") catch { _ => "" })
     let win = ui.Window.open(1280.0, 800.0, "Bloodycord", .Dark, .Standard {})
     if !win.is_open() { return 2u8 }
     defer win.close()
     bloodycord.frame.install(1280.0, 800.0, TITLE_BAR_H, TITLE_LEFT_W, TITLE_RIGHT_W)
+    let shelf = Shelf {}
+    defer close_reels(mut shelf)
+    let pictures: Map<str, Picture> = Map.new()
+    let prefs: Vec<Preference> = []
+    let first = true
+    let _ = commands.try_send(.Start(accounts.active))
+    loop {
+        let path = "${folder}/${accounts.file}"
+        let left = provide { sql.sqlite.Open(path, .{}) } { show_account(mut win, mut shelf, folder, first, move accounts, move pictures, prefs, commands, notices, jobs, done)? }
+        match move left {
+            .Closed => return 0u8
+            .Moving { accounts: kept, pictures: shown, prefs: taken } => {
+                accounts = kept
+                pictures = shown
+                prefs = taken
+                first = false
+            }
+        }
+    }
+    0u8
+}
+
+const ACCOUNTS_FILE: str = "accounts.json"
+
+/// Deletes the cache of an account that was signed out. The first cache also has the demo, so only its account goes.
+fn drop_cache(folder: str, file: str) needs { std.sys.Fs, std.sys.Clock, std.sys.Random } {
+    let path = "${folder}/${file}"
+    if file == FIRST_CACHE {
+        try { provide { sql.sqlite.Open(path, .{}) } { purge_account()? } } catch { _ => () }
+        return
+    }
+    for end in ["", "-wal", "-shm"] { std.sys.Fs.remove("${path}${end}") catch { _ => () } }
+}
+
+/// A new cache starts with the look and the settings of the one before.
+pub fn take_prefs(prefs: Vec<Preference>) needs { sql.Db } fails { sql.Error } {
+    if sql"SELECT count(*) FROM ui_preferences".scalar<i64>()? != 0 { return }
+    for one in prefs { let _ = sql"INSERT OR IGNORE INTO ui_preferences(key,value) VALUES(${one.key},${one.value})".exec()? }
+}
+
+pub fn save_accounts(folder: str, mut s: AppState) needs { std.sys.Fs, std.sys.Clock, std.sys.Random } {
+    if s.accounts.changed {
+        s.accounts.changed = false
+        let path = "${folder}/${ACCOUNTS_FILE}"
+        let text = accounts_text(s.accounts)
+        try { std.sys.Fs.write("${path}.new", std.bytes.of_str(text))?; std.sys.Fs.rename("${path}.new", path)? }
+        catch { _ => s.info = "Couldn't save the list of accounts." }
+    }
+    let waiting: Vec<str> = []
+    for file in std.mem.take(mut s.accounts.drop) { if file == s.accounts.file { waiting.push(file.clone()) } else { drop_cache(folder, file) } }
+    s.accounts.drop = waiting
+}
+
+/// Shows the account of the open cache until the window closes or another account takes its place.
+fn show_account(mut win: ui.Window, mut shelf: Shelf, folder: str, first: bool, move accounts: Accounts, move pictures: Map<str, Picture>, prefs: Vec<Preference>,
+    commands: std.sync.Channel<bloodycord.session.Command>, notices: std.sync.Channel<bloodycord.session.Notice>,
+    jobs: std.sync.Channel<bloodycord.media.Job>, done: std.sync.Channel<bloodycord.media.Done>) -> Left
+    needs { sql.Db, std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock, std.sys.Random, ui.WindowHost, bloodycord.frame.Native, bloodycord.assets.Native } fails { sql.Error } {
+    let before = std.perf.now_ns()
+    prepare_local()?
+    take_prefs(prefs)?
+    let state = initial_state()?
+    state.welcome = true
+    state.accounts = move accounts
+    state.accounts.moving = 0
+    state.pictures = move pictures
+    state.utc_offset = bloodycord.assets.utc_offset()
+    state.startup_ms = (std.perf.now_ns() - before) / 1_000_000
+    let active = state.accounts.active
+    if !first && active != 0 {
+        apply_notice(mut state, .Resuming)?
+        // The worker waits for this before it connects.
+        let _ = commands.send(.Entered(active))
+    }
     let family = preference(state, "font_family", "").trim()
     load_fonts(mut win, family)
-    if enabled(state, "start_minimized") { bloodycord.frame.minimize() }
+    if first && enabled(state, "start_minimized") { bloodycord.frame.minimize() }
     let used_at = std.perf.now_ns()
     let memo = ScrollMemo {}
-    let shelf = Shelf {}
     let scene = ui.Scene.new<Action>(1280.0, 800.0)
     let app = Desktop { state: move state }
     ui.dispatch(mut scene, mut app, .FlushEffects)
-    let _ = commands.try_send(.Start)
     app.state.now_ms = (std.time.wall_ns() / 1_000_000).to_u64()
     let events: [ui.engine.HostEvent; 96] = [ui.engine.HostEvent { kind: 0u32, mods: 0u32, a: 0, b: 0, t_ns: 0u64 }; 96]
     let moved_at: u64 = 0
@@ -175,6 +249,7 @@ fn run_window(commands: std.sync.Channel<bloodycord.session.Command>, notices: s
             ui.dispatch(mut scene, mut app, .FlushEffects)
         }
         let changed = settle_tip(scene, mut app.state, pointer_x, pointer_y)
+        if settle_fly(scene, mut app.state, pointer_x, pointer_y) { changed = true }
         if app.state.writing.focused {
             let now = std.perf.now_ns()
             if app.state.writing.moved_at == 0 { app.state.writing.moved_at = now }
@@ -268,9 +343,21 @@ fn run_window(commands: std.sync.Channel<bloodycord.session.Command>, notices: s
                 .Keep { name, text } => { let _ = jobs.try_send(.KeepTheme { name, text }) }
             }
         }
+        save_accounts(folder, mut app.state)
+        if std.mem.take(mut app.state.accounts.go) is .Some(id) {
+            let file = account_file(app.state.accounts, id)
+            app.state.accounts.active = id
+            app.state.accounts.changed = true
+            if file != app.state.accounts.file {
+                app.state.accounts.file = file
+                app.state.accounts.open = false
+                return .Moving { accounts: std.mem.take(mut app.state.accounts), pictures: std.mem.take(mut app.state.pictures), prefs: device_prefs(app.state.prefs) }
+            }
+            app.state.accounts.moving = 0
+            if id != 0 { let _ = commands.send(.Entered(id)) }
+        }
         flush_reads(mut app.state, std.perf.now_ns())
         for command in std.mem.take(mut app.state.outbox) { let _ = commands.try_send(command.clone()) }
     }
-    close_reels(mut shelf)
-    0u8
+    .Closed
 }

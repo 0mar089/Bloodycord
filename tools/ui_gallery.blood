@@ -2,7 +2,7 @@
 /// Usage: DIRECTORY [SECTION...]. GALLERY_SIZE=960x600 changes the size of the window.
 namespace bloodycord.ui_gallery
 
-const SECTIONS: [str; 99] = [
+const SECTIONS: [str; 105] = [
     "chat", "hover", "context-menu", "profile", "emoji", "gifs", "stickers", "settings", "accessibility", "themes", "friends",
     "add-friend", "pending", "direct", "search", "switcher", "voice", "composer", "browse", "delete", "unread", "media", "account", "status", "around", "around-direct",
     "status-emoji", "device", "blocked", "no-match", "person-menu", "nickname", "add-error", "full", "own-card", "long-expanded",
@@ -14,6 +14,7 @@ const SECTIONS: [str; 99] = [
     "ref-set-accessibility", "ref-set-language", "ref-set-themes", "ref-set-theme-editor", "ref-set-theme-color", "ref-set-window", "ref-set-streamer", "ref-set-advanced", "ref-set-about", "ref-set-light",
     "ref-hover", "ref-menu", "ref-edit", "ref-delete", "ref-pins", "ref-no-pins", "ref-forward", "ref-react", "ref-general", "ref-hidden",
     "ref-card", "ref-board", "ref-wishlist", "ref-friends-tab", "ref-tinted", "ref-tinted-light", "ref-own",
+    "ref-accounts-fly", "ref-accounts", "ref-accounts-menu", "ref-accounts-add", "ref-accounts-two", "ref-accounts-code",
 ]
 
 fn prepare(mut s: bloodycord.AppState, section: str) needs { sql.Db, std.sys.Fs, std.sys.Env, std.sys.Process } fails { sql.Error } {
@@ -121,6 +122,10 @@ fn prepare(mut s: bloodycord.AppState, section: str) needs { sql.Db, std.sys.Fs,
         "ref-wishlist" => [.Channel(REF + 41), .FullProfile(REF + 2, .Wishlist)]
         "ref-friends-tab" => [.Channel(REF + 41), .FullProfile(REF + 2, .Friends)]
         "ref-own" => [.Home, .FullProfile(1, .First)]
+        "ref-accounts-fly" => [.Channel(REF + 41), .Account]
+        "ref-accounts" | "ref-accounts-two" => [.Channel(REF + 41), .Accounts(.Open)]
+        "ref-accounts-menu" => [.Channel(REF + 41), .Accounts(.Open), .Accounts(.Menu(REF + 1))]
+        "ref-accounts-add" | "ref-accounts-code" => [.Channel(REF + 41), .Accounts(.Open), .Accounts(.Add)]
         "set-search" => [.Settings(.Account), .Options(.Filter("play"))]
         _ => []
     }
@@ -159,6 +164,14 @@ fn prepare(mut s: bloodycord.AppState, section: str) needs { sql.Db, std.sys.Fs,
         }
     }
     for action in actions { bloodycord.update(mut s, action.clone(), mut cmds)? }
+    if section == "ref-accounts-code" { bloodycord.apply_notice(mut s, .Link("https://discord.com/ra/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"))? }
+    if section == "ref-accounts-two" {
+        bloodycord.keep_account(mut s, REF + 7, "alice.work", "")
+        bloodycord.keep_account(mut s, REF + 8, "alice.old", "")
+        s.accounts.list[2].needs_login = true
+    }
+    if section == "ref-accounts-fly" { s.accounts.fly = true }
+    if section.starts_with("ref-accounts") { s.accounts.list[0].avatar = art("alice") }
     // The reference has read these conversations to their start.
     if section.starts_with("ref-") { s.older_end = s.channel }
     if section == "ref-pins" { bloodycord.apply_notice(mut s, .Social(.Pins { channel: REF + 41, messages: [say(REF_DAY, REF + 41, who(2, "Bob"), "Did you see the trip notes?")] }))? }

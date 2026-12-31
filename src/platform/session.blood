@@ -1,9 +1,20 @@
-/// Background session worker. It is the only code that holds the token: the UI sends commands
-/// and receives events that never contain it.
+/// Background session worker. It is the only code that holds a token: the UI sends commands
+/// and receives events that never contain it. One account is connected at a time.
 namespace bloodycord.session
 
 pub enum Command {
-    Start, SignIn, Cancel, SignOut, History(i64),
+    /// Connects with the saved session of this account. 0 is the only account of an older version.
+    Start(i64),
+    /// Signs in to an account. The connected one stays connected until the new one is ready.
+    SignIn,
+    Cancel, SignOut,
+    /// Leaves the connected account, without signing it out, and connects another one.
+    Switch(i64),
+    /// Removes the saved session of an account that is not connected.
+    Forget(i64),
+    /// The UI shows this account now. Until then the worker drops what was meant for the account before.
+    Entered(i64),
+    History(i64),
     /// A message the user wrote.
     Send(bloodycord.api.Outgoing),
     /// Discord's own stickers.
@@ -30,8 +41,22 @@ pub enum Command {
     Stop,
 }
 
+/// Whose session it is. Discord's sign-in page gives it before the connection does.
+@derive(Eq, Show)
+pub struct Who { pub id: i64 = 0, pub name: str = "", pub avatar: str = "" }
+
 pub enum Notice {
     SignedOut,
+    /// The keyring has no session for this account. Nothing else changed.
+    NoSession(i64),
+    /// Discord no longer accepts the saved session of the connected account. `SignedOut` follows.
+    Ended,
+    /// The worker left the account before and waits for `Entered`.
+    Switched(i64),
+    /// The person cancelled the sign-in of another account. The connected one goes on.
+    SignInStopped,
+    /// The keyring kept the session of an account that was signed out.
+    StillSaved(i64),
     /// The keyring had a session. The worker is connecting with it.
     Resuming,
     Preparing,
@@ -41,7 +66,7 @@ pub enum Notice {
     Captcha(str),
     CaptchaAnswered,
     /// `false` means that the keyring was unavailable, so the session ends with the app.
-    SignedIn { saved: bool },
+    SignedIn { saved: bool, who: Who },
     Failed(str),
     Online,
     Offline,
@@ -65,7 +90,10 @@ pub enum Notice {
 /// Work that runs beside the Gateway connection.
 enum Heavy { Message(bloodycord.api.Outgoing), Social(bloodycord.social.Ask) }
 
-enum Next { SignIn, SignOut, Stop }
+/// A finished sign-in.
+struct Linked { token: str, who: Who, saved: bool }
+
+enum Next { SignOut, Stop, Switch(i64), Enter(Linked) }
 enum Ending { Rejected, Dropped, Asked(Next) }
 
 const POLL_MS: u64 = 200
@@ -73,45 +101,101 @@ const POLL_MS: u64 = 200
 pub fn work(commands: std.sync.Channel<Command>, notices: std.sync.Channel<Notice>, at: bloodycord.tls_ws.Endpoints)
     needs { std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, std.sys.Process, http.HostLookup, http.Client, tls.Tls, bloodycord.rsa.Native, std.tasks.Tasks } {
     let token: Option<str> = .None
+    let held: i64 = 0
     loop {
         if token is .None {
             let command = commands.recv() catch { _ => return }
             match move command {
                 .Stop => return
-                .Start => {
-                    token = bloodycord.keyring.load()
-                    tell(notices, if token is .None { .SignedOut } else { .Resuming })
+                .Start(id) => {
+                    held = id
+                    token = bloodycord.keyring.load(id)
+                    tell(notices, if token is .Some(_) { .Resuming } else if id == 0 { .SignedOut } else { .NoSession(id) })
                 }
-                .SignIn => token = sign_in(commands, notices, at)
-                .SignOut => { bloodycord.keyring.clear(); tell(notices, .SignedOut) }
-                .Cancel | .History(_) | .Send(_) | .Stickers | .Gifs(_) | .Watch { .. } | .Older { .. } | .OpenDm(_)
+                .SignIn => {
+                    match sign_in({ => cancelled(commands) }, notices, at, false) {
+                        .Some(linked) => { if !enter(mut token, mut held, linked, commands, notices) { return } }
+                        .None => ()
+                    }
+                }
+                .Switch(id) => { if !switch_to(mut token, mut held, id, commands, notices) { return } }
+                .Forget(id) => forget(id, notices)
+                .SignOut => { forget(held, notices); tell(notices, .SignedOut) }
+                .Cancel | .Entered(_) | .History(_) | .Send(_) | .Stickers | .Gifs(_) | .Watch { .. } | .Older { .. } | .OpenDm(_)
                 | .Typing(_) | .SetStatus(_) | .SetNote(_) | .Social(_) | .Reconnect | .Away(_) => ()
             }
             continue
         }
         let .Some(secret) = std.mem.take(mut token) else { continue }
-        let next = stay_online(secret, commands, notices, at)
-        std.text.zeroize(mut secret)
-        match next {
-            .Stop => return
+        let next = stay_online(secret, mut held, commands, notices, at)
+        match move next {
+            .Stop => { std.text.zeroize(mut secret); return }
             .SignOut => {
-                bloodycord.keyring.clear()
+                std.text.zeroize(mut secret)
+                forget(held, notices)
                 tell(notices, .SignedOut)
             }
-            .SignIn => token = sign_in(commands, notices, at)
+            .Switch(id) => {
+                token = .Some(secret)
+                if !switch_to(mut token, mut held, id, commands, notices) { return }
+            }
+            .Enter(linked) => {
+                std.text.zeroize(mut secret)
+                if !enter(mut token, mut held, linked, commands, notices) { return }
+            }
+        }
+    }
+}
+
+fn forget(id: i64, notices: std.sync.Channel<Notice>) needs { std.sys.Process } {
+    if !bloodycord.keyring.clear(id) { tell(notices, .StillSaved(id)) }
+}
+
+/// Takes the saved session of another account. Without one, the account before stays. Returns false when the app closes.
+fn switch_to(mut token: Option<str>, mut held: i64, id: i64, commands: std.sync.Channel<Command>, notices: std.sync.Channel<Notice>) -> bool needs { std.sys.Process } {
+    let .Some(next) = bloodycord.keyring.load(id) else {
+        tell(notices, .NoSession(id))
+        return true
+    }
+    if std.mem.take(mut token) is .Some(old) { std.text.zeroize(mut old) }
+    token = .Some(next)
+    held = id
+    tell(notices, .Switched(id))
+    entered(id, commands)
+}
+
+fn enter(mut token: Option<str>, mut held: i64, move linked: Linked, commands: std.sync.Channel<Command>, notices: std.sync.Channel<Notice>) -> bool {
+    held = linked.who.id
+    tell(notices, .SignedIn { saved: linked.saved, who: linked.who.clone() })
+    let shown = entered(held, commands)
+    token = .Some(linked.token)
+    shown
+}
+
+/// Drops commands until the UI shows the account, so that nothing written for one account goes out as another.
+/// Returns false when the app closes.
+fn entered(id: i64, commands: std.sync.Channel<Command>) -> bool {
+    loop {
+        let command = commands.recv() catch { _ => return false }
+        match move command {
+            .Entered(shown) if shown == id => return true
+            .Stop => return false
+            _ => ()
         }
     }
 }
 
 fn tell(notices: std.sync.Channel<Notice>, move notice: Notice) { let _ = notices.send(move notice) }
 
-fn sign_in(commands: std.sync.Channel<Command>, notices: std.sync.Channel<Notice>, at: bloodycord.tls_ws.Endpoints) -> Option<str>
+/// Shows a code and waits for the phone. `beside` means that another account stays connected meanwhile.
+fn sign_in(stopped: () -> bool, notices: std.sync.Channel<Notice>, at: bloodycord.tls_ws.Endpoints, beside: bool) -> Option<Linked>
     needs { std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, std.sys.Process, http.HostLookup, http.Client, tls.Tls, bloodycord.rsa.Native, std.tasks.Tasks } {
     tell(notices, .Preparing)
+    let who = Who {}
     let token = try {
-        bloodycord.qr_login.run(at, { => cancelled(commands) }, { shown => match shown {
+        bloodycord.qr_login.run(at, stopped, { shown => match shown {
             .Link(link) => tell(notices, .Link(link.clone()))
-            .Account(name) => tell(notices, .Scanned(name.clone()))
+            .Account(found) => { who = found.clone(); tell(notices, .Scanned(found.name.clone())) }
             .Captcha(page) => {
                 tell(notices, .Captcha(page.clone()))
                 let _ = bloodycord.browser.open(page)
@@ -119,12 +203,11 @@ fn sign_in(commands: std.sync.Channel<Command>, notices: std.sync.Channel<Notice
             .Answered => tell(notices, .CaptchaAnswered)
         } })?
     } catch {
-        bloodycord.qr_login.Failure.Cancelled => { tell(notices, .SignedOut); return .None }
+        bloodycord.qr_login.Failure.Cancelled => { tell(notices, if beside { .SignInStopped } else { .SignedOut }); return .None }
         why => { tell(notices, .Failed(why.text())); return .None }
     }
-    let saved = try { bloodycord.keyring.save(token)?; true } catch { _ => false }
-    tell(notices, .SignedIn { saved })
-    .Some(token)
+    let saved = try { bloodycord.keyring.save(who.id, token)?; true } catch { _ => false }
+    .Some(Linked { token, who, saved })
 }
 
 /// Only stopping commands matter while the code is on screen. `Stop` is put back for the main loop.
@@ -156,11 +239,20 @@ fn answer_social(token: str, ask: bloodycord.social.Ask, notices: std.sync.Chann
     alive
 }
 
+/// Signing in to another account beside the connection.
+struct Linking {
+    asked: std.sync.Channel<bool>,
+    stops: std.sync.Channel<bool>,
+    found: std.sync.Channel<Linked>,
+}
+
 /// Files go out beside the Gateway connection, because a slow upload would stop its heartbeats.
-fn stay_online(token: str, commands: std.sync.Channel<Command>, notices: std.sync.Channel<Notice>, at: bloodycord.tls_ws.Endpoints) -> Next
-    needs { std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup, http.Client, tls.Tls, std.tasks.Tasks } {
+fn stay_online(token: str, mut held: i64, commands: std.sync.Channel<Command>, notices: std.sync.Channel<Notice>, at: bloodycord.tls_ws.Endpoints) -> Next
+    needs { std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, std.sys.Process, http.HostLookup, http.Client, tls.Tls, bloodycord.rsa.Native, std.tasks.Tasks } {
     let uploads = std.sync.Channel.new<Heavy>(8)
     defer std.sync.Channel.release(move uploads)
+    let link = Linking { asked: std.sync.Channel.new<bool>(1), stops: std.sync.Channel.new<bool>(1), found: std.sync.Channel.new<Linked>(1) }
+    defer { std.sync.Channel.release(link.asked); std.sync.Channel.release(link.stops); std.sync.Channel.release(link.found) }
     scope {
         let sender = fork {
             loop {
@@ -168,21 +260,34 @@ fn stay_online(token: str, commands: std.sync.Channel<Command>, notices: std.syn
                 let _ = match work { .Message(what) => deliver(token, what, notices, at), .Social(ask) => answer_social(token, ask, notices, at) }
             }
         }
-        let next = keep_online(token, commands, notices, uploads, at)
+        let linker = fork {
+            loop {
+                let _ = link.asked.recv() catch { _ => break }
+                while link.stops.try_recv() is .Ok(_) {}
+                match sign_in({ => std.sync.Channel.is_closed(link.asked) || link.stops.try_recv() is .Ok(_) }, notices, at, true) {
+                    .Some(linked) => { let _ = link.found.send(move linked) }
+                    .None => ()
+                }
+            }
+        }
+        let next = keep_online(token, mut held, commands, notices, uploads, link, at)
         std.sync.Channel.close(uploads)
+        std.sync.Channel.close(link.asked)
         std.tasks.Task.cancel(move sender)
+        std.tasks.Task.cancel(move linker)
         next
     }
 }
 
-fn keep_online(token: str, commands: std.sync.Channel<Command>, notices: std.sync.Channel<Notice>, uploads: std.sync.Channel<Heavy>, at: bloodycord.tls_ws.Endpoints) -> Next
-    needs { std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup, http.Client, tls.Tls, std.tasks.Tasks } {
+fn keep_online(token: str, mut held: i64, commands: std.sync.Channel<Command>, notices: std.sync.Channel<Notice>, uploads: std.sync.Channel<Heavy>, link: Linking, at: bloodycord.tls_ws.Endpoints) -> Next
+    needs { std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, std.sys.Process, http.HostLookup, http.Client, tls.Tls, std.tasks.Tasks } {
     let delay: u64 = 1
     loop {
         let started = std.sys.Clock.now()
-        match connected(token, commands, notices, uploads, at) {
+        match move connected(token, mut held, commands, notices, uploads, link, at) {
             .Asked(next) => return next
             .Rejected => {
+                tell(notices, .Ended)
                 tell(notices, .Failed("Discord ended this session. Sign in again."))
                 return .SignOut
             }
@@ -191,10 +296,14 @@ fn keep_online(token: str, commands: std.sync.Channel<Command>, notices: std.syn
         if std.sys.Clock.now() - started > 60_000_000_000 { delay = 1 }
         let until = std.sys.Clock.now() + delay * 1_000_000_000
         while std.sys.Clock.now() < until {
+            if link.found.try_recv() is .Ok(linked) { return .Enter(linked) }
             match commands.recv_timeout(POLL_MS * 1_000_000) {
                 .Ok(.Stop) => return .Stop
                 .Ok(.SignOut) => return .SignOut
-                .Ok(.SignIn) => return .SignIn
+                .Ok(.SignIn) => { let _ = link.asked.try_send(true) }
+                .Ok(.Cancel) => { let _ = link.stops.try_send(true) }
+                .Ok(.Switch(id)) => return .Switch(id)
+                .Ok(.Forget(id)) => forget(id, notices)
                 .Ok(.History(channel)) => tell(notices, .HistoryFailed { channel, reason: "Offline. Showing saved messages." })
                 .Ok(.Older { channel, .. }) => tell(notices, .HistoryFailed { channel, reason: "Offline. Couldn't load older messages." })
                 .Ok(.OpenDm(_)) => tell(notices, .DmFailed("Offline. Couldn't open the conversation."))
@@ -210,10 +319,10 @@ fn keep_online(token: str, commands: std.sync.Channel<Command>, notices: std.syn
     }
 }
 
-fn connected(token: str, commands: std.sync.Channel<Command>, notices: std.sync.Channel<Notice>, uploads: std.sync.Channel<Heavy>, at: bloodycord.tls_ws.Endpoints) -> Ending
-    needs { std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup, http.Client, tls.Tls } {
+fn connected(token: str, mut held: i64, commands: std.sync.Channel<Command>, notices: std.sync.Channel<Notice>, uploads: std.sync.Channel<Heavy>, link: Linking, at: bloodycord.tls_ws.Endpoints) -> Ending
+    needs { std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, std.sys.Process, http.HostLookup, http.Client, tls.Tls } {
     let conn = bloodycord.tls_ws.open(at.gateway, at.loopback) catch { http.WsConnError.Protocol(_) | http.WsConnError.Transport(_) => return .Dropped }
-    let ending = converse(token, mut conn, commands, notices, uploads, at)
+    let ending = converse(token, mut held, mut conn, commands, notices, uploads, link, at)
     conn.close(http.WsClose.normal(), 500)
     ending
 }
@@ -271,8 +380,8 @@ fn change_own(token: str, mut shown: Shown, notices: std.sync.Channel<Notice>, a
     } }
 }
 
-fn converse(token: str, mut conn: http.WsConn, commands: std.sync.Channel<Command>, notices: std.sync.Channel<Notice>, uploads: std.sync.Channel<Heavy>, at: bloodycord.tls_ws.Endpoints) -> Ending
-    needs { std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, http.Client, tls.Tls } {
+fn converse(token: str, mut held: i64, mut conn: http.WsConn, commands: std.sync.Channel<Command>, notices: std.sync.Channel<Notice>, uploads: std.sync.Channel<Heavy>, link: Linking, at: bloodycord.tls_ws.Endpoints) -> Ending
+    needs { std.sys.Fs, std.sys.Process, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, http.Client, tls.Tls } {
     let sequence: Option<u64> = .None
     let every: u64 = 41_250_000_000
     let beat = std.sys.Clock.now() + every
@@ -283,6 +392,10 @@ fn converse(token: str, mut conn: http.WsConn, commands: std.sync.Channel<Comman
         match commands.try_recv() {
             .Ok(.Stop) | .Err(.Closed) => return .Asked(.Stop)
             .Ok(.SignOut) => return .Asked(.SignOut)
+            .Ok(.Switch(id)) => return .Asked(.Switch(id))
+            .Ok(.Forget(id)) => forget(id, notices)
+            .Ok(.SignIn) => { let _ = link.asked.try_send(true) }
+            .Ok(.Cancel) => { let _ = link.stops.try_send(true) }
             .Ok(.History(channel)) => {
                 try {
                     let messages = bloodycord.api.history(at, token, channel, 0)?
@@ -341,6 +454,7 @@ fn converse(token: str, mut conn: http.WsConn, commands: std.sync.Channel<Comman
             .Ok(.Stickers) => tell(notices, .Stickers(bloodycord.api.sticker_packs(at)))
             _ => ()
         }
+        if link.found.try_recv() is .Ok(linked) { return .Asked(.Enter(linked)) }
         if shown.ask && std.sys.Clock.now() >= shown.ask_at {
             shown.ask = false
             // Without an answer the account keeps the status that Discord gives to this connection, until the next try.
@@ -389,7 +503,15 @@ fn converse(token: str, mut conn: http.WsConn, commands: std.sync.Channel<Comman
             .BeatAck => answered = true
             .Reconnect => return .Dropped
             .Dispatch(event) => {
-                if event is .Ready(ready) { me = ready.me.id; tell(notices, .Online) }
+                if event is .Ready(ready) { 
+                    me = ready.me.id
+                    // A session that an older version saved moves to an entry of its own.
+                    if held == 0 && me != 0 {
+                        let moved = try { bloodycord.keyring.save(me, token)?; true } catch { _ => false }
+                        if moved { let _ = bloodycord.keyring.clear(0); held = me }
+                    }
+                    tell(notices, .Online)
+                }
                 if event is .Ready(_) || event is .SettingsChanged { shown.ask = true }
                 tell(notices, .Event(event))
             }

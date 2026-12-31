@@ -1,5 +1,5 @@
 /// Runs the real session worker against `tools/fake_discord.py`. It is not part of the shipped app.
-/// Usage: PORT CA_FILE (sign-in|resume|dm|older|send|upload|sticker|gif|status|people|deeds|sign-out|untrusted|window)
+/// Usage: PORT CA_FILE (sign-in|resume|dm|older|send|upload|sticker|gif|status|people|deeds|sign-out|untrusted|accounts|legacy|window)
 namespace bloodycord.session_check
 
 layer TestRoots(pem: str): std.sys.TlsRoots {
@@ -19,7 +19,12 @@ fn describe(notice: bloodycord.session.Notice) -> str {
         .Scanned(name) => "scanned by ${name}"
         .Captcha(_) => "captcha page shown"
         .CaptchaAnswered => "captcha answered"
-        .SignedIn { saved } => "signed in, saved=${saved}"
+        .SignedIn { saved, who } => "signed in as ${who.name}, saved=${saved}"
+        .NoSession(id) => "no session for ${id}"
+        .Switched(id) => "switched to ${id}"
+        .Ended => "session ended"
+        .SignInStopped => "sign-in stopped"
+        .StillSaved(id) => "still saved: ${id}"
         .Failed(why) => "failed: ${why}"
         .Online => "online"
         .Offline => "offline"
@@ -107,6 +112,101 @@ fn deeds_step(mut s: bloodycord.AppState, step: u64, last: i64) -> bool needs { 
     good
 }
 
+const ME: i64 = 1_000_000_000_000_000_001
+const TWO: i64 = 1_000_000_000_000_000_009
+
+/// The rounds of `accounts`: each one starts when an account is ready, and says what must hold then.
+fn account_step(mut s: bloodycord.AppState, step: u64, folder: str) -> bool needs { sql.Db, std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio } fails { sql.Error } {
+    let cmds = ui.Cmds.new<bloodycord.Action>()
+    let foreign = sql"SELECT count(*) FROM channels WHERE id=3200000000000000001".scalar<i64>()?
+    let shared = sql"SELECT count(*) FROM people WHERE id=1000000000000000002".scalar<i64>()?
+    let two_file = std.sys.Fs.exists("${folder}/account-${TWO}.db") catch { _ => false }
+    let first = s.me == ME && s.servers.len() == 2 && foreign == 0 && shared == 1 && !s.draft.contains("second account")
+    let second = s.me == TWO && s.servers.len() == 1 && s.servers[0].name == "Second Home" && foreign == 1 && shared == 0 && s.friends.is_empty()
+    let good = match step {
+        // The first account goes on while the second one signs in.
+        0 => { bloodycord.update(mut s, .Accounts(.Add), mut cmds)?; bloodycord.update(mut s, .SignIn, mut cmds)?; first && s.accounts.list.len() == 1 && !two_file }
+        // Looks travel to the new cache. What was written for one account never leaves as the other one.
+        1 => {
+            bloodycord.update(mut s, .Draft("Only for the second account."), mut cmds)?
+            bloodycord.update(mut s, .Accounts(.Switch(ME)), mut cmds)?
+            bloodycord.send_to_discord(mut s)?
+            second && bloodycord.preference(s, "theme", "") == "light" && s.accounts.list.len() == 2 && two_file
+        }
+        2 => {
+            bloodycord.update(mut s, .Accounts(.LogOut(TWO)), mut cmds)?
+            bloodycord.update(mut s, .Accounts(.Add), mut cmds)?
+            bloodycord.update(mut s, .SignIn, mut cmds)?
+            first && s.accounts.list.len() == 1
+        }
+        // Signing out of the one on screen brings the other one back, and then the welcome.
+        3 => { bloodycord.update(mut s, .Accounts(.LogOut(TWO)), mut cmds)?; second && s.draft.is_empty() }
+        _ => { bloodycord.update(mut s, .Accounts(.LogOut(ME)), mut cmds)?; first && !two_file }
+    }
+    if !good { std.sys.Stdio.eprintln("account step ${step} is wrong: me=${s.me} servers=${s.servers.len()} list=${s.accounts.list.len()} foreign=${foreign} shared=${shared} file=${two_file} draft=${s.draft}") }
+    good
+}
+
+/// Adds, switches and removes accounts with a cache file for each one, as the window does.
+fn run_accounts(at: bloodycord.tls_ws.Endpoints) -> u8
+    needs { std.sys.Stdio, std.sys.Process, std.sys.Fs, std.sys.Env, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup, http.Client, tls.Tls, bloodycord.rsa.Native, bloodycord.assets.Native, std.tasks.Tasks }
+    fails { sql.Error } {
+    let folder = bloodycord.storage.database_dir()
+    std.sys.Fs.make_dir_all(folder) catch { _ => () }
+    let commands = std.sync.Channel.new<bloodycord.session.Command>(64)
+    let notices = std.sync.Channel.new<bloodycord.session.Notice>(256)
+    defer std.sync.Channel.release(move commands)
+    defer std.sync.Channel.release(move notices)
+    let ok: Result<bool, sql.Error> = scope {
+        let worker = fork { bloodycord.session.work(commands, notices, at) }
+        let done: Result<bool, sql.Error> = try {
+            let deadline = std.sys.Clock.now() + 40_000_000_000
+            let accounts = bloodycord.Accounts {}
+            let prefs: Vec<bloodycord.Preference> = [bloodycord.Preference { key: "theme", value: "light" }]
+            let active: i64 = 0
+            let step: u64 = 0
+            let good = true
+            let over = false
+            let _ = commands.send(.SignIn)
+            while good && !over && std.sys.Clock.now() < deadline {
+                provide { sql.sqlite.Open("${folder}/${accounts.file}", .{}) } {
+                    bloodycord.prepare_local()?
+                    bloodycord.take_prefs(prefs)?
+                    let s = bloodycord.initial_state()?
+                    s.welcome = true
+                    s.accounts = std.mem.take(mut accounts)
+                    s.accounts.moving = 0
+                    if active != 0 { bloodycord.apply_notice(mut s, .Resuming)?; let _ = commands.send(.Entered(active)) }
+                    while good && !over && std.sys.Clock.now() < deadline {
+                        for command in std.mem.take(mut s.outbox) { let _ = commands.send(command.clone()) }
+                        bloodycord.save_accounts(folder, mut s)
+                        if std.mem.take(mut s.accounts.go) is .Some(id) {
+                            let file = bloodycord.account_file(s.accounts, id)
+                            active = id
+                            if file != s.accounts.file { s.accounts.file = file; break }
+                            if id != 0 { let _ = commands.send(.Entered(id)) }
+                        }
+                        let notice = match notices.recv_timeout(200_000_000) { .Ok(found) => found, .Err(_) => continue }
+                        std.sys.Stdio.eprintln(describe(notice))
+                        bloodycord.apply_notice(mut s, notice)?
+                        if notice is .Event(.Ready(_)) { good = account_step(mut s, step, folder)?; step += 1 }
+                        if notice is .Offline || notice is .Failed(_) { good = false }
+                        if notice is .SignedOut && s.accounts.list.is_empty() { over = true; good = step == 5 && s.welcome && !bloodycord.linked(s) }
+                    }
+                    prefs = bloodycord.device_prefs(s.prefs)
+                    accounts = std.mem.take(mut s.accounts)
+                }
+            }
+            good && over
+        }
+        std.sync.Channel.close(commands)
+        std.sync.Channel.close(notices)
+        std.tasks.Task.cancel(move worker)
+        done
+    }
+    if ok? { 0u8 } else { 1u8 }
+}
+
 fn run(mode: str, at: bloodycord.tls_ws.Endpoints) -> u8
     needs { sql.Db, std.sys.Stdio, std.sys.Process, std.sys.Fs, std.sys.Env, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup, http.Client, tls.Tls, bloodycord.rsa.Native, bloodycord.assets.Native, std.tasks.Tasks }
     fails { sql.Error } {
@@ -120,7 +220,7 @@ fn run(mode: str, at: bloodycord.tls_ws.Endpoints) -> u8
     let ok: Result<bool, sql.Error> = scope {
         let worker = fork { bloodycord.session.work(commands, notices, at) }
         let done: Result<bool, sql.Error> = try {
-            let _ = commands.send(if mode == "sign-in" || mode == "untrusted" { .SignIn } else { .Start })
+            let _ = commands.send(if mode == "sign-in" || mode == "untrusted" { .SignIn } else { .Start(if mode == "legacy" { 0i64 } else { ME }) })
             let deadline = std.sys.Clock.now() + 12_000_000_000
             let good = false
             let confirmed = false
@@ -131,6 +231,9 @@ fn run(mode: str, at: bloodycord.tls_ws.Endpoints) -> u8
                 let notice = match notices.recv_timeout(200_000_000) { .Ok(found) => found, .Err(_) => continue }
                 std.sys.Stdio.eprintln(describe(notice))
                 bloodycord.apply_notice(mut s, notice)?
+                // There is one cache here, so the account is shown at once.
+                if std.mem.take(mut s.accounts.go) is .Some(id) && id != 0 { let _ = commands.send(.Entered(id)) }
+                if mode == "legacy" && notice is .Event(.Ready(_)) { good = s.accounts.list.len() == 1 && s.accounts.list[0].name == "omar"; break }
                 if mode == "people" && ((notice is .Event(.Ready(_)) && step == 0) || notice is .Social(_)) {
                     good = people_step(mut s, step, notice)?
                     step += 1
@@ -288,7 +391,7 @@ pub fn main() -> u8 {
                 sql.sqlite.Memory, ui.WindowHost, std.tasks.PoolTasks, http.DnsLookup, TestRoots(pem),
                 tls.awslc.Sys, tls.awslc.Live, bloodycord.rsa.Native, bloodycord.frame.Native, bloodycord.assets.Native,
                 http.ClientFetch(http.ClientFetchConfig { allow_private_ips: true }),
-            } { if window { bloodycord.run_local(at)? } else { run(args[2], at)? } }
+            } { if window { bloodycord.run_local(at)? } else if args[2] == "accounts" { run_accounts(at)? } else { run(args[2], at)? } }
         } catch { error => {
             std.sys.Stdio.eprintln("storage error: ${std.text.show(error)}")
             1u8

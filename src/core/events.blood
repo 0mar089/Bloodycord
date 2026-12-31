@@ -7,7 +7,7 @@ pub enum Panel { Chat, Friends, Settings, Search, Pins, Inbox, Switcher, Profile
 pub enum Picker { Closed, Emoji, Gif, Sticker }
 
 pub enum Action {
-    Open(Panel), Close, Quit, Minimize, Maximize, EnterLocalPreview, SignIn, CancelSignIn, SignOut, Home, Server(i64), Channel(i64), Category(str), History(bool),
+    Open(Panel), Close, Quit, Minimize, Maximize, EnterLocalPreview, SignIn, CancelSignIn, SignOut, Accounts(AccountAct), Home, Server(i64), Channel(i64), Category(str), History(bool),
     ToggleSidebar, SidebarHover(bool), SidebarHoverElapsed(u64, bool), MessageHover(i64, bool),
     Area(Area, AreaAct), AreaClip(Area, bool), AreaPaste(Area),
     Draft(str), Insert(str), Send, Page(i64), Jump(i64), Present, LoadOlder, OpenDm(i64), Members, MemberFilterToggle, MemberFilter(str),

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Loopback stand-in for Discord's remote-auth gateway, REST API and Gateway.
 
-Test support only: python3 tools/fake_discord.py PORT DIRECTORY [--pictures|--long|--captcha|--captcha-refused|--bad-fingerprint]
+Test support only: python3 tools/fake_discord.py PORT DIRECTORY [--two|--pictures|--long|--captcha|--captcha-refused|--bad-fingerprint]
 It creates a throwaway CA in DIRECTORY and never contacts Discord.
 """
 import asyncio, base64, datetime, functools, hashlib, ipaddress, json, pathlib, ssl, struct, sys, zlib
@@ -17,6 +17,9 @@ TOKEN, TICKET = "fake.session.token", "fake-ticket"
 ME = {"id": "1000000000000000001", "username": "omar", "global_name": "Omar", "discriminator": "0", "avatar": "me0"}
 MARA = {"id": "1000000000000000002", "username": "mara", "global_name": "Mara", "avatar": "mara0"}
 NIKO = {"id": "1000000000000000003", "username": "niko", "global_name": "Niko"}
+# With --two, every scan after the first one is this account.
+SECOND = {"id": "1000000000000000009", "username": "omar.two", "global_name": "Omar Two", "discriminator": "0", "avatar": "two0"}
+TOKENS = {TOKEN: ME, "fake.session.token.two": SECOND}
 GUILD, LOUNGE = "2000000000000000001", "2000000000000000002"
 GENERAL = "3000000000000000002"
 CDN = f"https://localhost:{PORT}/cdn"
@@ -64,7 +67,7 @@ async def sticker_packs(_request):
 
 
 async def gifs(request):
-    assert request.headers["Authorization"] == TOKEN and request.query["media_format"] == "tinywebp"
+    assert request.headers["Authorization"] in TOKENS and request.query["media_format"] == "tinywebp"
     what = request.match_info["what"]
     state.setdefault("gifs", []).append(f"{what} {request.query.get('q', '')}".strip())
     tile = {"src": f"{CDN}/picker.webp", "width": 220, "height": 140}
@@ -137,9 +140,12 @@ async def remote_auth(request):
         return ws
     fingerprint = b64url(hashlib.sha256(b"other" if "--bad-fingerprint" in FLAGS else der).digest())
     keys["current"] = key
+    state["scans"] = state.get("scans", 0) + 1
+    scanned = SECOND if "--two" in FLAGS and state["scans"] > 1 else ME
+    keys["token"] = next(token for token, who in TOKENS.items() if who is scanned)
     await ws.send_json({"op": "pending_remote_init", "fingerprint": fingerprint})
     await asyncio.sleep(float(next((f[7:] for f in FLAGS if f.startswith("--scan=")), 1)))
-    await ws.send_json({"op": "pending_ticket", "encrypted_user_payload": seal(key, b"1000000000000000001:0:0:omar")})
+    await ws.send_json({"op": "pending_ticket", "encrypted_user_payload": seal(key, f"{scanned['id']}:0:{scanned['avatar']}:{scanned['username']}".encode())})
     await asyncio.sleep(1.5)
     await ws.send_json({"op": "pending_login", "ticket": TICKET})
     await ws.close(code=1000)
@@ -154,7 +160,7 @@ async def login(request):
                                   "captcha_rqdata": "fake-rqdata", "captcha_rqtoken": "fake-rqtoken", "captcha_session_id": "fake-session"}, status=400)
     if body != {"ticket": TICKET}:
         return web.json_response({"message": "bad ticket"}, status=400)
-    return web.json_response({"encrypted_token": seal(keys["current"], TOKEN.encode())})
+    return web.json_response({"encrypted_token": seal(keys["current"], keys["token"].encode())})
 
 
 def text_message(author, content, minutes, n=0, channel=GENERAL, **extra):
@@ -162,7 +168,7 @@ def text_message(author, content, minutes, n=0, channel=GENERAL, **extra):
 
 
 async def history(request):
-    if request.headers.get("Authorization") != TOKEN:
+    if request.headers.get("Authorization") not in TOKENS:
         return web.json_response({"message": "401"}, status=401)
     channel = request.match_info["channel"]
     if channel == "3000000000000000006":
@@ -214,8 +220,16 @@ def ready():
         "relationships": [{"id": MARA["id"], "type": 1, "user": MARA}, {"id": NIKO["id"], "type": 3, "user": NIKO}]}
 
 
+def ready_two():
+    """An account that shares nothing with the first one."""
+    home = "2000000000000000009"
+    return {"v": 9, "user": SECOND, "session_id": "t", "resume_gateway_url": "", "private_channels": [], "relationships": [], "guilds": [
+        {"id": home, "name": "Second Home", "owner_id": SECOND["id"], "roles": [], "members": [{"user": SECOND, "roles": []}],
+         "channels": [{"id": "3200000000000000001", "name": "quiet", "type": 0, "position": 0}]}]}
+
+
 async def send_message(request):
-    if request.headers.get("Authorization") != TOKEN:
+    if request.headers.get("Authorization") not in TOKENS:
         return web.json_response({"message": "401"}, status=401)
     channel = request.match_info["channel"]
     uploaded = []
@@ -256,7 +270,7 @@ async def send_message(request):
 
 async def deeds(request):
     """Edits, deletions, reactions, pins and read marks. The answer comes first and then the Gateway says the same."""
-    if request.headers.get("Authorization") != TOKEN:
+    if request.headers.get("Authorization") not in TOKENS:
         return web.json_response({"message": "401"}, status=401)
     path, body = request.path.removeprefix("/api/v9"), await request.text()
     sent = json.loads(body) if body else None
@@ -295,7 +309,7 @@ async def deeds(request):
 
 
 async def settings(request):
-    if request.headers.get("Authorization") != TOKEN:
+    if request.headers.get("Authorization") not in TOKENS:
         return web.json_response({"message": "401"}, status=401)
     if request.method == "PATCH":
         sent = base64.b64decode((await request.json())["settings"])
@@ -307,7 +321,7 @@ async def settings(request):
 
 
 async def typing(request):
-    if request.headers.get("Authorization") != TOKEN:
+    if request.headers.get("Authorization") not in TOKENS:
         return web.json_response({"message": "401"}, status=401)
     state.setdefault("typing", []).append(request.match_info["channel"])
     return web.Response(status=204)
@@ -315,7 +329,7 @@ async def typing(request):
 
 async def people(request):
     """Friendships, notes, profiles and linked accounts. Keeps what it was told, so that the next answer shows it."""
-    if request.headers.get("Authorization") != TOKEN:
+    if request.headers.get("Authorization") not in TOKENS:
         return web.json_response({"message": "401"}, status=401)
     path, body = request.path.removeprefix("/api/v9"), await request.text()
     sent = json.loads(body) if body else None
@@ -381,7 +395,7 @@ def member_list():
 
 
 async def open_dm(request):
-    if request.headers.get("Authorization") != TOKEN:
+    if request.headers.get("Authorization") not in TOKENS:
         return web.json_response({"message": "401"}, status=401)
     assert (await request.json()) == {"recipients": [MARA["id"]]}
     return web.json_response({"id": "4000000000000000001", "type": 1, "last_message_id": snowflake(30), "recipients": [MARA]})
@@ -414,10 +428,12 @@ async def gateway(request):
         elif packet["op"] == 3:
             state.setdefault("presence", []).append(packet["d"])
         elif packet["op"] == 2:
-            if packet["d"]["token"] != TOKEN or "--revoked" in FLAGS:
+            if packet["d"]["token"] not in TOKENS or "--revoked" in FLAGS:
                 await ws.close(code=4004)
                 break
-            await ws.send_json({"op": 0, "s": 1, "t": "READY", "d": ready()})
+            await ws.send_json({"op": 0, "s": 1, "t": "READY", "d": ready() if packet["d"]["token"] == TOKEN else ready_two()})
+            if packet["d"]["token"] != TOKEN:
+                continue
             state["socket"], state["sequence"] = ws, 3
             await ws.send_json({"op": 0, "s": 1, "t": "PRESENCE_UPDATE", "d": {"user": {"id": MARA["id"]}, "status": "dnd", "client_status": {"desktop": "dnd"}, "activities": []}})
             for channel in (GENERAL, "4000000000000000001"):

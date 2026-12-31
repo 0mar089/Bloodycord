@@ -148,13 +148,13 @@ pub enum Event {
 /// Unix seconds encoded in a snowflake.
 pub fn created_at(id: i64) -> i64 { (id >> 22) / 1000 + 1_420_070_400 }
 
-fn id_of(c: std.json.Cursor, key: str) -> i64 fails { std.json.Bad } {
+pub fn id_of(c: std.json.Cursor, key: str) -> i64 fails { std.json.Bad } {
     let .Some(text) = c.opt_str(key)? else { return 0 }
     std.num.parse_i64(text) catch { _ => 0i64 }
 }
 
 /// Visits the array under `key`. A missing or null field has no elements.
-fn each<E>(c: std.json.Cursor, key: str, visit: std.json.Cursor -> () from { visit } fails E) fails { std.json.Bad, E } {
+pub fn each<E>(c: std.json.Cursor, key: str, visit: std.json.Cursor -> () from { visit } fails E) fails { std.json.Bad, E } {
     let .Some(found) = c.opt_field(key)? else { return }
     let list = found
     loop {

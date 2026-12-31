@@ -1,0 +1,193 @@
+/// The list beside Switch Accounts, Manage Accounts and its sign-in step, ported from Yapfast
+/// (yapfast-iced: accounts.rs, status.rs, signin.rs), GPL-3.0-or-later. See THIRD-PARTY-NOTICES.md.
+/// Yapfast's sign-in with a pasted token is left out: Bloodycord only signs in with the code.
+namespace bloodycord
+
+const FLY_W: f32 = 220.0
+const FLY_GAP: f32 = 4.0
+const ACCOUNTS_W: f32 = 480.0
+const CODE_SIDE: f32 = 184.0
+
+fn account_label(s: AppState, account: Account) -> str {
+    if enabled(s, "streamer") { "Hidden" } else if account.name.is_empty() { "Discord user" } else { account.name.clone() }
+}
+
+fn account_face(s: AppState, mut v: ui.View<Action>, account: Account, size: f32, ring: ui.Color, t: Chrome) {
+    plain_avatar(mut v, "face", account_label(s, account), if enabled(s, "streamer") { .None } else { face_picture(s, account.avatar, FACE_PX) }, size, "", ring, t, account.id)
+}
+
+/// The row of the account menu. Its list opens under the pointer, and a press opens Manage Accounts.
+fn accounts_row(s: AppState, t: Chrome, mut v: ui.View<Action>) {
+    v.stack("switch", ui.Box { h: .Fixed(40.0) }) { mut v =>
+        let style = list_row_style(mut v, t, s.accounts.fly)
+        v.row("row", ui.Box { h: .Fixed(40.0), style, align: .Center, gap: 8.0 }) { mut v =>
+            v.on_click(.Accounts(.Open))
+            v.describe_label("Switch Accounts")
+            icon(mut v, "icon", .UserCircle, 16.0, t.dim)
+            line_text(mut v, "name", "Switch Accounts", .Fill, t.ink, 14.0, FACE_MEDIUM, 18.0)
+            icon(mut v, "mark", .ChevronRight, 24.0, t.ink)
+        }
+    }
+}
+
+/// The accounts, the one in use ticked. The bare strip before the card counts as the list, so that the pointer can cross it.
+fn accounts_flyout(s: AppState, left: f32, bottom: f32, t: Chrome, mut v: ui.View<Action>) {
+    let list = s.accounts.list
+    let high = std.num.min(list.len().to_f32() * 40.0 + 69.0, v.vp().h - 16.0)
+    let top = std.num.clamp(v.vp().h - bottom, 8.0, std.num.max(8.0, v.vp().h - high - 8.0))
+    let place = v.style(ui.Style { blocks_input: false, pad: ui.Insets { left, top } })
+    v.col("fly-place", ui.Box { h: .Fill, style: place }) { mut v =>
+        let strip = v.style(ui.Style { pad: ui.Insets { left: FLY_GAP } })
+        v.col("fly", ui.Box { w: .Fixed(FLY_W + FLY_GAP), style: strip }) { mut v =>
+            let card = v.style(ui.Style { overlay: true, bg: .Some(t.panel), border: .Some(t.edge), border_w: 1.0, radius: 8.0, pad: ui.Insets.all(7.0), clip_children: true, shadow_blur: 16.0, shadow_dy: 8.0, shadow_alpha: 0.3 })
+            v.scroll("list", ui.Box { w: .Fixed(FLY_W), max_h: high, style: card }) { mut v =>
+                v.col("rows", ui.Box {}) { mut v =>
+                    for account in list {
+                        let style = list_row_style(mut v, t, false)
+                        v.row("account-${account.id}", ui.Box { h: .Fixed(40.0), style, align: .Center, gap: 8.0 }) { mut v =>
+                            v.on_click(if account.needs_login { .Accounts(.Open) } else { .Accounts(.Switch(account.id)) })
+                            v.describe_label("Switch to ${account_label(s, account)}")
+                            account_face(s, mut v, account, 24.0, t.menu, t)
+                            line_text(mut v, "name", clip_text(account_label(s, account), 20), .Hug, t.ink, 14.0, FACE_SEMIBOLD, 18.0)
+                            if account.needs_login { line_text(mut v, "again", "Link again", .Hug, t.dim, 12.0, FACE_REGULAR, 16.0) }
+                            else if account.id == s.me {
+                                let disc = v.style(ui.Style { bg: .Some(t.accent), radius: 8.0 })
+                                v.row("tick", ui.Box { w: .Fixed(16.0), h: .Fixed(16.0), style: disc, align: .Center, justify: .Center }) { mut v => icon(mut v, "icon", .Check, 10.0, t.on_accent) }
+                            }
+                        }
+                    }
+                    v.spacer("above", .Fixed(1.0), .Fixed(9.0))
+                    v.rect("line", ui.Box { h: .Fixed(1.0), style: surface(mut v, t.edge, 0.0, 0.0) })
+                    v.spacer("below", .Fixed(1.0), .Fixed(3.0))
+                    let style = list_row_style(mut v, t, false)
+                    v.row("manage", ui.Box { h: .Fixed(40.0), style, align: .Center }) { mut v =>
+                        v.on_click(.Accounts(.Open))
+                        v.describe_label("Manage Accounts")
+                        line_text(mut v, "name", "Manage Accounts", .Fill, t.ink, 14.0, FACE_BOLD, 18.0)
+                    }
+                }
+            }
+        }
+        }
+}
+
+fn accounts_dialog(s: AppState, t: Chrome, mut v: ui.View<Action>) {
+    let layer = v.style(ui.Style { overlay: true, fade_enter: t.motion, fade_exit: t.motion })
+    v.stack("accounts-layer", ui.Box { h: .Fill, style: layer }) { mut v =>
+        v.key(.Escape, ui.Mods {}, .Accounts(.Back))
+        backdrop(mut v, 0.7, .Accounts(.Close))
+        let place = v.style(ui.Style { blocks_input: false, pad: ui.Insets.xy(24.0, 24.0) })
+        v.col("place", ui.Box { h: .Fill, style: place, align: .Center, justify: .Center }) { mut v =>
+            let card = dialog_style(mut v, t)
+            v.scroll("dialog", ui.Box { w: .Fixed(std.num.min(ACCOUNTS_W, v.vp().w - 48.0)), max_h: v.vp().h - 48.0, style: card }) { mut v =>
+                v.col("parts", ui.Box { gap: 12.0 }) { mut v =>
+                    v.row("head", ui.Box { h: .Fixed(28.0), align: .Center }) { mut v =>
+                        line_text(mut v, "title", if s.accounts.linking { "Add Account" } else { "Manage Accounts" }, .Fill, t.ink, 18.0, FACE_BOLD, 24.0)
+                        icon_button(mut v, "close", .Close, 18.0, "Close", t, false, .Accounts(.Close))
+                    }
+                    body_text(mut v, "about", if s.accounts.linking { "Logging in to another account will let you easily switch between accounts on this device." } else { "Switch accounts, sign in, sign out, go wild." }, t.dim, 14.0, 18.0)
+                    if s.accounts.linking {
+                        link_panel(s, t, mut v)
+                        v.row("foot", ui.Box {}) { mut v => push_button(mut v, "back", "Back", .Plain, .Hug, 36.0, .None, true, t, .Accounts(.Back)) }
+                    } else {
+                        v.col("list", ui.Box { gap: 8.0 }) { mut v => for account in s.accounts.list { account_entry(s, account, t, mut v) } }
+                        push_button(mut v, "add", "Add an account", .Plain, .Fill, 40.0, .None, s.accounts.moving == 0, t, .Accounts(.Add))
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn account_entry(s: AppState, account: Account, t: Chrome, mut v: ui.View<Action>) {
+    let label = account_label(s, account)
+    let active = account.id == s.me && !account.needs_login
+    v.col("account-${account.id}", ui.Box { gap: 4.0 }) { mut v =>
+        let ground = v.style(ui.Style { bg: .Some(t.selected), radius: 8.0, pad: ui.Insets { left: 16.0, right: 12.0 } })
+        v.row("card", ui.Box { h: .Fixed(64.0), style: ground, align: .Center, gap: 8.0 }) { mut v =>
+            account_face(s, mut v, account, 40.0, t.selected, t)
+            v.col("names", ui.Box {}) { mut v =>
+                line_text(mut v, "name", clip_text(label, 36), .Fill, t.ink, 16.0, FACE_BOLD, 21.0)
+                if active { line_text(mut v, "active", "Active account", .Fill, rgb(bloodycord.tokens.ONLINE), 13.0, FACE_SEMIBOLD, 17.0) }
+            }
+            if account.needs_login { push_button(mut v, "again", "Link again", .Primary, .Hug, 28.0, .None, s.accounts.moving == 0, t, .Accounts(.Add)) }
+            else if !active { push_button(mut v, "switch", if s.accounts.moving == account.id { "Switching…" } else { "Switch" }, .Plain, .Hug, 28.0, .None, s.accounts.moving == 0, t, .Accounts(.Switch(account.id))) }
+            icon_button(mut v, "more", .More, 20.0, "More options for ${label}", t, s.accounts.menu == account.id, .Accounts(.Menu(account.id)))
+        }
+        if s.accounts.menu == account.id {
+            v.row("menu-line", ui.Box { justify: .End }) { mut v =>
+                let card = v.style(ui.Style { bg: .Some(t.menu), border: .Some(t.edge), border_w: 1.0, radius: 8.0, pad: ui.Insets.all(8.0), shadow_blur: 16.0, shadow_dy: 8.0, shadow_alpha: 0.24 })
+                v.col("menu", ui.Box { w: .Fixed(216.0), style: card }) { mut v =>
+                    let style = v.style(ui.Style { bg: .Some(ui.Color.clear()), hover_bg: .Some(ui.Color.mix_srgb(t.menu, t.danger, 0.1)), radius: 4.0, pad: ui.Insets.xy(8.0, 0.0) })
+                    v.row("out", ui.Box { h: .Fixed(32.0), style, align: .Center, gap: 8.0 }) { mut v =>
+                        v.on_click(.Accounts(.LogOut(account.id)))
+                        v.describe_label("Log out of ${label}")
+                        icon(mut v, "icon", .LogOut, 16.0, t.danger_text)
+                        line_text(mut v, "name", "Log out", .Fill, t.danger_text, 14.0, FACE_MEDIUM, 18.0)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Signing in to one more account, while the one on screen stays connected.
+fn link_panel(s: AppState, t: Chrome, mut v: ui.View<Action>) {
+    v.col("link", ui.Box { gap: 12.0 }) { mut v =>
+        match s.link.phase {
+            .Idle | .Failed => {
+                let warn = v.style(ui.Style {
+                    bg: .Some(ui.Color.mix_srgb(t.raised, t.danger, 0.1)), border: .Some(ui.Color.mix_srgb(t.raised, t.danger, 0.35)), border_w: 1.0,
+                    radius: 8.0, pad: ui.Insets.all(12.0),
+                })
+                v.row("warning", ui.Box { style: warn, gap: 10.0 }) { mut v =>
+                    icon(mut v, "icon", .Warning, 18.0, t.danger)
+                    body_text(mut v, "text", "Discord doesn't allow apps like Bloodycord on personal accounts. Linking puts your account at some risk of being suspended.", t.ink, 14.0, 18.0)
+                }
+                if s.link.phase == .Failed { body_text(mut v, "error", s.link.note, t.danger_text, 14.0, 18.0) }
+                v.row("ways", ui.Box {}) { mut v => push_button(mut v, "show", if s.link.phase == .Failed { "Try again" } else { "Show the code" }, .Primary, .Hug, 36.0, .None, true, t, .SignIn) }
+            }
+            .Connecting => line_text(mut v, "wait", "Connecting to Discord…", .Fill, t.dim, 15.0, FACE_REGULAR, 20.0)
+            .Captcha => {
+                line_text(mut v, "title", "Solve the captcha in your browser", .Fill, t.ink, 17.0, FACE_BOLD, 22.0)
+                body_text(mut v, "text", "Discord wants to check you're a person before it links your account. Bloodycord opened the check in your browser. Linking finishes once it's solved.", t.dim, 14.0, 18.0)
+                v.row("ways", ui.Box {}) { mut v => push_button(mut v, "open", "Open it again", .Plain, .Hug, 36.0, .None, true, t, .OpenPage(s.link.page.clone())) }
+            }
+            .Preparing | .Code | .Scanned => {
+                let scanned = s.link.phase == .Scanned
+                v.row("code", ui.Box { gap: 20.0, align: .Center }) { mut v =>
+                    if s.link.phase == .Code && s.link.code is .Some(code) { qr_square(code, CODE_SIDE / (bloodycord.qr.SIZE + 8).to_f32(), 12.0, mut v) }
+                    else {
+                        let square = surface(mut v, t.rail, 0.0, 12.0)
+                        v.col("square", ui.Box { w: .Fixed(CODE_SIDE), h: .Fixed(CODE_SIDE), style: square, align: .Center, justify: .Center, gap: 8.0 }) { mut v =>
+                            if scanned { icon(mut v, "done", .Check, 40.0, rgb(bloodycord.tokens.ONLINE)); line_text(mut v, "text", "Scanned", .Hug, t.ink, 15.0, FACE_BOLD, 20.0) }
+                            else { line_text(mut v, "text", "Getting a code…", .Hug, t.muted, 14.0, FACE_REGULAR, 18.0) }
+                        }
+                    }
+                    v.col("words", ui.Box { gap: 8.0 }) { mut v =>
+                        line_text(mut v, "title", if scanned { "Confirm on your phone" } else { "Scan it with the Discord app" }, .Fill, t.ink, 17.0, FACE_BOLD, 22.0)
+                        body_text(mut v, "text", if scanned { "Linking ${s.link.name}. Tap Log in on your phone to finish." }
+                            else { "On your phone, open Discord, go to Settings, tap Scan QR Code, and point the camera here. A code lasts a couple of minutes." }, t.dim, 14.0, 18.0)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// The accounts that the welcome can go back to.
+fn welcome_accounts(s: AppState, t: Chrome, es: bool, mut v: ui.View<Action>) {
+    if s.accounts.list.is_empty() { return }
+    v.col("accounts", ui.Box { gap: 8.0 }) { mut v =>
+        welcome_text(mut v, "title", if es { "Cuentas en este ordenador" } else { "Accounts on this computer" }, t)
+        for account in s.accounts.list {
+            let ground = v.style(ui.Style { bg: .Some(t.selected), radius: 8.0, pad: ui.Insets.xy(12.0, 0.0) })
+            v.row("account-${account.id}", ui.Box { h: .Fixed(48.0), style: ground, align: .Center, gap: 8.0 }) { mut v =>
+                account_face(s, mut v, account, 32.0, t.selected, t)
+                line_text(mut v, "name", clip_text(account_label(s, account), 24), .Fill, t.ink, 15.0, FACE_SEMIBOLD, 20.0)
+                if account.needs_login { line_text(mut v, "again", if es { "Vuelve a iniciar sesión" } else { "Sign in again" }, .Hug, t.dim, 13.0, FACE_REGULAR, 17.0) }
+                else { push_button(mut v, "switch", if s.accounts.moving == account.id { if es { "Abriendo…" } else { "Opening…" } } else if es { "Abrir" } else { "Open" }, .Plain, .Hug, 28.0, .None, s.accounts.moving == 0, t, .Accounts(.Switch(account.id))) }
+            }
+        }
+    }
+}

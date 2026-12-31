@@ -229,14 +229,7 @@ fn store_ready(ready: bloodycord.discord.Ready) needs { sql.Db } fails { sql.Err
 
 /// Removes every row that came from Discord. Local demo content stays.
 pub fn forget_account(mut s: AppState) needs { sql.Db } fails { sql.Error } {
-    sql.tx_write<()>() { mut tx =>
-        let _ = tx.exec(sql"DELETE FROM messages WHERE id >= $EDGE OR channel_id >= $EDGE")?
-        let _ = tx.exec(sql"DELETE FROM channels WHERE id >= $EDGE OR server_id >= $EDGE")?
-        let _ = tx.exec(sql"DELETE FROM servers WHERE id >= $EDGE")?
-        let _ = tx.exec(sql"DELETE FROM people")?
-        let _ = tx.exec(sql"DELETE FROM stickers")?
-        let _ = tx.exec(sql"DELETE FROM ui_preferences WHERE key IN ('account','synced_channel','premium','nitro') OR (key LIKE 'nickname:%' AND CAST(substr(key,10) AS INTEGER) >= $EDGE) OR (key LIKE 'reply:%' AND CAST(substr(key,7) AS INTEGER) >= $EDGE) OR (key LIKE 'draft:%' AND CAST(substr(key,7) AS INTEGER) >= $EDGE) OR (key LIKE 'unread_server:%' AND CAST(substr(key,15) AS INTEGER) >= $EDGE) OR (key LIKE 'unread_channel:%' AND CAST(substr(key,16) AS INTEGER) >= $EDGE) OR (key LIKE 'mentions:%' AND CAST(substr(key,10) AS INTEGER) >= $EDGE) OR (key LIKE 'edited:%' AND CAST(substr(key,8) AS INTEGER) >= $EDGE) OR (key LIKE 'forward:%' AND CAST(substr(key,9) AS INTEGER) >= $EDGE)")?
-    }?
+    purge_account()?
     s.prefs = sql"SELECT key,value FROM ui_preferences ORDER BY key".query_as<Preference>()?
     s.me = 0
     s.online = false
@@ -249,6 +242,18 @@ pub fn forget_account(mut s: AppState) needs { sql.Db } fails { sql.Error } {
     s.editor = Editor {}
     s.options = Options { section: s.options.section }
     open_workspace(mut s)?
+}
+
+/// The rows of the account in the open cache.
+pub fn purge_account() needs { sql.Db } fails { sql.Error } {
+    sql.tx_write<()>() { mut tx =>
+        let _ = tx.exec(sql"DELETE FROM messages WHERE id >= $EDGE OR channel_id >= $EDGE")?
+        let _ = tx.exec(sql"DELETE FROM channels WHERE id >= $EDGE OR server_id >= $EDGE")?
+        let _ = tx.exec(sql"DELETE FROM servers WHERE id >= $EDGE")?
+        let _ = tx.exec(sql"DELETE FROM people")?
+        let _ = tx.exec(sql"DELETE FROM stickers")?
+        let _ = tx.exec(sql"DELETE FROM ui_preferences WHERE key IN ('account','synced_channel','premium','nitro') OR (key LIKE 'nickname:%' AND CAST(substr(key,10) AS INTEGER) >= $EDGE) OR (key LIKE 'reply:%' AND CAST(substr(key,7) AS INTEGER) >= $EDGE) OR (key LIKE 'draft:%' AND CAST(substr(key,7) AS INTEGER) >= $EDGE) OR (key LIKE 'unread_server:%' AND CAST(substr(key,15) AS INTEGER) >= $EDGE) OR (key LIKE 'unread_channel:%' AND CAST(substr(key,16) AS INTEGER) >= $EDGE) OR (key LIKE 'mentions:%' AND CAST(substr(key,10) AS INTEGER) >= $EDGE) OR (key LIKE 'edited:%' AND CAST(substr(key,8) AS INTEGER) >= $EDGE) OR (key LIKE 'forward:%' AND CAST(substr(key,9) AS INTEGER) >= $EDGE)")?
+    }?
 }
 
 /// Opens the last cached account without waiting for the network.
@@ -298,10 +303,24 @@ pub fn apply_notice(mut s: AppState, notice: bloodycord.session.Notice) needs { 
         .Scanned(name) => s.link = Link { phase: .Scanned, name: name.clone() }
         .Captcha(page) => s.link = Link { phase: .Captcha, page: page.clone() }
         .CaptchaAnswered => s.link = Link { phase: .Connecting }
-        .SignedIn { saved } => {
+        .SignedIn { saved, who } => {
             s.link = Link { phase: .Connecting }
+            if who.id != 0 { keep_account(mut s, who.id, who.name, who.avatar) }
+            s.accounts.linking = false
+            s.accounts.open = false
+            s.accounts.go = .Some(who.id)
             if !saved { s.info = "The system keyring is unavailable. You'll need to sign in again after closing Bloodycord." }
         }
+        .SignInStopped => { if s.link.phase != .Failed { s.link = Link {} } }
+        .Switched(id) => s.accounts.go = .Some(id)
+        .NoSession(id) => {
+            ask_login(mut s, id)
+            s.accounts.moving = 0
+            if s.welcome { s.link = Link {} }
+            s.info = "The keyring has no session for that account. Link it again."
+        }
+        .Ended => ask_login(mut s, current_account(s))
+        .StillSaved(_) => s.info = "The keyring didn't delete that session. Remove the Bloodycord entry in your keyring app."
         .Resuming => {
             s.link = Link { phase: .Connecting }
             open_saved_account(mut s)?
@@ -312,8 +331,12 @@ pub fn apply_notice(mut s: AppState, notice: bloodycord.session.Notice) needs { 
             let failed = s.link.phase == .Failed
             if !failed { s.link = Link {} }
             if linked(s) || preference(s, "account", "0") != "0" {
+                let old = current_account(s)
                 forget_account(mut s)?
                 s.welcome = true
+                s.accounts.open = false
+                s.accounts.linking = false
+                leave_account(mut s, old)
             }
         }
         .Online => s.online = true
@@ -403,6 +426,8 @@ fn apply_event(mut s: AppState, event: bloodycord.discord.Event) needs { sql.Db 
             let before = std.num.parse_i64(preference(s, "account", "0")) catch { _ => 0i64 }
             if before != 0 && before != ready.me.id { forget_account(mut s)? }
             store_ready(ready)?
+            if s.accounts.active != ready.me.id { s.accounts.active = ready.me.id; s.accounts.changed = true }
+            keep_account(mut s, ready.me.id, if ready.me.username.is_empty() { ready.me.name } else { ready.me.username }, ready.me.avatar)
             note_ready(mut s, ready)
             s.deeds = Deeds {}
             for server in ready.servers { if server.access is .Some(access) { s.deeds.access.insert(server.id, access.clone()) } }

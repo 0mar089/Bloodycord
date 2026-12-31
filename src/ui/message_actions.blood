@@ -24,7 +24,7 @@ fn action_row(mut v: ui.View<Action>, key: str, name: str, which: Icon, hint: st
         bg: .Some(ui.Color.clear()), hover_bg: .Some(if danger { ui.Color.mix_srgb(t.menu, t.danger, 0.1) } else { wash(t) }), radius: 4.0,
         pad: ui.Insets.xy(8.0, 0.0),
     })
-    let color = if danger { ui.Color.mix_srgb(t.danger, t.ink, 0.3) } else { t.ink }
+    let color = if danger { t.danger_text } else { t.ink }
     v.row(key, ui.Box { h: .Fixed(36.0), style, align: .Center, gap: 8.0 }) { mut v =>
         v.on_click(move action)
         v.describe_label(name)
@@ -258,7 +258,7 @@ fn edit_box(s: AppState, t: Chrome, mut v: ui.View<Action>) {
         link_word(mut v, "save", "save", t, .Deed(.Save))
         if s.deeds.busy.contains(s.edit) { line_text(mut v, "busy", " • saving…", .Hug, t.muted, 12.0, FACE_MEDIUM, 16.0) }
     }
-    if !s.deeds.error.is_empty() { body_text(mut v, "edit-error", s.deeds.error, t.danger, 12.0, 16.0) }
+    if !s.deeds.error.is_empty() { body_text(mut v, "edit-error", s.deeds.error, t.danger_text, 12.0, 16.0) }
 }
 
 fn link_word(mut v: ui.View<Action>, key: str, text: str, t: Chrome, move action: Action) {
@@ -476,7 +476,7 @@ pub fn forward_dialog(s: AppState, t: Chrome, mut v: ui.View<Action>) {
             }
             let spec = field_style(mut v, t, s.deeds.note.is_empty())
             v.field("forward-note", "Add an optional message...", s.deeds.note, spec, |move text| .Deed(.Note(move text)))
-            if !s.deeds.error.is_empty() { body_text(mut v, "error", s.deeds.error, t.danger, 14.0, 18.0) }
+            if !s.deeds.error.is_empty() { body_text(mut v, "error", s.deeds.error, t.danger_text, 14.0, 18.0) }
             v.row("send-row", ui.Box { justify: .End }) { mut v =>
                 let name = if waits { "Sending…" } else if chosen > 1 { "Send (${chosen})" } else { "Send" }
                 let on = chosen > 0 && !waits

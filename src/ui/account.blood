@@ -164,8 +164,14 @@ fn account_popover(s: AppState, t: Chrome, mut v: ui.View<Action>) {
         let inset = bloodycord.tokens.USER_PANEL_INSET
         let place = v.style(ui.Style { blocks_input: false, pad: ui.Insets { left: inset, bottom: inset + bloodycord.tokens.USER_PANEL_H + 4.0 } })
         v.col("account-popover-place", ui.Box { h: .Fill, style: place, justify: .End }) { mut v =>
-            let card = card_style(mut v, t.user_panel, t, 8.0, 0.0)
+            let card = card_style(mut v, t.panel, t, 8.0, 0.0)
             v.scroll("account-popover", ui.Box { w: .Fixed(300.0), max_h: v.vp().h - 76.0 - TITLE_BAR_H, style: card }) { mut v => account_view(s, t, mut v) }
+        }
+        if s.accounts.fly {
+            // From the bottom of the card up to the row: its margins, the rows under it and itself.
+            let under = 24.0 + 40.0 + (if enabled(s, "streamer") { 0.0 } else { 44.0 }) + 9.0 + 40.0
+            let bottom = if s.accounts.fly_y > 0.0 { v.vp().h - s.accounts.fly_y } else { inset + bloodycord.tokens.USER_PANEL_H + 4.0 + under }
+            accounts_flyout(s, inset + 300.0, bottom, t, mut v)
         }
     }
 }
@@ -177,15 +183,15 @@ fn account_view(s: AppState, t: Chrome, mut v: ui.View<Action>) {
         v.stack("account-top", ui.Box { h: .Fixed(156.0), w: .Fixed(300.0) }) { mut v =>
             banner_view(s, mut v, "banner", 1, 300.0, 80.0, t)
             v.stack("ring-layer", ui.Box { h: .Fixed(156.0) }) { mut v =>
-                let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(12.0, 36.0, 88.0, 88.0), fill: t.user_panel, radius: 44.0 })
+                let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(12.0, 36.0, 88.0, 88.0), fill: t.panel, radius: 44.0 })
                 let inset = v.style(ui.Style { pad: ui.Insets { left: 16.0, top: 40.0, right: 16.0 } })
                 v.col("account-face", ui.Box { style: inset, gap: 8.0 }) { mut v =>
                     v.stack("face-press", ui.Box { w: .Fixed(80.0), h: .Fixed(80.0) }) { mut v =>
                         v.on_click(.FullProfile(1, .First))
                         v.describe_label("Open your profile")
-                        plain_avatar(mut v, "face", name, face_picture(s, person_avatar(s, 1), PROFILE_PX), 80.0, "", t.user_panel, t, 1)
+                        plain_avatar(mut v, "face", name, face_picture(s, person_avatar(s, 1), PROFILE_PX), 80.0, "", t.panel, t, 1)
                         adorn(s, mut v, 1, 80.0)
-                        if !status.is_empty() { status_corner(mut v, 80.0, status, t.user_panel) }
+                        if !status.is_empty() { status_corner(mut v, 80.0, status, t.panel) }
                     }
                     line_text(mut v, "name", clip_text(name, 32), .Fill, t.ink, 20.0, FACE_BOLD, 24.0)
                 }
@@ -196,12 +202,16 @@ fn account_view(s: AppState, t: Chrome, mut v: ui.View<Action>) {
             let note = member_note(s, 1)
             if !note.is_empty() { note_line(s, mut v, "note", note, 60, t.dim, 13.0, 18.0) }
             account_group(mut v, "mine", t) { mut v =>
-                account_row(mut v, "edit-profile", .UserPen, "Edit Profile", .None, t, .Settings(.Profiles))
+                account_row(mut v, "edit-profile", .Edit, "Edit Profile", .None, t, .Settings(.Profiles))
                 card_rule(mut v, "mine-rule", t)
                 status_choices(s, status, t, mut v)
                 account_row(mut v, "note", .Emoji, if note.is_empty() { "Set a custom status" } else { "Change custom status" }, .None, t, .NoteOpen)
             }
             account_group(mut v, "more", t) { mut v =>
+                if !s.accounts.list.is_empty() {
+                    accounts_row(s, t, mut v)
+                    card_rule(mut v, "more-rule", t)
+                }
                 if linked(s) && !enabled(s, "streamer") { account_row(mut v, "copy-id", .Copy, "Copy User ID", .None, t, .Copy("${s.me}")) }
                 account_row(mut v, "settings", .Settings, "User Settings", .None, t, .Settings(.Account))
             }
@@ -219,7 +229,7 @@ fn account_row(mut v: ui.View<Action>, key: str, which: Icon, name: str, mark: O
     v.row(key, ui.Box { h: .Fixed(40.0), style, align: .Center, gap: 8.0 }) { mut v =>
         v.on_click(move action)
         v.describe_label(name)
-        icon(mut v, "icon", which, 18.0, t.dim)
+        icon(mut v, "icon", which, 16.0, t.dim)
         line_text(mut v, "name", name, .Fill, t.ink, 14.0, FACE_MEDIUM, 18.0)
         if mark is .Some(found) { icon(mut v, "mark", found, 16.0, t.dim) }
     }

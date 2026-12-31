@@ -65,6 +65,8 @@ pub struct Chrome {
     pub button: ui.Color,
     pub button_hover: ui.Color,
     pub accent: ui.Color,
+    /// Words about something that went wrong or that can't be undone.
+    pub danger_text: ui.Color,
     pub accent_hover: ui.Color,
     pub on_accent: ui.Color,
     pub mention: ui.Color,
@@ -132,6 +134,7 @@ pub fn chrome(s: AppState) -> Chrome {
         mention_text: if bonfire { rgb(0xc9cdfb) } else { shade(skin, C_LINK) },
         mention_bg: shade(skin, C_ACCENT_SOFT),
         danger: shade(skin, C_DANGER),
+        danger_text: if skin.dark { rgb(0xfa777c) } else { shade(skin, C_DANGER) },
         danger_hover: shade(skin, C_DANGER_HOVER),
         on_danger: shade(skin, C_ON_DANGER),
         badge: shade(skin, C_MENTION_DIRECT),

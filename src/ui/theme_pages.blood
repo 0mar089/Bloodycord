@@ -171,7 +171,7 @@ fn theme_group(s: AppState, mut v: ui.View<Action>, name: str, tiles: Vec<(str, 
 }
 
 fn theme_note(s: AppState, t: Chrome, mut v: ui.View<Action>) {
-    if !s.themes.note.is_empty() { body_text(mut v, "theme-note", s.themes.note, if s.themes.wrong { t.danger } else { t.muted }, 14.0, 19.0) }
+    if !s.themes.note.is_empty() { body_text(mut v, "theme-note", s.themes.note, if s.themes.wrong { t.danger_text } else { t.muted }, 14.0, 19.0) }
 }
 
 fn import_button(mut v: ui.View<Action>, t: Chrome) {
@@ -374,7 +374,7 @@ fn color_row(editor: ThemeEditor, i: u64, t: Chrome, mut v: ui.View<Action>) {
         }
         v.col("words", ui.Box { }) { mut v =>
             line_text(mut v, "name", COLOR_NAMES[i], .Fill, t.ink, 14.0, FACE_REGULAR, 18.0)
-            if wrong { line_text(mut v, "wrong", "Not a color", .Fill, t.danger, 12.0, FACE_REGULAR, 15.0) }
+            if wrong { line_text(mut v, "wrong", "Not a color", .Fill, t.danger_text, 12.0, FACE_REGULAR, 15.0) }
         }
         color_field(mut v, "code", editor.words[i], .Fixed(116.0), 34.0, wrong, t, |move text| .Themes(.Color(i, move text)))
     }

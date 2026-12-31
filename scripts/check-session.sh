@@ -35,6 +35,10 @@ rows = b"".join(b"\0" + bytes((x * y) % 251 for x in range(1200)) for y in range
 open(sys.argv[1], "wb").write(b"\x89PNG\r\n\x1a\n" + part(b"IHDR", struct.pack(">IIBBBBB", 400, 300, 8, 2, 0, 0, 0)) + part(b"IDAT", zlib.compress(rows)) + part(b"IEND", b""))
 PHOTO
 export BLOODYCORD_CHECK_FILE="$work/photo.png"
+# No account's session may be left in the keyring.
+no_sessions() {
+    [ -z "$(secret-tool search --all application bloodycord 2>/dev/null)" ]
+}
 # Each round has its own port and server, so rounds that never save a session can run together.
 round() (
     port=$1 flags=$2; shift 2
@@ -47,6 +51,8 @@ round() (
         echo "== $mode $flags"
         timeout 40 "$work/check" "$port" "$work/$port/ca.pem" "$mode"
     done
+    # What was written while another account was on its way must not have left.
+    case $flags in *--two*) curl -sk "https://localhost:$port/stats" | grep -q '"sent": 0' ;; esac
     if [ -z "$flags" ] && [ -z "${CHECK_MODES:-}" ]; then
         # The open server must have been subscribed to.
         curl -sk "https://localhost:$port/stats" | grep -q '"watched": \["2000000000000000001"'
@@ -86,7 +92,7 @@ assert [d for d in seen if d not in marks] == expected, seen'
 )
 if [ -n "${CHECK_MODES:-}" ]; then
     # shellcheck disable=SC2086
-    round 18801 "" $CHECK_MODES
+    round 18801 "${CHECK_FLAGS:-}" $CHECK_MODES
     echo "chosen checks passed"
     exit
 fi
@@ -94,7 +100,14 @@ round 18803 --captcha-refused untrusted >"$work/refused.log" 2>&1 & refused=$!
 round 18804 --bad-fingerprint untrusted >"$work/fingerprint.log" 2>&1 & fingerprint=$!
 # These use the keyring, so they go one after another.
 round 18801 "" sign-in resume dm older send upload sticker gif status people deeds sign-out
+no_sessions
+# An older version had one entry for one account. It moves to an entry of its own, and signs out from there.
+printf 'fake.session.token' | secret-tool store --label="Bloodycord session" application bloodycord kind session
+round 18806 --older legacy
 [ -z "$(secret-tool lookup application bloodycord kind session || true)" ]
+[ "$(secret-tool lookup application bloodycord kind account account 1000000000000000001)" = fake.session.token ]
+round 18807 --older sign-out
+round 18808 "--two --scan=0.2" accounts
 round 18802 --captcha sign-in sign-out
 round 18805 --revoked untrusted
 failed=0
