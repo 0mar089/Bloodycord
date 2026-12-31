@@ -116,6 +116,10 @@ De los ajustes se compararon, a 1280 × 800, My Account, Profiles, Discord, Conn
 
 El resto de los ajustes, los temas, el cambio de cuenta, el reenvío y el inicio de sesión no se compararon otra vez. Las capturas de la galería enlazadas arriba son anteriores a estos cambios.
 
+## Abrir la interfaz con datos inventados
+
+`python3 tools/yapfast/window.py show` abre la ventana de `target/check` en la pantalla de quien lo ejecuta, contra el servidor falso. Usa una carpeta personal y un llavero temporales: no lee la sesión guardada ni se conecta a Discord. Necesita `target/check` y la carpeta de `tools/yapfast/reference.py`.
+
 ## Interpretaciones
 
 - El espacio de 8 px se aplica entre grupos de mensajes. Dentro de un grupo no hay separación.
