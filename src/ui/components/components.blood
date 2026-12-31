@@ -165,6 +165,10 @@ pub fn caption(mut v: ui.View<Action>, key: str, value: str, t: Chrome) {
 }
 /// Text on a fixed line box, so rows with different weights share one baseline.
 pub fn line_text(mut v: ui.View<Action>, key: str, value: str, w: ui.Sizing, color: ui.Color, size: f32, face: u8, line: f32) {
+    if is_hidden(value) {
+        veil(mut v, key, value, w, color, size, line, 0.0, false) { mut v, plain => line_text(mut v, "plain", plain, w, color, size, face, line) }
+        return
+    }
     let font = ui.Font.sized(size, face)
     font.line_height = line
     font.trim_line_height = false
@@ -205,6 +209,7 @@ pub fn field_style(mut v: ui.View<Action>, t: Chrome, empty: bool) -> ui.FieldSp
 }
 /// The person's picture, or their initials until it loads.
 pub fn avatar(s: AppState, mut v: ui.View<Action>, key: str, name: str, size: f32, t: Chrome, id: i64) {
+    if veiled_face(s, mut v, key, "avatars", size, size, size / 2.0, t) { v.on_click(.Profile(id)); return }
     let side = if size > 40.0 { PROFILE_PX } else { FACE_PX }
     if face_picture(s, person_avatar(s, id), side) is .Some(found) {
         let round = v.style(ui.Style { bg: .Some(ui.Color.clear()), radius: size / 2.0, clip_children: true })
@@ -261,7 +266,8 @@ pub fn typing_corner(mut v: ui.View<Action>, size: f32, status: str, ring: ui.Co
 }
 
 /// Avatar without its own click, for rows that already open something.
-pub fn plain_avatar(mut v: ui.View<Action>, key: str, name: str, found: Option<Picture>, size: f32, status: str, ring: ui.Color, t: Chrome, id: i64) {
+pub fn plain_avatar(s: AppState, mut v: ui.View<Action>, key: str, name: str, found: Option<Picture>, size: f32, status: str, ring: ui.Color, t: Chrome, id: i64) {
+    if veiled_face(s, mut v, key, "avatars", size, size, size / 2.0, t) { return }
     let (mark, badge) = avatar_badge(mut v, name, size, t, id)
     v.stack(key, ui.Box { w: .Fixed(size), h: .Fixed(size) }) { mut v =>
         if found is .Some(_) { picture_box(mut v, "face", found, size, size, size / 2.0, t.raised) }

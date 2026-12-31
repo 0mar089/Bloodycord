@@ -127,7 +127,7 @@ fn sidebar_header(s: AppState, t: Chrome, mut v: ui.View<Action>) {
         } else {
             v.on_click(.Open(.ServerSettings))
             v.describe_label("${server_name(s)}: server settings")
-            line_text(mut v, "server", server_name(s), .Hug, t.ink, 15.0, FACE_BOLD, 20.0)
+            line_text(mut v, "server", hide(s, "servers", server_name(s)), .Hug, t.ink, 15.0, FACE_BOLD, 20.0)
             icon(mut v, "open", .ChevronDown, 14.0, t.ink)
         }
     }
@@ -279,11 +279,12 @@ fn direct_row(s: AppState, channel: bloodycord.models.CachedChannel, tone: Tone,
         v.row("inner", ui.Box { h: .Fixed(bloodycord.tokens.DM_ROW_H), style: inner, align: .Center, gap: 12.0 }) { mut v =>
             v.stack("face-box", ui.Box { w: .Fixed(32.0), h: .Fixed(32.0) }) { mut v =>
                 if kind == "dm" {
-                    plain_avatar(mut v, "face", channel.name, face_picture(s, channel.icon, FACE_PX), 32.0, "", ring, t, person)
+                    plain_avatar(s, mut v, "face", channel.name, face_picture(s, channel.icon, FACE_PX), 32.0, "", ring, t, person)
                     adorn(s, mut v, person, 32.0)
                     if !typing && !status.is_empty() { status_corner(mut v, 32.0, status, ring) }
                 } else {
-                    if face_picture(s, channel.icon, FACE_PX) is .Some(found) { picture_box(mut v, "face", .Some(found), 32.0, 32.0, 16.0, t.raised) }
+                    if veiled_face(s, mut v, "face", "avatars", 32.0, 32.0, 16.0, t) { }
+                    else if face_picture(s, channel.icon, FACE_PX) is .Some(found) { picture_box(mut v, "face", .Some(found), 32.0, 32.0, 16.0, t.raised) }
                     else if (s.around.people.lookup(id) ?? []).len() > 1 { group_faces(s, s.around.people.lookup(id) ?? [], ring, t, mut v) }
                     else {
                         let round = v.style(ui.Style { bg: .Some(t.button), radius: 16.0 })
@@ -297,13 +298,13 @@ fn direct_row(s: AppState, channel: bloodycord.models.CachedChannel, tone: Tone,
             }
             v.col("texts", ui.Box {}) { mut v =>
                 v.row("name-line", ui.Box { h: .Fixed(19.0), align: .Center, gap: 6.0 }) { mut v =>
-                    line_text(mut v, "name", clip_text(channel.name, 28), .Hug, if kind == "dm" { name_color(s, person, tone_color(tone, t)) } else { tone_color(tone, t) }, 15.0, FACE_MEDIUM, 19.0)
+                    line_text(mut v, "name", clip_text(hide_row(s, "names", channel.name, hot), 28), .Hug, if kind == "dm" { name_color(s, person, tone_color(tone, t)) } else { tone_color(tone, t) }, 15.0, FACE_MEDIUM, 19.0)
                     if kind == "dm" { tag_chip(s, mut v, person, 10.0, 16.0, t) }
                 }
                 let people = s.around.people.lookup(id) ?? []
                 if kind != "dm" { if !people.is_empty() { line_text(mut v, "size", "${people.len() + 1} members", .Fill, t.muted, 12.0, FACE_REGULAR, 15.0) } }
                 else {
-                    let note = direct_note(s, id)
+                    let note = hide_row(s, if covered(s, "previews") { "previews" } else { "statuses" }, direct_note(s, id), hot)
                     // A game shows its mark in place of the word "Playing".
                     if note.starts_with("Playing ") && (s.around.said.lookup(person) ?? "").is_empty() {
                         v.row("note", ui.Box { h: .Fixed(15.0), align: .Center, gap: 4.0 }) { mut v =>
@@ -321,12 +322,12 @@ fn direct_row(s: AppState, channel: bloodycord.models.CachedChannel, tone: Tone,
 /// Two of the people of a group that has no picture, one over the other.
 fn group_faces(s: AppState, people: [i64], ring: ui.Color, t: Chrome, mut v: ui.View<Action>) {
     v.stack("face", ui.Box { w: .Fixed(32.0), h: .Fixed(32.0) }) { mut v =>
-        plain_avatar(mut v, "back", person_name(s, people[0]), face_picture(s, person_avatar(s, people[0]), FACE_PX), 20.0, "", ring, t, people[0])
+        plain_avatar(s, mut v, "back", person_name(s, people[0]), face_picture(s, person_avatar(s, people[0]), FACE_PX), 20.0, "", ring, t, people[0])
         let shift = v.style(ui.Style { pad: ui.Insets { left: 10.0, top: 10.0 } })
         v.row("front-room", ui.Box { w: .Fixed(32.0), h: .Fixed(32.0), style: shift }) { mut v =>
             let edge = v.style(ui.Style { bg: .Some(ring), radius: 11.0, pad: ui.Insets.all(1.0) })
             v.row("edge", ui.Box { w: .Fixed(22.0), h: .Fixed(22.0), style: edge }) { mut v =>
-                plain_avatar(mut v, "front", person_name(s, people[1]), face_picture(s, person_avatar(s, people[1]), FACE_PX), 20.0, "", ring, t, people[1])
+                plain_avatar(s, mut v, "front", person_name(s, people[1]), face_picture(s, person_avatar(s, people[1]), FACE_PX), 20.0, "", ring, t, people[1])
             }
         }
     }
@@ -350,7 +351,7 @@ fn voice_channel_people(s: AppState, id: i64, t: Chrome, mut v: ui.View<Action>)
     if s.voice == id { people.push(1) }
     for i in 0..std.num.min(people.len(), 5u64) {
         let person = people[i]
-        let name = person_name(s, person)
+        let name = hide(s, "names", person_name(s, person))
         let style = v.style(ui.Style { bg: .Some(ui.Color.clear()), hover_bg: .Some(t.row_hover), radius: 4.0, pad: ui.Insets { left: 36.0, right: 8.0 } })
         v.row("voice-${id}-${person}", ui.Box { h: .Fixed(32.0), style, align: .Center, gap: 8.0 }) { mut v =>
             avatar(s, mut v, "voice-face", name, 24.0, t, person)

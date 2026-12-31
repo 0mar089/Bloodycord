@@ -2,7 +2,7 @@
 /// Usage: DIRECTORY [SECTION...]. GALLERY_SIZE=960x600 changes the size of the window.
 namespace bloodycord.ui_gallery
 
-const SECTIONS: [str; 109] = [
+const SECTIONS: [str; 113] = [
     "chat", "hover", "context-menu", "profile", "emoji", "gifs", "stickers", "settings", "accessibility", "themes", "friends",
     "add-friend", "pending", "direct", "search", "switcher", "voice", "composer", "browse", "delete", "unread", "media", "account", "status", "around", "around-direct",
     "status-emoji", "device", "blocked", "no-match", "person-menu", "nickname", "add-error", "full", "own-card", "long-expanded",
@@ -15,6 +15,7 @@ const SECTIONS: [str; 109] = [
     "ref-hover", "ref-menu", "ref-edit", "ref-delete", "ref-pins", "ref-no-pins", "ref-forward", "ref-react", "ref-general", "ref-hidden",
     "ref-card", "ref-board", "ref-wishlist", "ref-friends-tab", "ref-tinted", "ref-tinted-light", "ref-own",
     "ref-accounts-fly", "ref-accounts", "ref-accounts-menu", "ref-accounts-add", "ref-accounts-two", "ref-accounts-code",
+    "covered", "covered-bars", "covered-card", "covered-page",
 ]
 
 fn prepare(mut s: bloodycord.AppState, section: str) needs { sql.Db, std.sys.Fs, std.sys.Env, std.sys.Process } fails { sql.Error } {
@@ -91,6 +92,10 @@ fn prepare(mut s: bloodycord.AppState, section: str) needs { sql.Db, std.sys.Fs,
         "ref-profiles-servers" => [.Settings(.Profiles), .Editor(.Servers)]
         "ref-bio" => [.Settings(.Profiles), .Area(.Bio, .Type("Nights, coffee and small tools.\nA second line that is quite a bit longer than the box, so it has to wrap somewhere")), .Area(.Bio, .Focus(true))]
         "ref-dm" => [.Channel(REF + 41)]
+        "covered" => [.Pref("streamer", "1"), .Pref("cover_names", "1"), .Pref("cover_avatars", "1"), .Pref("cover_messages", "1"), .Pref("cover_statuses", "1"), .Pref("cover_servers", "1")]
+        "covered-bars" => [.Pref("streamer", "1"), .Pref("cover_names", "1"), .Pref("cover_avatars", "1"), .Pref("cover_messages", "1"), .Pref("cover_statuses", "1"), .Pref("cover_level", "4"), .Channel(REF + 41)]
+        "covered-card" => [.Pref("streamer", "1"), .Channel(REF + 31), .Profile(REF + 2)]
+        "covered-page" => [.Pref("streamer", "1"), .Pref("stream_capture", "1"), .Pref("cover_each", "1"), .Settings(.Streamer)]
         "ref-account" => [.Home, .Account, .AccountStates]
         "ref-status" => [.Home, .NoteOpen]
         "ref-full" => [.Channel(REF + 41), .FullProfile(REF + 2, .Activity)]

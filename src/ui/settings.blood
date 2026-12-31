@@ -39,10 +39,10 @@ pub fn settings_modal(s: AppState, t: Chrome, mut v: ui.View<Action>) {
 fn settings_nav(s: AppState, t: Chrome, mut v: ui.View<Action>) {
     let ground = v.style(ui.Style { bg: .Some(t.base), pad: ui.Insets { top: 16.0 } })
     v.col("settings-nav", ui.Box { w: .Fixed(NAV_W), h: .Fill, style: ground, gap: 16.0 }) { mut v =>
-        let name = person_name(s, 1)
+        let name = hide(s, "names", person_name(s, 1))
         let inset = v.style(ui.Style { pad: ui.Insets { left: 24.0, right: 16.0 } })
         v.row("nav-account", ui.Box { h: .Fixed(56.0), style: inset, align: .Center, gap: 12.0 }) { mut v =>
-            plain_avatar(mut v, "face", name, face_picture(s, person_avatar(s, 1), PROFILE_PX), 48.0, "", t.base, t, 1)
+            plain_avatar(s, mut v, "face", name, face_picture(s, person_avatar(s, 1), PROFILE_PX), 48.0, "", t.base, t, 1)
             v.col("texts", ui.Box { gap: 4.0 }) { mut v =>
                 line_text(mut v, "name", clip_text(name, 20), .Fill, t.ink, 15.0, FACE_BOLD, 19.0)
                 let hot = v.hover_within(v.scope_id().child("edit"))
@@ -177,6 +177,7 @@ fn settings_page(s: AppState, t: Chrome, mut v: ui.View<Action>) {
         let changed = false
         for entry in all[c].entries { if resets(s, entry) { changed = true } }
         form_section(mut v, "${c}", all[c].title, t, |mut v| { if changed { push_button(mut v, "reset", "Reset", .Ghost, .Hug, 28.0, .None, true, t, .Options(.ResetCard(all[c].title.clone()))) } }) { mut v => for i in 0..all[c].entries.len() { entry_row(s, all[c].entries[i], "${i}", i == 0, t, mut v) } }
+        if c == 0 && s.options.section == .Streamer { cover_levels(s, t, mut v) }
     }
     match s.options.section { .Advanced => advanced(s, t, mut v), .About => about_page(s, t, mut v), .Discord => blocked_accounts(s, t, mut v), _ => () }
 }

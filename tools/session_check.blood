@@ -389,7 +389,7 @@ pub fn main() -> u8 {
         try {
             provide {
                 sql.sqlite.Memory, ui.WindowHost, std.tasks.PoolTasks, http.DnsLookup, TestRoots(pem),
-                tls.awslc.Sys, tls.awslc.Live, bloodycord.rsa.Native, bloodycord.frame.Native, bloodycord.assets.Native,
+                tls.awslc.Sys, tls.awslc.Live, bloodycord.rsa.Native, bloodycord.frame.Native, bloodycord.desk.Native, bloodycord.assets.Native,
                 http.ClientFetch(http.ClientFetchConfig { allow_private_ips: true }),
             } { if window { bloodycord.run_local(at)? } else if args[2] == "accounts" { run_accounts(at)? } else { run(args[2], at)? } }
         } catch { error => {

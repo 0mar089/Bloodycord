@@ -87,10 +87,10 @@ fn member_row(s: AppState, id: i64, name: str, t: Chrome, mut v: ui.View<Action>
             status_avatar(s, mut v, "face", name, bloodycord.tokens.AVATAR_LIST, if linked(s) && status == "Offline" { "" } else { status }, if hot { t.row_hover } else { t.base }, t, id)
             v.col("texts", ui.Box {}) { mut v =>
                 v.row("name-line", ui.Box { h: .Fixed(20.0), align: .Center, gap: 6.0 }) { mut v =>
-                    line_text(mut v, "name", clip_text(name, 28), .Hug, name_color(s, id, if hot { t.ink } else { t.dim }), 15.0, FACE_MEDIUM, 20.0)
+                    line_text(mut v, "name", clip_text(hide_row(s, "names", name, hot), 28), .Hug, name_color(s, id, if hot { t.ink } else { t.dim }), 15.0, FACE_MEDIUM, 20.0)
                     tag_chip(s, mut v, id, 10.0, 16.0, t)
                 }
-                let note = if linked(s) { member_note(s, id) } else { "" }
+                let note = if linked(s) { hide_row(s, "statuses", member_note(s, id), hot) } else { "" }
                 if !note.is_empty() { note_line(s, mut v, "note", note, 32, t.muted, 12.0, 15.0) }
             }
         }

@@ -48,7 +48,7 @@ Maintainer: 0mar089 <0mar089@users.noreply.github.com>
 Section: net
 Priority: optional
 Installed-Size: $(du -sk "$pkg/usr" | cut -f1)
-Depends: $libs, libsecret-tools, zenity, libvulkan1
+Depends: $libs, libsecret-tools, libsystemd0, zenity, libvulkan1
 Recommends: gnome-keyring, mesa-vulkan-drivers | vulkan-icd
 Homepage: https://github.com/0mar089/Bloodycord
 Description: Native Discord client written in Blood

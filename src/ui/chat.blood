@@ -66,11 +66,11 @@ pub fn workspace_header(s: AppState, t: Chrome, mut v: ui.View<Action>) {
         let kind = channel_kind(s, s.channel)
         let other = if kind == "dm" { direct_person(s, s.channel) } else { Option<i64>.None }
         if other is .Some(id) {
-            let name = channel_name(s, s.channel)
+            let name = hide(s, "names", channel_name(s, s.channel))
             v.row("person", ui.Box { w: .Hug, h: .Fixed(32.0), align: .Center, gap: 10.0 }) { mut v =>
                 v.on_click(.Profile(id))
-                v.describe_label("Profile: ${name}")
-                plain_avatar(mut v, "face", name, face_picture(s, person_avatar(s, id), FACE_PX), 26.0, member_status(s, id), t.base, t, id)
+                v.describe_label("Profile: ${unless_hidden(name, "hidden")}")
+                plain_avatar(s, mut v, "face", name, face_picture(s, person_avatar(s, id), FACE_PX), 26.0, member_status(s, id), t.base, t, id)
                 line_text(mut v, "room", clip_text(name, 40), .Hug, t.channel_open, 16.0, FACE_SEMIBOLD, 20.0)
             }
         } else {
@@ -78,7 +78,7 @@ pub fn workspace_header(s: AppState, t: Chrome, mut v: ui.View<Action>) {
             line_text(mut v, "room", clip_text(channel_name(s, s.channel), 40), .Hug, t.channel_open, 16.0, FACE_SEMIBOLD, 20.0)
         }
         let topic = preference(s, "topic:${s.channel}", "")
-        let note = if other is .Some(id) { member_note(s, id) } else { "" }
+        let note = if other is .Some(id) { hide(s, "statuses", member_note(s, id)) } else { "" }
         if !note.is_empty() {
             let pill = v.style(ui.Style { bg: .Some(t.raised), radius: 12.0, pad: ui.Insets.xy(10.0, 0.0) })
             v.row("doing", ui.Box { h: .Fixed(24.0), style: pill, align: .Center }) { mut v => note_line(s, mut v, "text", note, 60, t.muted, 12.0, 16.0) }
@@ -104,7 +104,7 @@ fn search_box(s: AppState, t: Chrome, mut v: ui.View<Action>) {
     v.row("search", ui.Box { w: .Fixed(width), h: .Fixed(32.0), style, align: .Center, gap: 6.0 }) { mut v =>
         v.on_click(.Open(.Search))
         v.describe_label(tr(s, .Search))
-        let place = if s.server == 0 { channel_name(s, s.channel) } else { server_name(s) }
+        let place = if s.server == 0 { unless_hidden(hide(s, "names", channel_name(s, s.channel)), "messages") } else { unless_hidden(hide(s, "servers", server_name(s)), "server") }
         line_text(mut v, "hint", "Search ${clip_text(place, if width > 200.0 { 22 } else { 10 })}", .Fill, t.muted, 14.0, FACE_REGULAR, 18.0)
         icon(mut v, "mark", .Search, 16.0, t.muted)
     }
@@ -214,12 +214,13 @@ fn welcome(s: AppState, t: Chrome, mut v: ui.View<Action>) {
 }
 
 fn direct_welcome(s: AppState, id: i64, name: str, t: Chrome, mut v: ui.View<Action>) {
+    let name = hide(s, "names", name)
     let intro = v.style(ui.Style { pad: ui.Insets { left: 16.0, top: 16.0, right: 12.0, bottom: 12.0 } })
     v.col("history-edge", ui.Box { style: intro }) { mut v =>
-        plain_avatar(mut v, "face", name, face_picture(s, person_avatar(s, id), PROFILE_PX), 80.0, "", t.base, t, id)
+        plain_avatar(s, mut v, "face", name, face_picture(s, person_avatar(s, id), PROFILE_PX), 80.0, "", t.base, t, id)
         v.spacer("gap-a", .Fill, .Fixed(8.0))
         line_text(mut v, "welcome", clip_text(name, 40), .Fill, t.ink, 32.0, FACE_BOLD, 40.0)
-        let handle = shown_handle(s, id)
+        let handle = hide(s, "usernames", shown_handle(s, id))
         if !handle.is_empty() {
             v.spacer("gap-b", .Fill, .Fixed(8.0))
             line_text(mut v, "handle", clip_text(handle, 40), .Fill, t.ink, 24.0, FACE_MEDIUM, 32.0)
@@ -367,12 +368,12 @@ fn message_body(s: AppState, msg: bloodycord.models.CachedMessage, first: bool, 
             v.on_click(.Jump(reply))
             v.describe_label("Jump to the original message")
             reply_spine(t, mut v)
-            line_text(mut v, "source", reply_source(s, reply), .Fill, t.dim, 14.0, FACE_REGULAR, 18.0)
+            line_text(mut v, "source", hide(s, "messages", reply_source(s, reply)), .Fill, t.dim, 14.0, FACE_REGULAR, 18.0)
         }
     }
     if first {
         v.row("byline", ui.Box { h: .Fixed(bloodycord.tokens.LINE_LIST + 2.0), gap: 8.0 }) { mut v =>
-            line_text(mut v, "author", person_name(s, msg.author_id), .Hug, name_color(s, msg.author_id, t.ink), t.size, FACE_SEMIBOLD, 20.0)
+            line_text(mut v, "author", hide_row(s, "names", person_name(s, msg.author_id), s.hovered_message == id), .Hug, name_color(s, msg.author_id, t.ink), t.size, FACE_SEMIBOLD, 20.0)
             v.row("tag-place", ui.Box { w: .Hug, h: .Fixed(20.0), align: .Center }) { mut v => tag_chip(s, mut v, msg.author_id, 10.0, 16.0, t) }
             line_text(mut v, "timestamp", when_text(s, msg.timestamp), .Hug, t.muted, 12.0, FACE_REGULAR, 20.0)
             if is_pinned(s, id) { v.row("pin-place", ui.Box { w: .Hug, h: .Fixed(20.0), align: .Center }) { mut v => icon(mut v, "pin", .Pin, 12.0, t.muted) } }
@@ -382,7 +383,9 @@ fn message_body(s: AppState, msg: bloodycord.models.CachedMessage, first: bool, 
         line_text(mut v, "forwarded", "Forwarded", .Fill, t.muted, 14.0, FACE_REGULAR, 18.0)
     }
     if s.edit == id { edit_box(s, t, mut v); return }
-    if msg.content.starts_with("[poll] ") { poll_card(s, msg, t, mut v) }
+    let said = hidden_words(s, msg.content)
+    if is_hidden(said) { covered_message(s, said, id, t, mut v) }
+    else if msg.content.starts_with("[poll] ") { poll_card(s, msg, t, mut v) }
     else {
         let width = words_width(s, v.vp().w)
         let (text, files) = split_files(msg.content)
@@ -400,6 +403,21 @@ fn message_body(s: AppState, msg: bloodycord.models.CachedMessage, first: bool, 
     let thread = std.num.parse_i64(preference(s, "thread:${id}", "0")) catch { _ => 0i64 }
     if thread != 0 { control(mut v, "thread", channel_name(s, thread), .Hug, t, false, .Channel(thread)) }
     reactions(s, id, t, mut v)
+}
+
+/// The words of a message as shapes, and one more for its files and pictures.
+fn covered_message(s: AppState, said: str, id: i64, t: Chrome, mut v: ui.View<Action>) {
+    let (text, files) = split_files(said[1..said.len()].clone())
+    let line = t.size * 1.375
+    if !text.is_empty() {
+        let shown = "${said[0..1]}${plain_text(text)}"
+        veil(mut v, "covered", shown, .Fill, t.ink, t.size, line, words_width(s, v.vp().w), true) { mut v, plain => body_text(mut v, "plain", plain, t.ink, t.size, line) }
+        v.on_right_click(.Menu(id))
+    }
+    if !files.is_empty() || !shown_media(s, id).is_empty() {
+        let shape = surface(mut v, if said.byte(0) >= 3 { rgb(0x000000) } else { shape_ink(t.muted) }, 0.0, 8.0)
+        v.rect("covered-media", ui.Box { w: .Fixed(240.0), h: .Fixed(120.0), style: shape })
+    }
 }
 
 /// The avatar column, padding and side panels leave this width for text.
@@ -434,7 +452,7 @@ fn reply_spine(t: Chrome, mut v: ui.View<Action>) {
 }
 
 fn reply_source(s: AppState, id: i64) -> str {
-    for row in s.rows { if row.id == id { return "${person_name(s, row.author_id)}: ${clip_text(plain_text(row.content), 60)}" } }
+    for row in s.rows { if row.id == id { return "${unless_hidden(hide(s, "names", person_name(s, row.author_id)), "Someone")}: ${clip_text(plain_text(row.content), 60)}" } }
     "an earlier message"
 }
 

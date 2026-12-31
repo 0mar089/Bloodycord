@@ -12,6 +12,9 @@ impl ui.App<Action> for Desktop {
         if msg is .FlushEffects {
             s.effects.drain() { move effect => cmds.push(move effect) }
         } else if msg is .Quit {
+            s.state.desk.quitting = true
+            cmds.quit()
+        } else if msg is .CloseWindow {
             cmds.quit()
         } else {
             // Several keys can arrive in one frame, so the next one must see the text of the last one.
@@ -62,7 +65,7 @@ const BLINK_NS: u64 = 500_000_000
 const AWAY_NS: u64 = 600_000_000_000
 
 pub fn run_local(at: bloodycord.tls_ws.Endpoints) -> u8
-    needs { std.sys.Fs, std.sys.Env, std.sys.Process, ui.WindowHost, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup, http.Client, tls.Tls, bloodycord.rsa.Native, bloodycord.frame.Native, bloodycord.assets.Native, std.tasks.Tasks }
+    needs { std.sys.Fs, std.sys.Env, std.sys.Process, ui.WindowHost, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup, http.Client, tls.Tls, bloodycord.rsa.Native, bloodycord.frame.Native, bloodycord.desk.Native, bloodycord.assets.Native, std.tasks.Tasks }
     fails { sql.Error } {
     let commands = std.sync.Channel.new<bloodycord.session.Command>(64)
     let notices = std.sync.Channel.new<bloodycord.session.Notice>(256)
@@ -94,6 +97,35 @@ pub fn run_local(at: bloodycord.tls_ws.Endpoints) -> u8
     result?
 }
 
+/// Closing the window leaves the program in the tray.
+fn to_tray(s: AppState) -> bool { s.desk.state.tray && option_on(s, "close_to_tray") }
+
+/// Tells the desktop what the settings say, and the settings what the desktop has.
+fn settle_desk(mut s: AppState) -> bool needs { bloodycord.desk.Native, std.sys.Env } {
+    bloodycord.desk.set(option_on(s, "close_to_tray"), enabled(s, "global_keys"), streaming(s), std.sys.Env.var("BLOODYCORD_ICONS") ?? "")
+    let before = (s.desk.state, streaming(s))
+    s.desk.state = bloodycord.desk.state()
+    s.desk.capturing = enabled(s, "stream_capture") && bloodycord.desk.running(preference(s, "capture_apps", CAPTURE_APPS))
+    if !s.desk.capturing { s.desk.kept_off = false }
+    before != (s.desk.state, streaming(s))
+}
+
+/// Closes the window and lets go of what only it could use. The session goes on.
+fn tuck_away(mut win: ui.Window, mut s: AppState, mut shelf: Shelf) needs { ui.WindowHost, bloodycord.frame.Native, bloodycord.assets.Native } {
+    win.close()
+    bloodycord.frame.forget()
+    close_reels(mut shelf)
+    shelf = Shelf {}
+    s.pictures = Map.new()
+    s.deeds.watching = false
+}
+
+/// A picture that arrived without a window. It is asked for again when there is one.
+fn drop_picture(mut shelf: Shelf, key: str, found: Option<bloodycord.assets.Pixels>) needs { bloodycord.assets.Native } {
+    let _ = shelf.asked.remove(key)
+    if found is .Some(pixels) { if pixels.motion is .Some(motion) { bloodycord.assets.close(motion) } }
+}
+
 /// Why the window left a cache: it closed, or another account comes next.
 enum Left { Closed, Moving { accounts: Accounts, pictures: Map<str, Picture>, prefs: Vec<Preference> } }
 
@@ -101,13 +133,14 @@ enum Left { Closed, Moving { accounts: Accounts, pictures: Map<str, Picture>, pr
 /// goes away with its cache, so two accounts never mix.
 fn run_window(commands: std.sync.Channel<bloodycord.session.Command>, notices: std.sync.Channel<bloodycord.session.Notice>,
     jobs: std.sync.Channel<bloodycord.media.Job>, done: std.sync.Channel<bloodycord.media.Done>) -> u8
-    needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock, std.sys.Random, ui.WindowHost, bloodycord.frame.Native, bloodycord.assets.Native } fails { sql.Error } {
+    needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock, std.sys.Random, ui.WindowHost, bloodycord.frame.Native, bloodycord.desk.Native, bloodycord.assets.Native } fails { sql.Error } {
     let folder = bloodycord.storage.database_dir()
     std.sys.Fs.make_dir_all(folder) catch { _ => () }
     let accounts = read_accounts(std.sys.Fs.read_text("${folder}/${ACCOUNTS_FILE}") catch { _ => "" })
     let win = ui.Window.open(1280.0, 800.0, "Bloodycord", .Dark, .Standard {})
     if !win.is_open() { return 2u8 }
     defer win.close()
+    defer bloodycord.desk.close()
     bloodycord.frame.install(1280.0, 800.0, TITLE_BAR_H, TITLE_LEFT_W, TITLE_RIGHT_W)
     let shelf = Shelf {}
     defer close_reels(mut shelf)
@@ -166,7 +199,7 @@ pub fn save_accounts(folder: str, mut s: AppState) needs { std.sys.Fs, std.sys.C
 fn show_account(mut win: ui.Window, mut shelf: Shelf, folder: str, first: bool, move accounts: Accounts, move pictures: Map<str, Picture>, prefs: Vec<Preference>,
     commands: std.sync.Channel<bloodycord.session.Command>, notices: std.sync.Channel<bloodycord.session.Notice>,
     jobs: std.sync.Channel<bloodycord.media.Job>, done: std.sync.Channel<bloodycord.media.Done>) -> Left
-    needs { sql.Db, std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock, std.sys.Random, ui.WindowHost, bloodycord.frame.Native, bloodycord.assets.Native } fails { sql.Error } {
+    needs { sql.Db, std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock, std.sys.Random, ui.WindowHost, bloodycord.frame.Native, bloodycord.desk.Native, bloodycord.assets.Native } fails { sql.Error } {
     let before = std.perf.now_ns()
     prepare_local()?
     take_prefs(prefs)?
@@ -185,7 +218,15 @@ fn show_account(mut win: ui.Window, mut shelf: Shelf, folder: str, first: bool, 
     }
     let family = preference(state, "font_family", "").trim()
     load_fonts(mut win, family)
-    if first && enabled(state, "start_minimized") { bloodycord.frame.minimize() }
+    let _ = settle_desk(mut state)
+    // The window is not on screen while only the tray icon shows.
+    let hidden = false
+    if first && enabled(state, "start_minimized") {
+        // The desktop answers about the icon in a moment.
+        for _i in 0..50 { if bloodycord.desk.state().settled { break }; let _ = bloodycord.desk.poll(); std.time.sleep(std.time.millis(10)) }
+        let _ = settle_desk(mut state)
+        if to_tray(state) { hidden = true; tuck_away(mut win, mut state, mut shelf) } else { bloodycord.frame.minimize() }
+    }
     let used_at = std.perf.now_ns()
     let memo = ScrollMemo {}
     let scene = ui.Scene.new<Action>(1280.0, 800.0)
@@ -200,8 +241,23 @@ fn show_account(mut win: ui.Window, mut shelf: Shelf, folder: str, first: bool, 
     // The next frame only changes moving pictures.
     let quiet = false
     loop {
-        let frame = scene.step_host(app, mut win)
-        if frame != ui.engine.FrameKind.Idle || win.has_pending_submit() {
+        let asked = bloodycord.desk.poll()
+        if asked.quit { break }
+        if asked.streamer { update(mut app.state, .Streamer, mut app.effects) catch { _ => () }; scene.invalidate() }
+        if asked.show && hidden {
+            win = ui.Window.open(1280.0, 800.0, "Bloodycord", .Dark, .Standard {})
+            if !win.is_open() { break }
+            hidden = false
+            bloodycord.frame.install(1280.0, 800.0, TITLE_BAR_H, TITLE_LEFT_W, TITLE_RIGHT_W)
+            load_fonts(mut win, family)
+            scene = ui.Scene.new<Action>(1280.0, 800.0)
+            memo = ScrollMemo {}
+            handled = 0
+            moved_at = 0
+            ui.dispatch(mut scene, mut app, .FlushEffects)
+        }
+        let frame = if hidden { ui.engine.FrameKind.Idle } else { scene.step_host(app, mut win) }
+        if !hidden && (frame != ui.engine.FrameKind.Idle || win.has_pending_submit()) {
             let active = scene.wants_frame()
             let same = quiet && !active
             quiet = false
@@ -219,7 +275,13 @@ fn show_account(mut win: ui.Window, mut shelf: Shelf, folder: str, first: bool, 
             let now = std.perf.now_ns()
             wait_ms = std.num.min(wait_ms, if shelf.next <= now { 1u64 } else { (shelf.next - now) / 1_000_000 + 1 })
         }
-        if !win.poll_inputs(wait_ms, mut events, mut scene, mut app, ui.OutlineText {}) { break }
+        if hidden { std.time.sleep(std.time.millis(100)) }
+        else if !win.poll_inputs(wait_ms, mut events, mut scene, mut app, ui.OutlineText {}) {
+            if app.state.desk.quitting || !to_tray(app.state) { break }
+            hidden = true
+            tuck_away(mut win, mut app.state, mut shelf)
+            continue
+        }
         let press: u64 = 0
         let touched = false
         for event in events {
@@ -240,7 +302,7 @@ fn show_account(mut win: ui.Window, mut shelf: Shelf, folder: str, first: bool, 
         if away != app.state.away { app.state.away = away; app.state.outbox.push(.Away(away)) }
         // Moving over a sticker starts it.
         if touched && app.state.picker == .Sticker { cast(scene, app.state, mut shelf, pointer_x, pointer_y) }
-        if play(mut win, app.state, mut shelf) {
+        if !hidden && play(mut win, app.state, mut shelf) {
             scene.invalidate()
             quiet = !touched
         }
@@ -273,7 +335,7 @@ fn show_account(mut win: ui.Window, mut shelf: Shelf, folder: str, first: bool, 
             let answer = match done.try_recv() { .Ok(found) => found, .Err(_) => break }
             changed = true
             match move answer {
-                .Picture { key, pixels } => shelve(mut win, mut app.state, mut shelf, key, pixels)
+                .Picture { key, pixels } => if hidden { drop_picture(mut shelf, key, pixels) } else { shelve(mut win, mut app.state, mut shelf, key, pixels) }
                 .Chosen(files) => if app.state.editor.choosing != 0 { take_art(mut app.state, files) } else { for path in files { if app.state.uploads.len() < 10 && !app.state.uploads.contains(path) { app.state.uploads.push(path.clone()) } } }
                 .ThemeText(text) => { ui.dispatch(mut scene, mut app, .Themes(.Pasted(text))) }
                 .ThemeCatalog(text) => { ui.dispatch(mut scene, mut app, .Themes(.Listed(text))) }
@@ -346,6 +408,7 @@ fn show_account(mut win: ui.Window, mut shelf: Shelf, folder: str, first: bool, 
                 .Keep { name, text } => { let _ = jobs.try_send(.KeepTheme { name, text }) }
             }
         }
+        if settle_desk(mut app.state) { scene.invalidate() }
         save_accounts(folder, mut app.state)
         if std.mem.take(mut app.state.accounts.go) is .Some(id) {
             let file = account_file(app.state.accounts, id)

@@ -71,8 +71,8 @@ fn active_card(s: AppState, card: ActiveCard, t: Chrome, mut v: ui.View<Action>)
             v.describe_label("${who.name}, ${doing_words(one)}")
             status_avatar(s, mut v, "face", who.name, 32.0, member_status(s, who.id), if hot { t.row_hover } else { ground }, t, who.id)
             v.col("texts", ui.Box {}) { mut v =>
-                line_text(mut v, "name", clip_text(who.name, 28), .Fill, t.ink, 15.0, FACE_BOLD, 19.0)
-                line_text(mut v, "doing", clip_text("${doing_words(one)}${if known { " – ${short_age((s.now_ms - one.since) / 1000)}" } else { "" }}", 38), .Fill, t.muted, 13.0, FACE_REGULAR, 17.0)
+                line_text(mut v, "name", clip_text(hide_row(s, "names", who.name, hot), 28), .Fill, t.ink, 15.0, FACE_BOLD, 19.0)
+                line_text(mut v, "doing", clip_text(hide(s, "statuses", "${doing_words(one)}${if known { " – ${short_age((s.now_ms - one.since) / 1000)}" } else { "" }}"), 38), .Fill, t.muted, 13.0, FACE_REGULAR, 17.0)
             }
             if !one.image.is_empty() { picture_box(mut v, "image", picture(s, picture_key(one.image, FACE_PX * 2, false)), 24.0, 24.0, 8.0, t.button) }
         }

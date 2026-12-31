@@ -16,7 +16,7 @@ pub fn browse_channels(s: AppState, t: Chrome, mut v: ui.View<Action>) {
 }
 
 pub fn server_settings(s: AppState, t: Chrome, mut v: ui.View<Action>) {
-    heading(mut v, "server-name", server_name(s), t)
+    heading(mut v, "server-name", unless_hidden(hide(s, "servers", server_name(s)), "Server"), t)
     for item in ["Roles", "Emoji", "Stickers", "Bans", "Audit log", "Integrations", "Template", "Soundboard"] {
         pref_field(s, "server:${s.server}:${item}", "${item} · local notes", t, mut v)
     }

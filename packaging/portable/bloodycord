@@ -38,6 +38,8 @@ if [ ! -f /etc/fonts/fonts.conf ] || [ -z "$(find -L /usr/share/fonts /usr/local
 fi
 
 # The system's own tools come first here too.
+# The tray looks for the icon here, because nothing is installed.
+export BLOODYCORD_ICONS="$here"
 export PATH="${PATH:-/usr/local/bin:/usr/bin:/bin}:$here/tools"
 if [ -n "$missing" ]; then
     "$here/bin/bloodycord" "$@"

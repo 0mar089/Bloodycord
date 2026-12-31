@@ -65,6 +65,7 @@ fn rail_tile(
 
 pub fn rail_button(s: AppState, t: Chrome, mut v: ui.View<Action>, id: i64, name: str, source: str, move action: Action) {
     rail_tile(mut v, "${id}", name, t, s.server == id, enabled(s, "unread_server:${id}"), server_mentions(s, id), t.accent, false, move action) { mut v =>
+        if veiled_face(s, mut v, "cover", "servers", 40.0, 40.0, bloodycord.tokens.RADIUS_TILE, t) { return }
         if face_picture(s, source, FACE_PX) is .Some(found) { v.image("image", ui.Size { w: 40.0, h: 40.0 }, found.id); return }
         line_text(mut v, "mark", short_name(name), .Hug, if s.server == id { t.on_accent } else { t.ink }, 15.0, FACE_MEDIUM, 20.0)
     }

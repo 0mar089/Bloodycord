@@ -2,20 +2,20 @@
 namespace bloodycord
 
 fn account_page(s: AppState, t: Chrome, mut v: ui.View<Action>) {
-    let name = person_name(s, 1)
+    let name = hide(s, "account", person_name(s, 1))
     form_card(mut v, "account", "Account", t) { mut v =>
         let style = v.style(ui.Style { pad: ui.Insets.xy(16.0, 12.0) })
         v.row("who", ui.Box { style, align: .Center, gap: 16.0 }) { mut v =>
-            plain_avatar(mut v, "face", name, face_picture(s, person_avatar(s, 1), PROFILE_PX), 64.0, "", t.panel, t, 1)
+            plain_avatar(s, mut v, "face", name, face_picture(s, person_avatar(s, 1), PROFILE_PX), 64.0, "", t.panel, t, 1)
             v.col("texts", ui.Box { gap: 2.0 }) { mut v =>
                 line_text(mut v, "name", clip_text(name, 32), .Fill, t.ink, 20.0, FACE_BOLD, 24.0)
                 let status = member_status(s, 1)
-                let note = member_note(s, 1)
+                let note = hide(s, "statuses", member_note(s, 1))
                 note_line(s, mut v, "status", if !note.is_empty() { note } else if status.is_empty() { "Not connected" } else { status_label(status) }, 60, t.muted, 14.0, 18.0)
             }
             push_button(mut v, "edit", "Edit profile", .Plain, .Hug, 28.0, .Some(.UserPen), true, t, .Settings(.Profiles))
         }
-        let handle = shown_handle(s, 1)
+        let handle = hide(s, "account", shown_handle(s, 1))
         form_row(mut v, "username", "Username", if handle.is_empty() { "Not known yet" } else { handle }, "", false, t) { mut v =>
             if linked(s) { push_button(mut v, "change", "Edit on Discord", .Plain, .Hug, 28.0, .Some(.External), true, t, .OpenPage("https://discord.com/channels/@me")) }
         }
@@ -109,7 +109,14 @@ fn keybinds_page(s: AppState, t: Chrome, mut v: ui.View<Action>) {
             }
         }
     }
-    form_card(mut v, "global", "Outside Bloodycord", t) { mut v => form_row(mut v, "global", "Shortcuts while another window is open", "", "Push to talk and mute need calls, and Linux desktops hand out global shortcuts through a portal that Blood doesn't use yet.", true, t) { mut v => toggle(mut v, "switch", "Global shortcuts", false, false, t, .Close) } }
+    let on = enabled(s, "global_keys")
+    let desk = s.desk.state
+    let hint = if !desk.portal { "Your desktop doesn't offer Bloodycord global shortcuts, so keybinds work only while its window is in front." }
+        else if on && desk.refused { "Your desktop hasn't allowed these shortcuts. Turn this off and on to ask again." }
+        else if on && desk.bound { "Your desktop has them. Change the keys in your system's global shortcuts settings." }
+        else if on { "Your desktop asks you to allow them and which keys to use." }
+        else { "Opens Bloodycord, or turns Streamer Mode on and off, from any app." }
+    form_card(mut v, "global", "Outside Bloodycord", t) { mut v => form_row(mut v, "global", "Shortcuts while another window is open", hint, if desk.portal { "" } else { "It needs a desktop with the GlobalShortcuts portal, such as KDE Plasma or GNOME 48." }, true, t) { mut v => toggle(mut v, "switch", "Global shortcuts", on && desk.portal, desk.portal, t, .Pref("global_keys", if on { "0" } else { "1" })) } }
 }
 
 fn advanced(s: AppState, t: Chrome, mut v: ui.View<Action>) {
@@ -123,11 +130,20 @@ fn advanced(s: AppState, t: Chrome, mut v: ui.View<Action>) {
             form_row(mut v, "events", "Made-up events", "Messages, typing and presence that a local bus invents.", "", true, t) { mut v => toggle(mut v, "switch", "Made-up events", on, true, t, .StartMock) }
         }
     }
-    form_card(mut v, "log", "Session log", t) { mut v =>
+    let whole = ""
+    for line in s.log { whole.push("${line}\n") }
+    form_section(mut v, "log", "Log", t, |mut v| {
+        push_button(mut v, "copy", "Copy", .Plain, .Hug, 28.0, .None, !s.log.is_empty(), t, .Copy(whole.clone()))
+        push_button(mut v, "clear", "Clear", .Danger, .Hug, 28.0, .None, !s.log.is_empty(), t, .Options(.ClearLog))
+    }) { mut v =>
         let pad = v.style(ui.Style { pad: ui.Insets.all(16.0) })
-        v.col("lines", ui.Box { style: pad, gap: 4.0 }) { mut v =>
-            if s.log.is_empty() { caption(mut v, "empty-logs", "Nothing has been recorded.", t) }
-            for i in 0..s.log.len() { caption(mut v, "log-${i}", s.log[i], t) }
+        v.col("lines", ui.Box { style: pad, gap: 2.0 }) { mut v =>
+            if s.log.is_empty() { body_text(mut v, "empty-logs", "The log is empty.", t.muted, 14.0, 18.0) }
+            for i in 0..s.log.len() {
+                let bad = s.log[i].contains("error") || s.log[i].contains("failed") || s.log[i].contains("refused")
+                let style = v.style(ui.Style { color: .Some(if bad { t.danger } else { t.ink }), font: ui.Font.sized(12.0, ui.FACE_MONO) })
+                v.text_box("log-${i}", s.log[i], .Fill, .Hug, style)
+            }
         }
     }
 }
@@ -220,26 +236,13 @@ fn blocked_accounts(s: AppState, t: Chrome, mut v: ui.View<Action>) {
                 v.row("person-${person.id}", ui.Box { style: row, align: .Center, gap: 12.0 }) { mut v =>
                     avatar(s, mut v, "face", person.name, 40.0, t, person.id)
                     v.col("names", ui.Box { gap: 2.0 }) { mut v =>
-                        line_text(mut v, "name", clip_text(person.name, 60), .Fill, t.ink, 16.0, FACE_SEMIBOLD, 20.0)
-                        if !person.username.is_empty() { line_text(mut v, "username", person.username, .Fill, t.dim, 14.0, FACE_REGULAR, 18.0) }
+                        line_text(mut v, "name", clip_text(hide(s, "names", person.name), 60), .Fill, t.ink, 16.0, FACE_SEMIBOLD, 20.0)
+                        if !person.username.is_empty() { line_text(mut v, "username", hide(s, "usernames", person.username), .Fill, t.dim, 14.0, FACE_REGULAR, 18.0) }
                     }
                     push_button(mut v, "unblock", if busy { "Unblocking…" } else { "Unblock" }, .Plain, .Hug, 28.0, .None, !busy, t, .People(.Change(person.id, .Remove)))
                 }
             }
         }
         if people.len() > shown { push_button(mut v, "more", "See ${std.num.min(BLOCKED_STEP, people.len() - shown)} more", .Ghost, .Hug, 28.0, .None, true, t, .Options(.MoreBlocked)) }
-    }
-}
-
-fn streamer_head(s: AppState, t: Chrome, mut v: ui.View<Action>) {
-    let on = enabled(s, "streamer")
-    let ground = v.style(ui.Style { bg: .Some(t.raised), border: .Some(t.card_line), border_w: 1.0, radius: 12.0, pad: ui.Insets.all(16.0) })
-    v.row("streamer", ui.Box { style: ground, align: .Center, gap: 12.0 }) { mut v =>
-        icon(mut v, "mark", .EyeOff, 24.0, if on { t.accent } else { t.muted })
-        v.col("words", ui.Box { gap: 2.0 }) { mut v =>
-            line_text(mut v, "title", if on { "Streamer mode is on" } else { "Streamer mode is off" }, .Fill, t.ink, 16.0, FACE_BOLD, 20.0)
-            body_text(mut v, "why", "Hides your username, your ID and the text of notifications. You turn it on by hand.", t.muted, 14.0, 18.0)
-        }
-        push_button(mut v, "turn", if on { "Turn off" } else { "Turn on" }, if on { .Plain } else { .Primary }, .Hug, 36.0, .None, true, t, .Pref("streamer", if on { "0" } else { "1" }))
     }
 }

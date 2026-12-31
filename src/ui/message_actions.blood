@@ -316,11 +316,11 @@ pub fn delete_dialog(s: AppState, t: Chrome, mut v: ui.View<Action>) {
                 avatar(s, mut v, "face", person_name(s, row.author_id), 40.0, t, row.author_id)
                 v.col("words", ui.Box { gap: 4.0 }) { mut v =>
                     v.row("byline", ui.Box { gap: 8.0, align: .Center }) { mut v =>
-                        line_text(mut v, "author", person_name(s, row.author_id), .Hug, t.ink, 15.0, FACE_SEMIBOLD, 20.0)
+                        line_text(mut v, "author", hide(s, "names", person_name(s, row.author_id)), .Hug, t.ink, 15.0, FACE_SEMIBOLD, 20.0)
                         line_text(mut v, "when", clock_text(s, row.timestamp), .Hug, t.muted, 12.0, FACE_REGULAR, 16.0)
                     }
                     let (text, files) = split_files(row.content)
-                    if !text.is_empty() { rich_text(s, mut v, "body", clip_lines(text, 8, 600), t.ink, 15.0, 20.0) }
+                    if !text.is_empty() { rich_text(s, mut v, "body", hidden_words(s, clip_lines(text, 8, 600)), t.ink, 15.0, 20.0) }
                     for i in 0..files.len() { line_text(mut v, "file-${i}", files[i], .Fill, t.muted, 13.0, FACE_REGULAR, 18.0) }
                 }
             }
@@ -418,11 +418,11 @@ fn pins_body(s: AppState, t: Chrome, mut v: ui.View<Action>) {
                     avatar(s, mut v, "face", person_name(s, one.author), 36.0, t, one.author)
                     v.col("words", ui.Box { gap: 2.0 }) { mut v =>
                         v.row("byline", ui.Box { gap: 8.0, align: .Center }) { mut v =>
-                            line_text(mut v, "author", person_name(s, one.author), .Hug, t.ink, 15.0, FACE_SEMIBOLD, 20.0)
+                            line_text(mut v, "author", hide(s, "names", person_name(s, one.author)), .Hug, t.ink, 15.0, FACE_SEMIBOLD, 20.0)
                             line_text(mut v, "when", when_text(s, one.at), .Hug, t.muted, 12.0, FACE_REGULAR, 16.0)
                         }
                         let (text, files) = split_files(one.content)
-                        if !text.is_empty() { rich_text(s, mut v, "body", clip_lines(text, 8, 500), t.ink, 15.0, 20.0) }
+                        if !text.is_empty() { rich_text(s, mut v, "body", hidden_words(s, clip_lines(text, 8, 500)), t.ink, 15.0, 20.0) }
                         if !files.is_empty() { line_text(mut v, "files", std.text.join(files, ", "), .Fill, t.muted, 13.0, FACE_REGULAR, 18.0) }
                     }
                 }
@@ -498,9 +498,9 @@ fn forward_row(s: AppState, place: bloodycord.models.CachedChannel, t: Chrome, m
             v.row("face", ui.Box { w: .Fixed(32.0), h: .Fixed(32.0), style: round, align: .Center, justify: .Center }) { mut v => icon(mut v, "mark", channel_icon(s, place.id, place.channel_type), 18.0, t.dim) }
         }
         v.col("words", ui.Box {}) { mut v =>
-            line_text(mut v, "name", place.name, .Fill, t.ink, 16.0, FACE_MEDIUM, 20.0)
+            line_text(mut v, "name", if direct_person(s, place.id) is .Some(_) { hide(s, "names", place.name) } else { place.name.clone() }, .Fill, t.ink, 16.0, FACE_MEDIUM, 20.0)
             let from = "Direct message"
-            for server in s.servers { if server.id == place.server_id { from = server.name.clone() } }
+            for server in s.servers { if server.id == place.server_id { from = hide(s, "servers", server.name) } }
             line_text(mut v, "from", from, .Fill, t.muted, 13.0, FACE_REGULAR, 17.0)
         }
         let box = v.style(ui.Style { bg: .Some(if ticked { t.accent } else { ui.Color.clear() }), border: .Some(if ticked { t.accent } else { t.faint }), border_w: 2.0, radius: 6.0 })

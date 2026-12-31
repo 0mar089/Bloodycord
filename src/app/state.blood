@@ -53,6 +53,8 @@ pub struct AppState {
     pub people: People = People {},
     pub profiles: Profiles = Profiles {},
     pub editor: Editor = Editor {},
+    /// The tray and the shortcuts that work in every app.
+    pub desk: Desk = Desk {},
     pub options: Options = Options {},
     /// Requests for the session worker, sent by the desktop loop.
     pub outbox: Vec<bloodycord.session.Command> = [],

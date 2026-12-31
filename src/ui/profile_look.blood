@@ -92,7 +92,7 @@ pub fn name_color(s: AppState, id: i64, usual: ui.Color) -> ui.Color {
 
 /// The tag of someone's server beside their name.
 pub fn tag_chip(s: AppState, mut v: ui.View<Action>, id: i64, size: f32, high: f32, t: Chrome) {
-    if !option_on(s, "show_tags") { return }
+    if !option_on(s, "show_tags") || covered(s, "names") { return }
     let one = worn(s, id)
     if one.tag.is_empty() { return }
     let style = v.style(ui.Style { bg: .Some(t.row_hover), radius: if high > 20.0 { 8.0 } else { 4.0 }, pad: ui.Insets.xy(if high > 20.0 { 8.0 } else { 4.0 }, 0.0) })

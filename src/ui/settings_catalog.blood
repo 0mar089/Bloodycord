@@ -58,7 +58,6 @@ pub fn section_name(s: AppState, section: Section) -> str {
 
 const NO_SOUND: str = "Bloodycord has no sound output yet. It needs an audio library."
 const NO_GAMES: str = "Bloodycord doesn't look at running programs, so there is no game to share or save."
-const NO_TRAY: str = "Bloodycord has no tray icon yet. It needs the desktop's StatusNotifier service."
 
 fn on_off(key: str, name: str, hint: str) -> Entry { Entry { key: key.clone(), name: name.clone(), hint: hint.clone(), initial: if starts_on(key) { "1" } else { "0" } } }
 fn missing(name: str, why: str) -> Entry { Entry { key: "", name: name.clone(), off: why.clone() } }
@@ -151,14 +150,11 @@ pub fn cards(s: AppState, section: Section) -> Vec<Card> {
                 Card { title: "Starting and closing", entries: [
                     Entry { key: "autostart", name: "Automatically open Bloodycord when your computer starts up", more: "Writes bloodycord.desktop in your desktop's autostart folder. Turning it off removes the file." },
                     Entry { key: if quiet.is_empty() { "start_minimized" } else { "" }, name: "Start Bloodycord minimized", hint: "Start Bloodycord in the background, out of your way.", off: quiet },
-                    missing("Close to tray", NO_TRAY),
+                    Entry { key: "close_to_tray", name: "Close to tray", hint: if s.desk.state.tray { "Closing the window leaves Bloodycord running in the system tray." } else { "No system tray is running, so closing the window quits Bloodycord." }, more: "The icon's menu opens the window again, turns Streamer Mode on or off, and quits." },
                 ] },
             ]
         }
-        .Streamer => [Card { title: "Turn on by itself", entries: [
-            missing("While you share your screen", "Bloodycord doesn't share the screen yet."),
-            missing("While a capture program runs", "Bloodycord doesn't look at running programs."),
-        ] }]
+        .Streamer => streamer_cards(s)
         .Games => [Card { title: "Sharing", entries: [missing("Share the game you play", NO_GAMES), missing("Save activity to Discord", NO_GAMES), missing("Share the music you hear", "This needs Spotify's own sign-in, which Bloodycord doesn't have.")] }]
         .Plugins => [Card { title: "Plugins", entries: [missing("Add a plugin", "Bloodycord has no plugin runtime. Running other people's code needs a sandbox and permissions first.")] }]
         .Discord => [Card { title: "Privacy and sync", entries: [

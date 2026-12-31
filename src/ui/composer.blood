@@ -11,7 +11,7 @@ pub fn composer(s: AppState, t: Chrome, mut v: ui.View<Action>) {
                 let names = typing_names(s, s.channel)
                 if !names.is_empty() {
                     typing_dots(mut v, t.dim, 7.0, t.motion)
-                    typing_text(names, t, mut v)
+                    typing_text(if covered(s, "names") { ["Someone"] } else { names }, t, mut v)
                 }
             }
             if !linked(s) { suggestions(s, t, mut v) }
@@ -159,7 +159,7 @@ fn compose_row(s: AppState, t: Chrome, square_top: bool, mut v: ui.View<Action>)
         }
         let channel = channel_name(s, s.channel)
         let target = if server_of(s, s.channel) < 0 { "@${channel}" } else { "#${channel}" }
-        let hint = if s.reply != 0 { "Write a reply" } else { "Message ${target}" }
+        let hint = if s.reply != 0 { "Write a reply" } else if server_of(s, s.channel) < 0 && covered(s, "names") { "Message" } else { "Message ${target}" }
         let look = AreaLook { size: t.size, line: 24.0, pad: ui.Insets.xy(6.0, 17.0), min_h: bloodycord.tokens.COMPOSER_H, max_h: v.vp().h * 0.5, ink: t.ink, hint: t.placeholder, chosen: chosen_ground(t.composer, t) }
         // What the four buttons, the gaps and the paddings leave of the conversation.
         text_area(s, mut v, "draft", .Draft, hint, chat_w(s, v.vp().w) - 178.0, look, .Message)

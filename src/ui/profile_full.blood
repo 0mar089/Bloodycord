@@ -43,13 +43,13 @@ fn profile_part(mut v: ui.View<Action>, key: str, title: str, t: Chrome, body: |
     }
 }
 
-fn linked_row(link: bloodycord.discord.Linked, i: u64, t: Chrome, mut v: ui.View<Action>) {
+fn linked_row(s: AppState, link: bloodycord.discord.Linked, i: u64, t: Chrome, mut v: ui.View<Action>) {
     let page = bloodycord.discord.service_page(link)
     v.row("link-${i}", ui.Box { h: .Fixed(28.0), align: .Center, gap: 8.0 }) { mut v =>
         if !page.is_empty() { v.on_click(.OpenPage(page.clone())) }
         v.describe_label("${bloodycord.discord.service_name(link.kind)}: ${link.name}")
         icon(mut v, "mark", .Link, 20.0, t.dim)
-        line_text(mut v, "name", clip_text(link.name, 26), .Hug, t.ink, 14.0, FACE_MEDIUM, 18.0)
+        line_text(mut v, "name", clip_text(hide(s, "profiles", link.name), 26), .Hug, t.ink, 14.0, FACE_MEDIUM, 18.0)
         if link.verified { icon(mut v, "verified", .Verified, 14.0, t.muted) }
         line_text(mut v, "service", bloodycord.discord.service_name(link.kind), .Hug, t.muted, 12.0, FACE_REGULAR, 18.0)
         if !page.is_empty() { icon(mut v, "open", .External, 14.0, t.muted) }
@@ -71,7 +71,7 @@ fn memo_field(s: AppState, found: Option<bloodycord.discord.Profile>, t: Chrome,
     v.col("memo-press", ui.Box { style }) { mut v =>
         if found is .Some(_) { v.on_click(.Person(.MemoOpen)) }
         v.describe_label(if memo.is_empty() { "Add a note" } else { "Change your note" })
-        body_text(mut v, "text", if memo.is_empty() { "Click to add a note" } else { memo }, if memo.is_empty() { t.muted } else { t.ink }, 14.0, 18.0)
+        body_text(mut v, "text", if memo.is_empty() { "Click to add a note" } else { hide(s, "profiles", memo) }, if memo.is_empty() { t.muted } else { t.ink }, 14.0, 18.0)
     }
 }
 
@@ -168,8 +168,8 @@ fn mutual_friends(s: AppState, p: bloodycord.discord.Profile, t: Chrome, mut v: 
         v.row(key, ui.Box { h: .Fixed(40.0), style, align: .Center, gap: 12.0 }) { mut v =>
             v.on_click(.FullProfile(one.id, .First))
             v.describe_label(name)
-            plain_avatar(mut v, "face", name, face_picture(s, person_avatar(s, one.id), FACE_PX), 32.0, member_status(s, one.id), if hot { t.row_hover } else { t.sidebar }, t, one.id)
-            line_text(mut v, "name", clip_text(name, 34), .Fill, t.ink, 15.0, FACE_MEDIUM, 20.0)
+            plain_avatar(s, mut v, "face", name, face_picture(s, person_avatar(s, one.id), FACE_PX), 32.0, member_status(s, one.id), if hot { t.row_hover } else { t.sidebar }, t, one.id)
+            line_text(mut v, "name", clip_text(hide_row(s, "names", name, hot), 34), .Fill, t.ink, 15.0, FACE_MEDIUM, 20.0)
         }
     }
 }
@@ -179,7 +179,7 @@ fn mutual_servers(s: AppState, p: bloodycord.discord.Profile, t: Chrome, mut v: 
     for one in p.servers {
         let name = "Unknown server"
         let mark = ""
-        for server in s.servers { if server.id == one.id { name = server.name.clone(); mark = server.icon_url.clone() } }
+        for server in s.servers { if server.id == one.id { name = hide(s, "servers", server.name); mark = server.icon_url.clone() } }
         let style = list_row_style(mut v, t, false)
         v.row("server-${one.id}", ui.Box { h: .Fixed(if one.nick.is_empty() { 40.0 } else { 46.0 }), style, align: .Center, gap: 12.0 }) { mut v =>
             v.on_click(.Server(one.id))

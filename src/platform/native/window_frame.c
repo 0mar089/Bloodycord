@@ -394,6 +394,13 @@ uint32_t bloodycord_frame_state(void) {
     return (framed() ? 1u : 0u) | (g.maximized ? 2u : 0u) | (g.fullscreen ? 4u : 0u) | (g.active ? 8u : 0u) | (g.top ? 16u : 0u);
 }
 
+/* The window closed, and its connection with it. The next one registers everything again. */
+void bloodycord_frame_reset(void) {
+    memset(&g, 0, sizeof g);
+    memset(&c, 0, sizeof c);
+    g.shown = -1;
+}
+
 /* The size the window opens with, in points; later sizes come from the compositor. */
 void bloodycord_frame_open(float width, float height) {
     if (g.width > 0) return;
@@ -415,6 +422,7 @@ void bloodycord_frame_maximize(void) { if (framed()) toggle_maximize(); }
 #else /* Other systems draw their own frame. */
 
 uint32_t bloodycord_frame_state(void) { return 0; }
+void bloodycord_frame_reset(void) {}
 void bloodycord_frame_open(float width, float height) { (void)width; (void)height; }
 void bloodycord_frame_region(float height, float left, float right) { (void)height; (void)left; (void)right; }
 void bloodycord_frame_minimize(void) {}

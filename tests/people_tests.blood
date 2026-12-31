@@ -232,7 +232,7 @@ test "settings change what is sent and survive a restart" {
             assert !option_on(s, "send_typing") && !option_on(s, "reply_ping") && enabled(s, "streamer")
             assert day_of("2024-05-02") == 19_845 && day_of("1970-01-01") == 0 && day_of("x") == 0
             assert long_date(s, 0) == "1970-01-01" && group_gap(s) == ROW_PAD + 2.0
-            assert shown_handle(s, 1) == "Hidden by streamer mode"
+            assert is_hidden(hide(s, "usernames", shown_handle(s, 1)))
         }
     }
 }
@@ -357,4 +357,33 @@ test "activities, timers and tags read as Discord words them" {
     assert over == "Listening to Spotify" && name == "A song" && under == ["Somebody"]
     assert timer_text(65) == "1:05" && timer_text(3_725) == "1:02:05"
     assert tag_words("CHILL_VIBES") == "Chill vibes" && tag_words("").is_empty()
+}
+
+test "streamer mode covers what the person chose and nothing else" {
+    provide { std.sys.Host, sql.sqlite.Memory } {
+        prepare_local()?
+        let s = initial_state()?
+        let effects = ui.Cmds.new<Action>()
+        assert hide(s, "usernames", "mara") == "mara" && !covered(s, "usernames")
+        update(mut s, .Streamer, mut effects)?
+        assert streaming(s) && covered(s, "usernames") && covered(s, "invites") && !covered(s, "messages") && !covered(s, "names")
+        let hidden = hide(s, "usernames", "mara")
+        assert is_hidden(hidden) && hide(s, "usernames", hidden) == hidden && unless_hidden(hidden, "x") == "x" && hide(s, "usernames", "") == ""
+        assert !is_hidden(hidden_words(s, "see you at 8")) && is_hidden(hidden_words(s, "join https://discord.gg/abc"))
+        update(mut s, .Pref("cover_messages", "1"), mut effects)?
+        assert is_hidden(hidden_words(s, "see you at 8"))
+        update(mut s, .Pref("cover_level", "4"), mut effects)?
+        assert hide(s, "usernames", "mara").byte(0) == 3 && hidden.byte(0) == 2
+        update(mut s, .Streamer, mut effects)?
+        assert !streaming(s)
+        // A capture program turns it on, and turning it off by hand lasts until that program ends.
+        s.desk.capturing = true
+        assert !streaming(s)
+        update(mut s, .Pref("stream_capture", "1"), mut effects)?
+        assert streaming(s)
+        update(mut s, .Streamer, mut effects)?
+        assert !streaming(s) && s.desk.kept_off
+        update(mut s, .Streamer, mut effects)?
+        assert streaming(s) && !s.desk.kept_off
+    }
 }

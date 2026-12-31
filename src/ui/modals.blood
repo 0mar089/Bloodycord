@@ -109,7 +109,8 @@ fn dialog_content(s: AppState, t: Chrome, mut v: ui.View<Action>) {
         .Peek => {
             if s.results.is_empty() { caption(mut v, "empty-peek", "No cached messages.", t) }
             for row in s.results {
-                label(mut v, "peek-${row.id}", "${person_name(s, row.author_id)}  ${clip_text(row.content, 150)}", t.ink, 14.0, FACE_REGULAR)
+                let said = hidden_words(s, clip_text(row.content, 150))
+                line_text(mut v, "peek-${row.id}", if is_hidden(said) { said } else { "${unless_hidden(hide(s, "names", person_name(s, row.author_id)), "Someone")}  ${said}" }, .Fill, t.ink, 14.0, FACE_REGULAR, 18.0)
             }
         }
         _ => {}
@@ -177,8 +178,8 @@ fn search_results(s: AppState, t: Chrome, mut v: ui.View<Action>) {
     }
     for i in 0..std.num.min(s.results.len(), 16u64) {
         let row = s.results[i]
-        result_row(mut v, "result-${row.id}", .Message, clip_text(row.content, 52),
-            "${person_name(s, row.author_id)} · ${channel_name(s, row.channel_id)}", t, .Jump(row.id))
+        result_row(mut v, "result-${row.id}", .Message, hidden_words(s, clip_text(row.content, 52)),
+            "${unless_hidden(hide(s, "names", person_name(s, row.author_id)), "Someone")} · ${channel_name(s, row.channel_id)}", t, .Jump(row.id))
     }
     if s.search_page > 0 || s.results.len() > 16 {
         v.row("pages", ui.Box { h: .Fixed(48.0), align: .Center, justify: .Center, gap: 8.0 }) { mut v =>
@@ -194,7 +195,7 @@ fn switcher(s: AppState, t: Chrome, mut v: ui.View<Action>) {
     for server in s.servers {
         if shown >= 40 { break }
         if std.text.ascii_lower_str(server.name).contains(wanted) {
-            result_row(mut v, "go-server-${server.id}", .Compass, server.name, "", t, .Server(server.id))
+            result_row(mut v, "go-server-${server.id}", .Compass, hide(s, "servers", server.name), "", t, .Server(server.id))
             shown += 1
         }
     }

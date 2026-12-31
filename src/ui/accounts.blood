@@ -9,11 +9,11 @@ const ACCOUNTS_W: f32 = 480.0
 const CODE_SIDE: f32 = 184.0
 
 fn account_label(s: AppState, account: Account) -> str {
-    if enabled(s, "streamer") { "Hidden" } else if account.name.is_empty() { "Discord user" } else { account.name.clone() }
+    if streaming(s) { "Hidden" } else if account.name.is_empty() { "Discord user" } else { account.name.clone() }
 }
 
 fn account_face(s: AppState, mut v: ui.View<Action>, account: Account, size: f32, ring: ui.Color, t: Chrome) {
-    plain_avatar(mut v, "face", account_label(s, account), if enabled(s, "streamer") { .None } else { face_picture(s, account.avatar, FACE_PX) }, size, "", ring, t, account.id)
+    plain_avatar(s, mut v, "face", account_label(s, account), if streaming(s) { .None } else { face_picture(s, account.avatar, FACE_PX) }, size, "", ring, t, account.id)
 }
 
 /// The row of the account menu. Its list opens under the pointer, and a press opens Manage Accounts.

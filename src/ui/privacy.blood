@@ -1,0 +1,214 @@
+/// Partly ported from Yapfast (yapfast-iced: privacy.rs, settings/pages/streamer.rs; yapfast-iced-kit: widgets/cover.rs),
+/// GPL-3.0-or-later. See THIRD-PARTY-NOTICES.md.
+/// Streamer mode: what it hides, and the shapes and bars it draws in place of words and faces.
+namespace bloodycord
+
+pub struct Detail { pub key: str, pub name: str, pub hint: str }
+
+pub fn details() -> Vec<Detail> {
+    [
+        Detail { key: "usernames", name: "Usernames (@handle)", hint: "Anyone's @username, on profiles and lists, and yours on the account card." },
+        Detail { key: "names", name: "Display names", hint: "Names and server tags in chat, previews and people lists." },
+        Detail { key: "avatars", name: "Avatars", hint: "People's pictures, and the faces of DMs and groups, drawn as a shape." },
+        Detail { key: "messages", name: "Messages", hint: "Messages, quotes, previews, polls, files and media. New drafts stay visible." },
+        Detail { key: "profiles", name: "Profile details", hint: "Bio, pronouns, connected accounts, notes, mutual servers and friends, member since and roles on profile cards." },
+        Detail { key: "statuses", name: "Custom status", hint: "A person's custom status and what they're playing or listening to." },
+        Detail { key: "account", name: "Account", hint: "Your account card in Settings and the list of accounts." },
+        Detail { key: "invites", name: "Invite links", hint: "Messages with an invite link or code are covered in full." },
+        Detail { key: "servers", name: "Server names and icons", hint: "Server names, icons and tags in navigation. Off by default." },
+        Detail { key: "previews", name: "DM list previews", hint: "What the DM list says under each name." },
+        Detail { key: "notices", name: "Notifications", hint: "Desktop notifications say only that something came." },
+    ]
+}
+
+/// Whether streamer mode is on, by hand or because of a capture program.
+pub fn streaming(s: AppState) -> bool { enabled(s, "streamer") || (s.desk.capturing && enabled(s, "stream_capture") && !s.desk.kept_off) }
+
+pub fn covered(s: AppState, what: str) -> bool { streaming(s) && option_on(s, "cover_${what}") }
+
+/// 1 Soft, 2 Strong, 3 Hidden, 4 Redacted. The GPU draws the first two as Hidden.
+fn cover_level(s: AppState, what: str) -> str {
+    let own = if enabled(s, "cover_each") { preference(s, "level_${what}", "0") } else { "0" }
+    if own == "0" { preference(s, "cover_level", "2") } else { own }
+}
+
+const HIDDEN: str = "\u{1}"
+const HIDDEN_PEEK: str = "\u{2}"
+const REDACTED: str = "\u{3}"
+const REDACTED_PEEK: str = "\u{4}"
+
+fn cover_mark(s: AppState, what: str) -> str {
+    let peek = option_on(s, "cover_peek")
+    if cover_level(s, what) == "4" { if peek && enabled(s, "peek_redacted") { REDACTED_PEEK } else { REDACTED } }
+    else if peek { HIDDEN_PEEK } else { HIDDEN }
+}
+
+/// The text, marked when streamer mode covers this detail. `line_text`, `body_text` and `note_line` draw
+/// marked text as shapes. Marked text must not go anywhere else.
+pub fn hide(s: AppState, what: str, text: str) -> str { if text.is_empty() || !covered(s, what) || is_hidden(text) { text.clone() } else { "${cover_mark(s, what)}${text}" } }
+
+/// The same inside a row that takes the clicks, where `hot` says that the pointer is over the row.
+pub fn hide_row(s: AppState, what: str, text: str, hot: bool) -> str {
+    let marked = hide(s, what, text)
+    if hot && is_hidden(marked) && marked.byte(0) % 2 == 0 { text.clone() } else { marked }
+}
+
+pub fn is_hidden(text: str) -> bool { !text.is_empty() && text.byte(0) >= 1 && text.byte(0) <= 4 }
+
+/// Words for a place that can't draw shapes, such as a field's hint.
+pub fn unless_hidden(text: str, instead: str) -> str { if is_hidden(text) { instead.clone() } else { text.clone() } }
+
+/// A solid grey, because the GPU blends light inks too bright.
+fn shape_ink(color: ui.Color) -> ui.Color { ui.Color.mix_srgb(color, rgb(0x62646c), 0.8) }
+
+/// Draws marked text as shapes, over as many lines as it needs when `room` is known. Under the
+/// pointer `plain` draws the text instead, if the marks allow it and nothing around it takes clicks (`alone`).
+pub fn veil(mut v: ui.View<Action>, key: str, value: str, w: ui.Sizing, color: ui.Color, size: f32, line: f32, room: f32, alone: bool, plain: |mut ui.View<Action>, str| -> ()) {
+    let bars = value.byte(0) >= 3
+    let peek = alone && value.byte(0) % 2 == 0
+    // The box is the same with shapes and with words, so the pointer stays inside it.
+    let ground = v.style(ui.Style { bg: .Some(ui.Color.clear()), hover_bg: .Some(ui.Color.clear()), clip_children: true })
+    if peek && v.hover_within(v.scope_id().child(key)) {
+        v.col(key, ui.Box { w, style: ground }) { mut v => plain(mut v, value[1..value.len()].clone()) }
+        listen(mut v)
+        return
+    }
+    let rows: Vec<Vec<f32>> = [[]]
+    let used: f32 = 0.0
+    let space = size * 0.28
+    let words = value[1..value.len()].clone()
+    for part in words.split("\n") {
+        if used > 0.0 { rows.push([]); used = 0.0 }
+        for word in part.split(" ") {
+            if word.is_empty() { continue }
+            let wide = std.num.max(size * 0.5, std.text.char_count(word).to_f32() * size * 0.54)
+            if room > 0.0 { wide = std.num.min(wide, room) }
+            if room > 0.0 && used > 0.0 && used + space + wide > room { rows.push([]); used = 0.0 }
+            used += wide + (if used > 0.0 { space } else { 0.0 })
+            let last = rows.len() - 1
+            rows[last].push(wide)
+        }
+    }
+    let tall = if bars { (line * 0.84).round() } else { (line * 0.6).round() }
+    let shape = v.style(ui.Style { bg: .Some(if bars { rgb(0x000000) } else { shape_ink(color) }), radius: if bars { 0.0 } else { tall / 2.0 } })
+    v.col(key, ui.Box { w, style: ground }) { mut v =>
+        for r in 0..rows.len() {
+            v.row("line-${r}", ui.Box { h: .Fixed(line), align: .Center, gap: if bars { 0.0 } else { space } }) { mut v =>
+                if bars {
+                    let whole: f32 = 0.0
+                    for i in 0..rows[r].len() { whole += rows[r][i] + (if i > 0 { space } else { 0.0 }) }
+                    if whole > 0.0 { v.rect("bar", ui.Box { w: .Fixed(whole), h: .Fixed(tall), style: shape }) }
+                } else { for i in 0..rows[r].len() { v.rect("word-${i}", ui.Box { w: .Fixed(rows[r][i]), h: .Fixed(tall), style: shape }) } }
+            }
+        }
+    }
+    if peek { listen(mut v) }
+}
+
+/// Only boxes that take input know that the pointer is over them. Such a box keeps clicks from what is behind.
+fn listen(mut v: ui.View<Action>) { v.on_input_masked(ui.InputMask.of(.Move).with(.Leave), |move _ev| .Pass) }
+
+/// A flat shape in place of a face or a picture. The pointer does not uncover it.
+pub fn veiled_face(s: AppState, mut v: ui.View<Action>, key: str, what: str, w: f32, h: f32, radius: f32, t: Chrome) -> bool {
+    if !covered(s, what) { return false }
+    let mark = cover_mark(s, what)
+    let style = v.style(ui.Style { bg: .Some(if mark.byte(0) >= 3 { rgb(0x000000) } else { shape_ink(t.muted) }), radius: if mark.byte(0) >= 3 && radius * 2.0 < w { 0.0 } else { radius } })
+    v.row(key, ui.Box { w: .Fixed(w), h: .Fixed(h), style }) { mut _v => () }
+    true
+}
+
+/// Whether a message goes under a cover: all of them, or the ones with an invitation.
+pub fn hidden_words(s: AppState, text: str) -> str {
+    if covered(s, "messages") { return hide(s, "messages", text) }
+    if covered(s, "invites") && (text.contains("discord.gg/") || text.contains("discord.com/invite/") || text.contains("discordapp.com/invite/")) { return hide(s, "invites", text) }
+    text.clone()
+}
+
+// ---- Settings page ----
+
+fn level_note(level: str) -> str {
+    match level {
+        "1" => "A light blur: the shapes of words and faces still read, the words don't."
+        "2" => "A heavy blur: nothing reads, colours and lines still show."
+        "3" => "No words drawn at all, not even blurred: a soft shape for each word and each face."
+        _ => "No words drawn at all: a solid bar over each line and a solid square or circle for each face, as a redacted document."
+    }
+}
+
+const LEVELS: [str; 4] = ["Soft", "Strong", "Hidden", "Redacted"]
+
+fn streamer_head(s: AppState, t: Chrome, mut v: ui.View<Action>) {
+    let on = streaming(s)
+    let by_hand = enabled(s, "streamer")
+    let captured = s.desk.capturing && enabled(s, "stream_capture")
+    let why = if by_hand && captured { "you turned it on, a capture program is running" } else if by_hand { "you turned it on" } else { "a capture program is running" }
+    let said = if on { "On: ${why}." } else if s.desk.kept_off && s.desk.capturing { "Off: you turned it off, until whatever turned it on stops." } else { "Off." }
+    let ground = v.style(ui.Style { bg: .Some(t.raised), border: .Some(t.card_line), border_w: 1.0, radius: 12.0, pad: ui.Insets.all(16.0) })
+    v.row("streamer", ui.Box { style: ground, align: .Center, gap: 12.0 }) { mut v =>
+        icon(mut v, "mark", .EyeOff, 24.0, if on { t.accent } else { t.muted })
+        v.col("words", ui.Box { gap: 2.0 }) { mut v =>
+            line_text(mut v, "title", if on { "Streamer mode is on" } else { "Streamer mode is off" }, .Fill, t.ink, 16.0, FACE_BOLD, 20.0)
+            body_text(mut v, "why", said, t.muted, 14.0, 18.0)
+        }
+        push_button(mut v, "turn", if on { "Turn off" } else { "Turn on" }, if on { .Plain } else { .Primary }, .Hug, 36.0, .None, true, t, .Streamer)
+    }
+}
+
+fn cover_levels(s: AppState, t: Chrome, mut v: ui.View<Action>) {
+    let level = preference(s, "cover_level", "2")
+    form_card(mut v, "levels", "How much it hides", t) { mut v =>
+        let pad = v.style(ui.Style { pad: ui.Insets.all(16.0) })
+        v.col("inside", ui.Box { style: pad, gap: 10.0 }) { mut v =>
+            v.row("levels", ui.Box { gap: 8.0 }) { mut v => for i in 0..4u64 { level_card(mut v, i, level == "${i + 1}", t) } }
+            body_text(mut v, "note", level_note(level), t.muted, 14.0, 18.0)
+            body_text(mut v, "gpu", "Drawing with the GPU, Soft and Strong draw as Hidden.", t.muted, 14.0, 18.0)
+        }
+    }
+}
+
+/// A level, with a row of a conversation under its cover.
+fn level_card(mut v: ui.View<Action>, i: u64, chosen: bool, t: Chrome) {
+    let style = v.style(ui.Style { bg: .Some(ui.Color.mix_srgb(t.raised, t.ink, 0.04)), border: .Some(if chosen { t.accent } else { t.card_line }), border_w: if chosen { 2.0 } else { 1.0 }, radius: 8.0, pad: ui.Insets.all(12.0), clip_children: true })
+    v.col("level-${i}", ui.Box { style, gap: 12.0 }) { mut v =>
+        v.on_click(.Pref("cover_level", "${i + 1}"))
+        v.describe_label(LEVELS[i])
+        line_text(mut v, "name", "${i + 1} ${LEVELS[i]}", .Fill, if chosen { t.ink } else { t.muted }, 13.0, FACE_MEDIUM, 17.0)
+        v.row("sample", ui.Box { align: .Center, gap: 8.0 }) { mut v =>
+            let mark = if i == 3 { REDACTED } else { HIDDEN }
+            let face = surface(mut v, if i == 3 { rgb(0x000000) } else { shape_ink(t.muted) }, 0.0, 14.0)
+            v.rect("face", ui.Box { w: .Fixed(28.0), h: .Fixed(28.0), style: face })
+            v.col("texts", ui.Box { gap: 1.0 }) { mut v =>
+                line_text(mut v, "who", "${mark}Sam Rivers", .Fill, t.ink, 14.0, FACE_MEDIUM, 18.0)
+                line_text(mut v, "said", "${mark}see you at 8", .Fill, t.muted, 12.0, FACE_REGULAR, 16.0)
+            }
+        }
+    }
+}
+
+/// The cards under the head of the page.
+fn streamer_cards(s: AppState) -> Vec<Card> {
+    let by_itself: Vec<Entry> = [
+        missing("While you share your screen", "Bloodycord doesn't share the screen yet."),
+        Entry { key: "stream_capture", name: "While a capture program runs", hint: "Bloodycord checks for the listed process names every three seconds." },
+    ]
+    if enabled(s, "stream_capture") { by_itself.push(Entry { key: "capture_apps", name: "Program names, separated by commas", kind: .Text("obs, kooha"), initial: CAPTURE_APPS }) }
+    let covers: Vec<Entry> = [on_off("cover_each", "Choose a level for each", "Each detail below can then hide more or less than the rest.")]
+    for one in details() {
+        covers.push(on_off("cover_${one.key}", one.name, one.hint))
+        if enabled(s, "cover_each") && option_on(s, "cover_${one.key}") {
+            covers.push(Entry { key: "level_${one.key}", name: "${one.name}: level", kind: .Choice([("0", "Same as above"), ("1", "Soft"), ("2", "Strong"), ("3", "Hidden"), ("4", "Redacted")]) })
+        }
+    }
+    let redacted = on_off("peek_redacted", "Peek at Redacted too", "Off, a redacted detail never shows what's under its bars, pointer or not.")
+    if !option_on(s, "cover_peek") { redacted.key = ""; redacted.off = "Turn on the setting above first." }
+    [
+        Card { title: "Turn on by itself", entries: by_itself },
+        Card { title: "What to hide", entries: covers },
+        Card { title: "Peek", entries: [on_off("cover_peek", "Show what's under the pointer", "Resting the pointer on something covered shows it until the pointer leaves."), redacted] },
+        Card { title: "Look", entries: [missing("Soft and Strong blur", "The GPU renderer doesn't blur, so both draw as Hidden.")] },
+        Card { title: "While it's on", entries: [missing("Silence sounds", NO_SOUND), on_off("stream_quiet", "Keep notifications back", "No desktop notifications at all, as Discord's Disable Notifications.")] },
+    ]
+}
+
+/// Programs that record or send the screen.
+pub const CAPTURE_APPS: str = "obs, obs64, obs32, streamlabs obs, xsplit.core, simplescreenrecorder, kooha, gpu-screen-recorder, vokoscreenNG"

@@ -384,6 +384,11 @@ fn change(mut s: AppState, move msg: Action, mut cmds: ui.Cmds<Action>) needs { 
             if key == "compact" { read_window(mut s, s.page, true)? }
         }
         .Themes(act) => change_themes(mut s, move act)?
+        .Streamer => {
+            let on = streaming(s)
+            save_pref(mut s, "streamer", if on { "0" } else { "1" })?
+            s.desk.kept_off = on && s.desk.capturing
+        }
         .RestoreTheme => { s.themes.editor = ThemeEditor {}; choose_theme(mut s, DEFAULT_THEME)? }
         .Voice(channel) => {
             s.voice = channel
@@ -476,7 +481,7 @@ fn change(mut s: AppState, move msg: Action, mut cmds: ui.Cmds<Action>) needs { 
             // An empty form must not take away a status by accident. "Clear status" does that.
             if !written.is_empty() { save_note(mut s, written)? }
         }
-        .FlushEffects | .Quit | .Minimize | .Maximize => {}
+        .FlushEffects | .Quit | .CloseWindow | .Minimize | .Maximize => {}
         .OpenPage(_) => ()
         .Copy(_) => { if s.panel == .Menu { s.panel = .Chat } }
         .ReadServer(id) => {

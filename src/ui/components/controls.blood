@@ -46,6 +46,10 @@ pub fn round_button(mut v: ui.View<Action>, key: str, which: Icon, side: f32, gl
 
 /// Text that wraps, for explanations and biographies.
 pub fn body_text(mut v: ui.View<Action>, key: str, value: str, color: ui.Color, size: f32, line: f32) {
+    if is_hidden(value) {
+        veil(mut v, key, value, .Fill, color, size, line, 260.0, true) { mut v, plain => body_text(mut v, "plain", plain, color, size, line) }
+        return
+    }
     let font = ui.Font.sized(size, FACE_REGULAR)
     font.line_height = line
     font.trim_line_height = false

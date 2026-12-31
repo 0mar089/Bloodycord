@@ -35,9 +35,8 @@ pub fn relation_of(s: AppState, id: i64) -> i64 {
 
 pub fn is_me(s: AppState, id: i64) -> bool { id == 1 || (linked(s) && id == s.me) }
 
-/// The username under a display name, or an empty text. Streamer mode hides the own one.
+/// The username under a display name, or an empty text.
 pub fn shown_handle(s: AppState, id: i64) -> str {
-    if is_me(s, id) && enabled(s, "streamer") { return "Hidden by streamer mode" }
     if !linked(s) { return if id == 1 { "omar" } else if id >= 100 && id <= 201 { std.text.ascii_lower_str(person_name(s, id)) } else { "" } }
     s.handles.lookup(if id == 1 { s.me } else { id }) ?? ""
 }

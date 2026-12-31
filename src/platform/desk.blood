@@ -1,0 +1,44 @@
+/// The tray icon and the shortcuts that work in every app. See `desktop_bus.c`.
+namespace bloodycord.desk
+
+pub extern service Native {
+    priv fn desk_set(tray: u32, shortcuts: u32, streamer: u32, theme: [u8]) = "bloodycord_desk_set"
+    priv fn desk_state() -> u32 = "bloodycord_desk_state"
+    priv fn desk_poll() -> u32 = "bloodycord_desk_poll"
+    priv fn desk_running(names: [u8]) -> i32 = "bloodycord_desk_running"
+    priv fn desk_close() = "bloodycord_desk_close"
+}
+
+@derive(Copy, Eq)
+pub struct State {
+    /// The desktop shows the icon.
+    pub tray: bool = false,
+    /// The desktop said whether it shows icons.
+    pub settled: bool = false,
+    /// The desktop hands out shortcuts, took these, or refused them.
+    pub portal: bool = false, pub bound: bool = false, pub refused: bool = false,
+}
+
+@derive(Copy, Eq)
+pub struct Events { pub show: bool = false, pub streamer: bool = false, pub quit: bool = false }
+
+pub fn state() -> State needs { Native } {
+    let bits = Native.desk_state()
+    State { tray: bits & 1 != 0, settled: bits & 2 != 0, portal: bits & 4 != 0, bound: bits & 8 != 0, refused: bits & 16 != 0 }
+}
+
+/// What the desktop asked for since the last call. Never waits.
+pub fn poll() -> Events needs { Native } {
+    let bits = Native.desk_poll()
+    Events { show: bits & 1 != 0, streamer: bits & 2 != 0, quit: bits & 4 != 0 }
+}
+
+/// Shows the icon and asks for the shortcuts. `theme` is a folder with the icon when it is not installed.
+pub fn set(tray: bool, shortcuts: bool, streamer: bool, theme: str) needs { Native } {
+    Native.desk_set(if tray { 1 } else { 0 }, if shortcuts { 1 } else { 0 }, if streamer { 1 } else { 0 }, std.bytes.of_str(theme))
+}
+
+/// Whether one of these programs runs, by process name, separated by commas. Looks every three seconds.
+pub fn running(names: str) -> bool needs { Native } { Native.desk_running(std.bytes.of_str(names)) != 0 }
+
+pub fn close() needs { Native } { Native.desk_close() }

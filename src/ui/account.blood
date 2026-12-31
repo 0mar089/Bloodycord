@@ -5,6 +5,7 @@ namespace bloodycord
 
 /// One line of text whose emoji are pictures. The last run takes the width that is left.
 pub fn note_line(s: AppState, mut v: ui.View<Action>, key: str, text: str, most: u64, color: ui.Color, size: f32, line: f32) {
+    if is_hidden(text) { line_text(mut v, key, clip_text(text, most), .Fill, color, size, FACE_REGULAR, line); return }
     let (plain, emotes) = lift_emotes(text)
     let parts = named_pieces(clip_text(plain, most), emotes)
     v.row(key, ui.Box { h: .Fixed(line), align: .Center, gap: 2.0 }) { mut v =>
@@ -37,7 +38,7 @@ fn user_panel(s: AppState, sliver: bool, t: Chrome, mut v: ui.View<Action>) {
     let style = v.style(ui.Style { overlay: true, bg: .Some(t.user_panel), border: .Some(t.outline), border_w: 1.0, radius: 8.0, pad: ui.Insets { right: if sliver { 4.0 } else { 8.0 } } })
     v.row("account", ui.Box { h: .Fixed(bloodycord.tokens.USER_PANEL_H), style, align: .Center }) { mut v =>
         nameplate(s, mut v, 1, bloodycord.tokens.RAIL_W + (if sliver { 34.0 } else { bloodycord.tokens.SIDEBAR_W }) - bloodycord.tokens.USER_PANEL_INSET * 2.0, bloodycord.tokens.USER_PANEL_H - 2.0, t)
-        let me = person_name(s, 1)
+        let me = hide(s, "names", person_name(s, 1))
         let known = member_status(s, 1)
         let status = if known.is_empty() { "Offline" } else { known }
         let hot = v.hover_within(v.scope_id().child("who"))
@@ -51,7 +52,7 @@ fn user_panel(s: AppState, sliver: bool, t: Chrome, mut v: ui.View<Action>) {
                 v.describe_label("${me}: ${status_label(status)}. Open the account menu")
                 v.row("face-cell", ui.Box { w: .Fixed(FACE_CELL_W - 4.0), h: .Fixed(40.0), align: .Center }) { mut v =>
                     v.stack("face-box", ui.Box { w: .Fixed(40.0), h: .Fixed(40.0) }) { mut v =>
-                        plain_avatar(mut v, "face", me, face_picture(s, person_avatar(s, 1), FACE_PX), 40.0, "", t.user_panel, t, 1)
+                        plain_avatar(s, mut v, "face", me, face_picture(s, person_avatar(s, 1), FACE_PX), 40.0, "", t.user_panel, t, 1)
                         adorn(s, mut v, 1, 40.0)
                         status_corner(mut v, 40.0, status, if hot || s.account { t.row_hover } else { t.user_panel })
                     }
@@ -59,8 +60,8 @@ fn user_panel(s: AppState, sliver: bool, t: Chrome, mut v: ui.View<Action>) {
                 if !sliver {
                     v.col("identity", ui.Box {}) { mut v =>
                         line_text(mut v, "me", clip_text(me, 24), .Fill, t.ink, 15.0, FACE_BOLD, 19.0)
-                        let note = if known.is_empty() { "" } else { member_note(s, 1) }
-                        let name = shown_handle(s, 1)
+                        let note = if known.is_empty() { "" } else { hide(s, "statuses", member_note(s, 1)) }
+                        let name = hide(s, "usernames", shown_handle(s, 1))
                         // The username takes the place of the status under the pointer.
                         let second = if hot && !name.is_empty() { name } else if note.is_empty() { status_label(status) } else { note }
                         note_line(s, mut v, "presence", second, 22, t.muted, 13.0, 17.0)
@@ -169,7 +170,7 @@ fn account_popover(s: AppState, t: Chrome, mut v: ui.View<Action>) {
         }
         if s.accounts.fly {
             // From the bottom of the card up to the row: its margins, the rows under it and itself.
-            let under = 24.0 + 40.0 + (if enabled(s, "streamer") { 0.0 } else { 44.0 }) + 9.0 + 40.0
+            let under = 24.0 + 40.0 + (if streaming(s) { 0.0 } else { 44.0 }) + 9.0 + 40.0
             let bottom = if s.accounts.fly_y > 0.0 { v.vp().h - s.accounts.fly_y } else { inset + bloodycord.tokens.USER_PANEL_H + 4.0 + under }
             accounts_flyout(s, inset + 300.0, bottom, t, mut v)
         }
@@ -177,7 +178,7 @@ fn account_popover(s: AppState, t: Chrome, mut v: ui.View<Action>) {
 }
 
 fn account_view(s: AppState, t: Chrome, mut v: ui.View<Action>) {
-    let name = person_name(s, 1)
+    let name = hide(s, "names", person_name(s, 1))
     let status = member_status(s, 1)
     v.col("account-card", ui.Box {}) { mut v =>
         v.stack("account-top", ui.Box { h: .Fixed(156.0), w: .Fixed(300.0) }) { mut v =>
@@ -189,7 +190,7 @@ fn account_view(s: AppState, t: Chrome, mut v: ui.View<Action>) {
                     v.stack("face-press", ui.Box { w: .Fixed(80.0), h: .Fixed(80.0) }) { mut v =>
                         v.on_click(.FullProfile(1, .First))
                         v.describe_label("Open your profile")
-                        plain_avatar(mut v, "face", name, face_picture(s, person_avatar(s, 1), PROFILE_PX), 80.0, "", t.panel, t, 1)
+                        plain_avatar(s, mut v, "face", name, face_picture(s, person_avatar(s, 1), PROFILE_PX), 80.0, "", t.panel, t, 1)
                         adorn(s, mut v, 1, 80.0)
                         if !status.is_empty() { status_corner(mut v, 80.0, status, t.panel) }
                     }
@@ -199,7 +200,7 @@ fn account_view(s: AppState, t: Chrome, mut v: ui.View<Action>) {
         }
         let inner = v.style(ui.Style { pad: ui.Insets { left: 16.0, right: 16.0, top: 8.0, bottom: 16.0 } })
         v.col("account-body", ui.Box { style: inner, gap: 12.0 }) { mut v =>
-            let note = member_note(s, 1)
+            let note = hide(s, "statuses", member_note(s, 1))
             if !note.is_empty() { note_line(s, mut v, "note", note, 60, t.dim, 13.0, 18.0) }
             account_group(mut v, "mine", t) { mut v =>
                 account_row(mut v, "edit-profile", .Edit, "Edit Profile", .None, t, .Settings(.Profiles))
@@ -212,7 +213,7 @@ fn account_view(s: AppState, t: Chrome, mut v: ui.View<Action>) {
                     accounts_row(s, t, mut v)
                     card_rule(mut v, "more-rule", t)
                 }
-                if linked(s) && !enabled(s, "streamer") { account_row(mut v, "copy-id", .Copy, "Copy User ID", .None, t, .Copy("${s.me}")) }
+                if linked(s) && !streaming(s) { account_row(mut v, "copy-id", .Copy, "Copy User ID", .None, t, .Copy("${s.me}")) }
                 account_row(mut v, "settings", .Settings, "User Settings", .None, t, .Settings(.Account))
             }
         }

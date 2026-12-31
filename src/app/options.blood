@@ -37,14 +37,15 @@ pub struct Options {
 pub struct Drop { pub key: str = "", pub x: f32 = 0.0, pub y: f32 = 0.0, pub w: f32 = 0.0, pub h: f32 = 0.0 }
 
 pub enum OptionAct {
-    Filter(str), Record(u64), StopRecord, Pressed(ui.KeyIn, ui.Mods), ResetKey(u64), Links, ShowLink(str, str, bool), DropLink(str, str), AddLink(str), DropGrant(str),
+    ClearLog, Filter(str), Record(u64), StopRecord, Pressed(ui.KeyIn, ui.Mods), ResetKey(u64), Links, ShowLink(str, str, bool), DropLink(str, str), AddLink(str), DropGrant(str),
     Autostart, SignOut, TestNotice, Drop(Drop), Jump(Section, str),
     /// Puts a card's settings back, by the card's title.
     ResetCard(str), More(str), MoreBlocked,
 }
 
 /// Switches that are on until somebody turns them off.
-const STARTS_ON: [str; 22] = [
+const STARTS_ON: [str; 30] = [
+    "close_to_tray", "cover_usernames", "cover_profiles", "cover_account", "cover_invites", "cover_previews", "cover_notices", "cover_peek",
     "link_previews", "send_typing", "reply_ping", "collapse_long", "split_long", "play_gifs", "play_stickers", "play_emoji",
     "notify_text", "developer", "hide_blocked", "show_badges", "show_banners", "show_connections", "desktop_notify", "play_other", "sync_reads",
     "show_effects", "show_decorations", "show_nameplates", "show_name_styles", "show_tags",
@@ -105,6 +106,7 @@ pub fn change_options(mut s: AppState, move act: OptionAct) needs { sql.Db, std.
     match move act {
         .Filter(text) => s.options.filter = move text
         .Record(which) => { s.options.recording = .Some(which); s.options.record_note = "" }
+        .ClearLog => s.log = []
         .StopRecord => s.options.recording = .None
         .Pressed(key, mods) => {
             let .Some(which) = s.options.recording else { return }
@@ -146,3 +148,8 @@ pub fn change_options(mut s: AppState, move act: OptionAct) needs { sql.Db, std.
 
 /// Whether a card's Reset would change this setting. Starting with the computer writes a file, so it stays.
 pub fn resets(s: AppState, entry: Entry) -> bool { !entry.key.is_empty() && entry.key != "autostart" && entry.off.is_empty() && preference(s, entry.key, entry.initial) != entry.initial }
+
+/// What the desktop offers, and whether the person asked to end the program and not only the window.
+pub struct Desk { pub state: bloodycord.desk.State = bloodycord.desk.State {}, pub quitting: bool = false,
+    /// A capture program runs, and the person turned streamer mode off in spite of it.
+    pub capturing: bool = false, pub kept_off: bool = false }

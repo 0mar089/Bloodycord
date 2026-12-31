@@ -518,14 +518,14 @@ fn apply_event(mut s: AppState, event: bloodycord.discord.Event) needs { sql.Db 
 
 /// Asks for a desktop notification, unless something keeps it silent.
 fn notify(mut s: AppState, server: i64, channel: i64, message: bloodycord.discord.Message) {
-    if !option_on(s, "desktop_notify") || s.own.status == "dnd" || is_blocked(s, message.author.id) { return }
+    if (streaming(s) && enabled(s, "stream_quiet")) || !option_on(s, "desktop_notify") || s.own.status == "dnd" || is_blocked(s, message.author.id) { return }
     if enabled(s, "mute_channel:${channel}") || enabled(s, "mute:${server}") { return }
     for one in s.channels { if one.id == channel && one.waiting != 0 { return } }
     let title = person_name(s, message.author.id)
     if server > 0 { title = "${title} in #${channel_name(s, channel)}" }
-    let hidden = enabled(s, "streamer") || !option_on(s, "notify_text")
+    let hidden = !option_on(s, "notify_text")
     let said = clip_text(plain_text(message.content).replace("\n", " "), 180)
-    s.notices.push(if enabled(s, "streamer") { ("Bloodycord", "New message") } else { (title, if hidden { "New message" } else if said.is_empty() { "Sent a file" } else { said }) })
+    s.notices.push(if covered(s, "notices") { ("Bloodycord", "New message") } else { (title, if hidden { "New message" } else if said.is_empty() { "Sent a file" } else { said }) })
 }
 
 fn reload(mut s: AppState) needs { sql.Db } fails { sql.Error } {

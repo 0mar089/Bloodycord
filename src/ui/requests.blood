@@ -67,7 +67,7 @@ fn request_item(s: AppState, one: Asking, spam: bool, t: Chrome, mut v: ui.View<
         if one.person > 2 { v.on_right_click(.People(.Menu(one.person))) }
         v.row("face-room", ui.Box { w: .Fixed(40.0), h: .Fixed(40.0) }) { mut v =>
             if one.person > 2 { v.on_click(.Profile(one.person)) }
-            plain_avatar(mut v, "face", one.name, face_picture(s, if one.icon.is_empty() { person_avatar(s, one.person) } else { one.icon }, FACE_PX), 40.0, "", t.base, t, id)
+            plain_avatar(s, mut v, "face", one.name, face_picture(s, if one.icon.is_empty() { person_avatar(s, one.person) } else { one.icon }, FACE_PX), 40.0, "", t.base, t, id)
         }
         v.col("body", ui.Box { gap: 8.0 }) { mut v =>
             v.row("top", ui.Box { align: .Center, gap: 8.0 }) { mut v =>
@@ -76,7 +76,7 @@ fn request_item(s: AppState, one: Asking, spam: bool, t: Chrome, mut v: ui.View<
                     if one.person > 2 { v.on_click(.Profile(one.person)) }
                     v.describe_label("${one.name}: ${about}")
                     let bold = friend || (one.channel != 0 && channel_unread(s, one.channel))
-                    line_text(mut v, "name", clip_text(one.name, 40), .Fill, t.ink, 16.0, if bold { FACE_BOLD } else { FACE_MEDIUM }, 20.0)
+                    line_text(mut v, "name", clip_text(hide(s, "names", one.name), 40), .Fill, t.ink, 16.0, if bold { FACE_BOLD } else { FACE_MEDIUM }, 20.0)
                     let problem = s.people.failed.lookup(subject) ?? ""
                     line_text(mut v, "about", if problem.is_empty() { about } else { problem }, .Fill, if !problem.is_empty() { rgb(bloodycord.tokens.DO_NOT_DISTURB) } else if spam { rgb(bloodycord.tokens.IDLE) } else { t.muted }, 13.0, FACE_REGULAR, 17.0)
                 }
@@ -107,7 +107,7 @@ fn request_message(s: AppState, channel: i64, name: str, t: Chrome, mut v: ui.Vi
         v.row("line", ui.Box { h: .Fill, style: pad, align: .Center, gap: 10.0 }) { mut v =>
             icon(mut v, "mark", .Message, 16.0, if fresh { t.accent } else { t.muted })
             let said = plain_text(s.previews.lookup(channel) ?? "")
-            line_text(mut v, "text", if said.is_empty() { "Open to read their message" } else { clip_text(said, 110) }, .Fill, if said.is_empty() { t.muted } else if fresh { t.ink } else { t.dim }, 14.0, FACE_REGULAR, 18.0)
+            line_text(mut v, "text", if said.is_empty() { "Open to read their message" } else { hidden_words(s, clip_text(said, 110)) }, .Fill, if said.is_empty() { t.muted } else if fresh { t.ink } else { t.dim }, 14.0, FACE_REGULAR, 18.0)
             v.row("end", ui.Box { w: .Hug, align: .Center, gap: 6.0 }) { mut v =>
                 if fresh {
                     let badge = v.style(ui.Style { bg: .Some(t.accent), radius: 4.0, pad: ui.Insets.xy(5.0, 0.0) })
