@@ -21,6 +21,8 @@
 - Lo que necesita algo que Bloodycord no tiene (audio, plugins, actualizaciones, bandeja) sale desactivado y explica qué falta.
 - Discord puede pedir un CAPTCHA al añadir a alguien. Bloodycord no lo resuelve: indica que se haga en el cliente oficial.
 - La ventana de ajustes, el menú de cuenta, el diálogo de estado, las pantallas de amigos y solicitudes y la barra de inicio están ahora portadas de Yapfast, con sus iconos, y comparadas lado a lado con él a 1280×800. Con ellas llegan la columna «Active Now» con lo que hacen tus amigos, un campo que filtra conversaciones, una sola fila para la solicitud y el mensaje de una persona, y restablecer los ajustes tarjeta a tarjeta. Probado solo con cuentas inventadas.
+- Temas: los 21 de Yapfast con sus colores exactos (siete son nuevos, y Void, Graphite y Lavender pasan a ser los de Yapfast), una miniatura de cada uno, un editor para los 44 colores con selector, importar y exportar en el formato de Yapfast, y su catálogo público de GitHub, del que solo se toman los colores. Los dos «colores propios» se convierten en un tema tuyo. Probado con archivos y paquetes inventados para las pruebas. El catálogo no se abrió desde el programa.
+- Las páginas de ajustes siguen los nombres, explicaciones, barras con marcas y botones de información de Yapfast. Mensajes y Accesibilidad enseñan un ejemplo que cambia con ellos, Discord lista las cuentas bloqueadas, y Modo streamer y Acerca de tienen sus tarjetas. Comparado con Yapfast a 1280×800.
 
 Probado con datos de prueba, un servidor local que imita a Discord y la ventana en una pantalla virtual. **Sin probar** con una cuenta real de Discord, ni las notificaciones y el inicio automático en un escritorio real.
 

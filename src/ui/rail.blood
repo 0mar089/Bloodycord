@@ -103,7 +103,7 @@ pub fn rail_servers(s: AppState, t: Chrome, mut v: ui.View<Action>) {
         rail_entry(s, t, listed, i, mut v)
     }
     if !folder.is_empty() {
-        let tint = ui.Color.from_rgb(parse_hex(preference(s, "folder-color", "")) ?? palette(s).accent, 1.0)
+        let tint = if parse_hex(preference(s, "folder-color", "")) is .Some(color) { rgb(color) } else { t.accent }
         rail_tile(mut v, "folder", folder, t, false, false, 0, ui.Color.mix_srgb(t.rail, tint, 0.4), true, .ToggleFolder) { mut v =>
             icon(mut v, "mark", .Folder, 22.0, tint)
         }

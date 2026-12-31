@@ -26,21 +26,45 @@ fn card_rule(mut v: ui.View<Action>, key: str, t: Chrome) {
 /// One setting: its name and explanation, and a control on the right. `why` takes the place of the
 /// explanation while the setting can't change.
 pub fn form_row(mut v: ui.View<Action>, key: str, name: str, hint: str, why: str, first: bool, t: Chrome, tail: |mut ui.View<Action>| -> ()) {
-    form_line(mut v, key, name, hint, why, first, false, .None, t, tail)
+    form_line(mut v, key, FormLine { name: name.clone(), hint: hint.clone(), why: why.clone(), first }, t, tail, |mut _v| ())
 }
 
-/// `press` makes the whole row a button. `found` marks the setting that a search led to.
-pub fn form_line(mut v: ui.View<Action>, key: str, name: str, hint: str, why: str, first: bool, found: bool, press: Option<Action>, t: Chrome, tail: |mut ui.View<Action>| -> ()) {
-    if !first { card_rule(mut v, "rule-${key}", t) }
-    let style = v.style(ui.Style { bg: .Some(if found { ui.Color.mix_srgb(t.raised, t.accent, 0.16) } else { ui.Color.clear() }), pad: ui.Insets.xy(16.0, 12.0) })
-    v.row("row-${key}", ui.Box { style, align: .Center, gap: 16.0 }) { mut v =>
-        if press is .Some(action) { v.on_click(action.clone()); v.describe_label(name) }
-        v.col("texts", ui.Box { gap: 2.0 }) { mut v =>
-            line_text(mut v, "name", name, .Fill, if why.is_empty() { t.ink } else { t.muted }, 15.0, FACE_REGULAR, 20.0)
-            let words = if why.is_empty() { hint } else { why }
-            if !words.is_empty() { body_text(mut v, "hint", words, t.muted, 13.0, 17.0) }
+pub struct FormLine {
+    pub name: str, pub hint: str = "", pub why: str = "", pub first: bool = false,
+    /// Marks the setting that a search led to.
+    pub found: bool = false,
+    /// Makes the whole row a button.
+    pub press: Option<Action> = .None,
+    /// The longer explanation behind the info button.
+    pub more: str = "", pub open: bool = false,
+}
+
+pub fn form_line(mut v: ui.View<Action>, key: str, line: FormLine, t: Chrome, tail: |mut ui.View<Action>| -> (), below: |mut ui.View<Action>| -> ()) {
+    if !line.first { card_rule(mut v, "rule-${key}", t) }
+    let style = v.style(ui.Style { bg: .Some(if line.found { ui.Color.mix_srgb(t.raised, t.accent, 0.16) } else { ui.Color.clear() }), pad: ui.Insets.xy(16.0, 12.0) })
+    v.col("row-${key}", ui.Box { style, gap: 8.0 }) { mut v =>
+        v.row("line", ui.Box { align: .Center, gap: 16.0 }) { mut v =>
+            if line.press is .Some(action) { v.on_click(action.clone()); v.describe_label(line.name) }
+            v.col("texts", ui.Box { gap: 2.0 }) { mut v =>
+                let color = if line.why.is_empty() { t.ink } else { t.muted }
+                if line.more.is_empty() { line_text(mut v, "name", line.name, .Fill, color, 15.0, FACE_REGULAR, 20.0) }
+                else {
+                    v.row("first", ui.Box { h: .Fixed(20.0), align: .Center, gap: 6.0 }) { mut v =>
+                        line_text(mut v, "name", line.name, .Hug, color, 15.0, FACE_REGULAR, 20.0)
+                        v.row("info", ui.Box { w: .Fixed(14.0), h: .Fixed(14.0) }) { mut v =>
+                            v.on_click(.Options(.More(line.name.clone())))
+                            v.describe_label(if line.open { "Show less" } else { "Show more" })
+                            icon(mut v, "mark", .Info, 14.0, if line.open { t.ink } else { t.muted })
+                        }
+                    }
+                }
+                let words = if line.why.is_empty() { line.hint.clone() } else { line.why.clone() }
+                if !words.is_empty() { body_text(mut v, "hint", words, t.muted, 13.0, 17.0) }
+            }
+            v.row("tail", ui.Box { w: .Hug, align: .Center, gap: 8.0 }) { mut v => tail(mut v) }
         }
-        v.row("tail", ui.Box { w: .Hug, align: .Center, gap: 8.0 }) { mut v => tail(mut v) }
+        if line.open { body_text(mut v, "more", line.more, t.muted, 13.0, 17.0) }
+        below(mut v)
     }
 }
 
@@ -60,10 +84,12 @@ pub fn toggle(mut v: ui.View<Action>, key: str, name: str, is_on: bool, usable: 
 pub const PICK_W: f32 = 200.0
 
 /// A box with the chosen value. A press opens its list, which `pick_list` draws over the page.
-pub fn pick_box(s: AppState, mut v: ui.View<Action>, key: str, name: str, shown: str, usable: bool, t: Chrome) {
+pub fn pick_box(s: AppState, mut v: ui.View<Action>, key: str, name: str, shown: str, usable: bool, t: Chrome) { wide_pick(s, mut v, key, name, shown, .Fixed(PICK_W), usable, t) }
+
+pub fn wide_pick(s: AppState, mut v: ui.View<Action>, key: str, name: str, shown: str, w: ui.Sizing, usable: bool, t: Chrome) {
     let open = s.options.drop.key == key && !key.is_empty()
     let style = v.style(ui.Style { bg: .Some(t.selected), hover_bg: .Some(if usable { ui.Color.mix_srgb(t.selected, t.ink, 0.04) } else { t.selected }), border: .Some(if open { t.accent } else { ui.Color.mix_srgb(t.selected, t.ink, 0.06) }), border_w: 1.0, radius: 4.0, pad: ui.Insets.xy(12.0, 0.0) })
-    v.row("pick", ui.Box { w: .Fixed(PICK_W), h: .Fixed(32.0), style, align: .Center, gap: 8.0 }) { mut v =>
+    v.row("pick", ui.Box { w, h: .Fixed(32.0), style, align: .Center, gap: 8.0 }) { mut v =>
         if usable {
             v.on_input_masked(ui.InputMask.of(.Down).with(.Key), |move event| {
                 let at = Drop { key: key.clone(), x: event.rect.x, y: event.rect.y, w: event.rect.w, h: event.rect.h }
@@ -76,32 +102,48 @@ pub fn pick_box(s: AppState, mut v: ui.View<Action>, key: str, name: str, shown:
     }
 }
 
-/// The list of the open box, under it, or over it where the window ends.
+/// The list of the open box.
 pub fn pick_list(s: AppState, t: Chrome, mut v: ui.View<Action>) {
     let at = s.options.drop
     if at.key.is_empty() { return }
+    if at.key == "theme-start" {
+        float_list(mut v, at, theme_starts(s), s.themes.editor.start, t, .Options(.Drop(Drop {})), |id| .Themes(.Start(id.clone())))
+        return
+    }
     for card in cards(s, s.options.section) {
         for entry in card.entries {
             if entry.key != at.key { continue }
             let .Choice(options) = entry.kind else { return }
-            let layer = v.style(ui.Style { overlay: true })
-            v.stack("pick-layer", ui.Box { h: .Fill, style: layer }) { mut v =>
-                backdrop(mut v, 0.0, .Options(.Drop(Drop {})))
-                let tall = std.num.min(320.0, options.len().to_f32() * 34.0 + 10.0)
-                let below = at.y + at.h + 4.0
-                let top = if below + tall > v.vp().h - 8.0 { std.num.max(8.0, at.y - 4.0 - tall) } else { below }
-                let place = v.style(ui.Style { blocks_input: false, pad: ui.Insets { left: at.x, top } })
-                v.col("pick-place", ui.Box { h: .Fill, style: place }) { mut v =>
-                    let panel = v.style(ui.Style { overlay: true, bg: .Some(t.menu), border: .Some(t.edge), border_w: 1.0, radius: 8.0, pad: ui.Insets.all(6.0), clip_children: true, shadow_blur: 24.0, shadow_dy: 8.0, shadow_alpha: 0.5 })
-                    v.scroll("pick-list", ui.Box { w: .Fixed(at.w), h: .Fixed(tall + 2.0), style: panel }) { mut v =>
-                        v.col("pick-rows", ui.Box { gap: 2.0 }) { mut v =>
-                            let value = preference(s, entry.key, entry.initial)
-                            for i in 0..options.len() { pick_row(mut v, "option-${i}", options[i].1, options[i].0 == value, t, .Pref(entry.key.clone(), options[i].0.clone())) }
-                        }
-                    }
-                }
-            }
+            float_list(mut v, at, options, preference(s, entry.key, entry.initial), t, .Options(.Drop(Drop {})), |id| .Pref(entry.key.clone(), id.clone()))
             return
+        }
+    }
+}
+
+/// A list under `at`, or over it where the window ends.
+fn float_list(mut v: ui.View<Action>, at: Drop, options: Vec<(str, str)>, value: str, t: Chrome, move close: Action, send: |str| -> Action) {
+    let tall = std.num.min(320.0, options.len().to_f32() * 34.0 + 10.0)
+    float_panel(mut v, at, at.w, tall + 2.0, t, move close) { mut v =>
+        v.scroll("pick-list", ui.Box { h: .Fixed(tall) }) { mut v =>
+            v.col("pick-rows", ui.Box { gap: 2.0 }) { mut v =>
+                for i in 0..options.len() { pick_row(mut v, "option-${i}", options[i].1, options[i].0 == value, t, send(options[i].0)) }
+            }
+        }
+    }
+}
+
+/// A panel anchored to a control, over the page.
+pub fn float_panel(mut v: ui.View<Action>, at: Drop, w: f32, h: f32, t: Chrome, move close: Action, body: |mut ui.View<Action>| -> ()) {
+    let layer = v.style(ui.Style { overlay: true })
+    v.stack("pick-layer", ui.Box { h: .Fill, style: layer }) { mut v =>
+        backdrop(mut v, 0.0, move close)
+        let below = at.y + at.h + 4.0
+        let top = if below + h > v.vp().h - 8.0 { std.num.max(8.0, at.y - 4.0 - h) } else { below }
+        let left = std.num.max(8.0, std.num.min(at.x, v.vp().w - w - 8.0))
+        let place = v.style(ui.Style { blocks_input: false, pad: ui.Insets { left, top } })
+        v.col("pick-place", ui.Box { h: .Fill, style: place }) { mut v =>
+            let panel = v.style(ui.Style { overlay: true, bg: .Some(t.menu), border: .Some(t.edge), border_w: 1.0, radius: 8.0, pad: ui.Insets.all(6.0), clip_children: true, shadow_blur: 24.0, shadow_dy: 8.0, shadow_alpha: 0.5 })
+            v.col("pick-panel", ui.Box { w: .Fixed(w), h: .Fixed(h), style: panel }) { mut v => body(mut v) }
         }
     }
 }
@@ -127,47 +169,79 @@ pub fn stepped(at: f32, low: i64, high: i64, step: i64) -> i64 {
     std.num.min(high, low + (share * steps).round().to_i64() * step)
 }
 
-fn slider_bar(mut v: ui.View<Action>, key: str, name: str, value: i64, low: i64, high: i64, step: i64, unit: str, usable: bool, t: Chrome, send: |i64| -> Action) {
-    let share = std.num.clamp((value - low).to_f32() / std.num.max(1i64, high - low).to_f32(), 0.0, 1.0)
+fn part_of(at: i64, low: i64, high: i64) -> f32 { std.num.clamp((at - low).to_f32() / std.num.max(1i64, high - low).to_f32(), 0.0, 1.0) }
+
+/// A bar as wide as the row, with its marks and their values under it.
+fn slider_bar(mut v: ui.View<Action>, name: str, value: i64, low: i64, high: i64, step: i64, unit: str, marks: Vec<i64>, usable: bool, w: f32, t: Chrome, send: |i64| -> Action) {
+    let share = part_of(value, low, high)
+    // The knob stays inside the bar at both ends.
+    let run = w - 14.0
     let clear = v.style(ui.Style { bg: .Some(ui.Color.clear()) })
-    v.stack(key, ui.Box { w: .Fixed(SLIDER_W), h: .Fixed(24.0), style: clear }) { mut v =>
-        let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(0.0, 10.0, SLIDER_W, 4.0), fill: t.button, radius: 2.0 })
-        let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(0.0, 10.0, SLIDER_W * share, 4.0), fill: if usable { t.accent } else { t.button }, radius: 2.0 })
-        let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new((SLIDER_W - 14.0) * share, 5.0, 14.0, 14.0), fill: if usable { t.ink } else { t.faint }, radius: 7.0 })
+    v.stack("slider", ui.Box { w: .Fixed(w), h: .Fixed(20.0), style: clear }) { mut v =>
+        let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(0.0, 8.0, w, 4.0), fill: t.button, radius: 2.0 })
+        let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(0.0, 8.0, 7.0 + run * share, 4.0), fill: if usable { t.accent } else { t.button }, radius: 2.0 })
+        for mark in marks { let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(6.0 + run * part_of(mark, low, high), 5.0, 2.0, 10.0), fill: t.dim, radius: 1.0 }) }
+        let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(run * share, 3.0, 14.0, 14.0), fill: if usable { t.ink } else { t.faint }, radius: 7.0 })
         v.describe_label("${name}: ${value}${unit}")
         if usable {
             v.on_drag(|event| {
                 if event.kind is .Cancel { return .None }
-                let next = stepped((event.x - event.rect.x) / std.num.max(1.0, event.rect.w), low, high, step)
+                let next = stepped((event.x - event.rect.x - 7.0) / std.num.max(1.0, event.rect.w - 14.0), low, high, step)
                 if next == value { .None } else { .Some(send(next)) }
             })
         }
     }
-    line_text(mut v, "value", "${value}${unit}", .Fixed(52.0), if usable { t.ink } else { t.muted }, 13.0, FACE_MEDIUM, 18.0)
+    if marks.is_empty() { return }
+    v.stack("marks", ui.Box { w: .Fixed(w), h: .Fixed(16.0) }) { mut v =>
+        for i in 0..marks.len() {
+            let left = std.num.clamp(7.0 + run * part_of(marks[i], low, high) - 24.0, -8.0, w - 40.0)
+            let place = v.style(ui.Style { pad: ui.Insets { left: std.num.max(0.0, left) } })
+            v.row("mark-${i}", ui.Box { style: place, justify: .Start }) { mut v =>
+                v.row("cell", ui.Box { w: .Fixed(if left < 0.0 { 40.0 } else { 48.0 }), justify: if left < 0.0 { .Start } else if left >= w - 40.0 { .End } else { .Center } }) { mut v => line_text(mut v, "text", "${marks[i]}${unit}", .Hug, t.muted, 12.0, FACE_REGULAR, 16.0) }
+            }
+        }
+    }
+}
+
+fn entry_line(s: AppState, entry: Entry, first: bool) -> FormLine {
+    FormLine {
+        name: entry.name.clone(), hint: entry.hint.clone(), why: entry.off.clone(), first, more: entry.more.clone(),
+        open: !entry.more.is_empty() && s.options.more == entry.name, found: !s.options.found.is_empty() && s.options.found == entry.name,
+    }
 }
 
 /// A setting of the catalog.
 pub fn entry_row(s: AppState, entry: Entry, place: str, first: bool, t: Chrome, mut v: ui.View<Action>) {
     let usable = entry.off.is_empty()
     let value = if entry.key.is_empty() { entry.initial.clone() } else { preference(s, entry.key, entry.initial) }
-    let found = !s.options.found.is_empty() && s.options.found == entry.name
+    let line = entry_line(s, entry, first)
     match entry.kind {
         .Switch => {
-            let is_on = value == "1"
+            let is_on = if entry.key.is_empty() { false } else { preference(s, entry.key, if starts_on(entry.key) { "1" } else { "0" }) == "1" }
             let action: Action = if entry.key == "autostart" { .Options(.Autostart) } else { .Pref(entry.key.clone(), if is_on { "0" } else { "1" }) }
-            form_line(mut v, place, entry.name, entry.hint, entry.off, first, found, if usable { .Some(action.clone()) } else { .None }, t) { mut v => toggle(mut v, "switch", entry.name, is_on, usable, t, action.clone()) }
+            if usable { line.press = .Some(action.clone()) }
+            form_line(mut v, place, line, t, |mut v| toggle(mut v, "switch", entry.name, is_on, usable, t, action.clone()), |mut _v| ())
         }
-        .Range { low, high, step, unit } => form_line(mut v, place, entry.name, entry.hint, entry.off, first, found, .None, t) { mut v =>
+        .Range { low, high, step, unit, marks } => {
             let number = std.num.parse_i64(value) catch { _ => low }
-            slider_bar(mut v, "slider", entry.name, number, low, high, step, unit, usable, t, |next| .Pref(entry.key.clone(), "${next}"))
+            let w = page_room(mut v, 696.0) - 34.0
+            form_line(mut v, place, line, t, |mut v| line_text(mut v, "value", "${number}${unit}", .Hug, if usable { t.ink } else { t.muted }, 13.0, FACE_MEDIUM, 18.0)) { mut v =>
+                slider_bar(mut v, entry.name, number, low, high, step, unit, marks, usable, w, t, |next| .Pref(entry.key.clone(), "${next}"))
+            }
         }
-        .Press(text, action) => form_line(mut v, place, entry.name, entry.hint, entry.off, first, found, .None, t) { mut v => push_button(mut v, "press", text, .Plain, .Hug, 28.0, .None, usable, t, action.clone()) }
-        .Note => form_line(mut v, place, entry.name, entry.hint, entry.off, first, found, .None, t) { mut v => v.spacer("none", .Fixed(1.0), .Fixed(1.0)) }
-        .Text(hint) => form_line(mut v, place, entry.name, entry.hint, entry.off, first, found, .None, t) { mut v => small_field(mut v, "field", hint, value, PICK_W, t, |move text| .Pref(entry.key.clone(), move text)) }
-        .Choice(options) => form_line(mut v, place, entry.name, entry.hint, entry.off, first, found, .None, t) { mut v =>
+        .Press(text, action) => form_line(mut v, place, line, t, |mut v| push_button(mut v, "press", text, .Plain, .Hug, 28.0, .None, usable, t, action.clone()), |mut _v| ())
+        .Note => form_line(mut v, place, line, t, |mut _v| (), |mut _v| ())
+        .Text(hint) => form_line(mut v, place, line, t, |mut v| small_field(mut v, "field", hint, value, PICK_W, t, |move text| .Pref(entry.key.clone(), move text)), |mut _v| ())
+        .Sides(options) => {
+            let names: Vec<str> = []
+            let chosen: u64 = 0
+            for i in 0..options.len() { names.push(options[i].1.clone()); if options[i].0 == value { chosen = i } }
+            form_line(mut v, place, line, t, |mut v| segments(mut v, "sides", names, chosen, t, |i| .Pref(entry.key.clone(), options[i].0.clone())), |mut _v| ())
+        }
+        .Choice(options) => {
             let shown = ""
             for (id, name) in options { if id == value { shown = name.clone() } }
-            pick_box(s, mut v, entry.key, entry.name, shown, usable, t)
+            form_line(mut v, place, line, t, |mut v| pick_box(s, mut v, entry.key, entry.name, shown, usable, t), |mut _v| ())
         }
     }
 }

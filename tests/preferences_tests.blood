@@ -12,14 +12,14 @@ test "local UI restores settings drafts and sent messages from a temporary SQLit
             update(mut s, .Draft("**Hola**"), mut effects)?
             update(mut s, .Send, mut effects)?
             update(mut s, .Draft("Siguiente mensaje"), mut effects)?
-            update(mut s, .Theme(8), mut effects)?
+            update(mut s, .Themes(.Choose("tokyo-night")), mut effects)?
             assert s.draft == "Siguiente mensaje"
             assert s.rows[s.rows.len() - 1].content == "**Hola**"
         }
         provide { sql.sqlite.Open(path, .{}) } {
             prepare_local()?
             let s = initial_state()?
-            assert preference(s, "theme", "") == "8"
+            assert preference(s, "theme", "") == "tokyo-night"
             assert s.draft == "Siguiente mensaje"
             assert s.rows[s.rows.len() - 1].content == "**Hola**"
         }

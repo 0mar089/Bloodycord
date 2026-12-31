@@ -106,6 +106,7 @@ pub fn initial_state() -> AppState needs { sql.Db } fails { sql.Error } {
     let s = AppState { servers: [], channels: [] }
     refresh_navigation(mut s)?
     s.prefs = sql"SELECT key,value FROM ui_preferences ORDER BY key".query_as<Preference>()?
+    load_themes(mut s)?
     let initial = std.num.parse_i64(preference(s, "channel", "1")) catch { _ => 1i64 }
     select_channel(mut s, if channel_kind(s, initial) == "" { 1i64 } else { initial })?
     s.history.push(s.channel)

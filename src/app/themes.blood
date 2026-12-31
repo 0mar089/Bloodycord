@@ -1,0 +1,557 @@
+/// Themes: the chosen one, those made here, their editor and their files.
+/// Ported from Yapfast (yapfast-core: theme.rs; yapfast-iced: settings/appearance.rs), GPL-3.0-or-later.
+/// See THIRD-PARTY-NOTICES.md.
+namespace bloodycord
+
+pub struct OwnTheme { pub id: i64, pub name: str, pub base: str, pub skin: Skin }
+
+pub struct ThemeEditor {
+    pub open: bool = false,
+    /// The theme being changed, or zero for a new one.
+    pub id: i64 = 0,
+    pub base: str = DEFAULT_THEME,
+    pub skin: Skin = BONFIRE,
+    pub name: str = "",
+    /// What each color's box says, which may not be a color yet.
+    pub words: Vec<str> = [],
+    pub start: str = DEFAULT_THEME,
+    pub sure: bool = false,
+    pub picker: Option<u64> = .None,
+    pub at: Drop = Drop {},
+    /// Hue in degrees, saturation and value.
+    pub hsv: Hsv = Hsv {},
+}
+
+@derive(Copy, Eq)
+pub struct Hsv { pub h: f32 = 0.0, pub s: f32 = 0.0, pub v: f32 = 0.0 }
+
+pub enum ThemeAct {
+    Choose(str), Filter(u64), Tab(u64), ImportMenu(Drop), New, Edit(i64), Start(str), Color(u64, str), Picker(Option<u64>, Drop), Hsv(Hsv),
+    Dark, Name(str), Save, Cancel, Delete, Import, Paste, Pasted(str), Export, CopyFile,
+    /// Asks GitHub for the public list, and for the theme at an address of github.com.
+    Browse, Listed(str), Address(str), Fetch(str), Fetched(str), Failed(str),
+}
+
+/// Work for the thread that opens the desktop's file dialogs.
+pub enum ThemeJob { Open, Keep { name: str, text: str }, Catalog, Package(str) }
+
+/// A theme of the public list.
+pub struct Listing { pub name: str, pub author: str, pub about: str, pub address: str, pub light: bool, pub dark: bool }
+
+pub struct ThemePage {
+    /// All, dark or light.
+    pub filter: u64 = 0,
+    pub tab: u64 = 0,
+    pub menu: Drop = Drop {},
+    pub note: str = "",
+    pub wrong: bool = false,
+    pub editor: ThemeEditor = ThemeEditor {},
+    pub job: Option<ThemeJob> = .None,
+    pub listings: Vec<Listing> = [],
+    pub address: str = "",
+    pub busy: bool = false,
+}
+
+/// `#rrggbb`, with or without the mark, as 0xRRGGBB.
+pub fn parse_hex(source: str) -> Option<u32> {
+    let text = if source.starts_with("#") { source.clone() } else { "#${source}" }
+    if text.len() != 7 { return .None }
+    if parse_color(text) is .Some(color) { .Some(color >> 8) } else { .None }
+}
+
+fn mixed(a: u32, b: u32, share: f32) -> u32 {
+    let out: u32 = 0
+    for shift in [16u32, 8, 0] {
+        let from = ((a >> shift) & 0xff).to_f32()
+        let to = ((b >> shift) & 0xff).to_f32()
+        out = out | ((from + (to - from) * share).round().to_u32() << shift)
+    }
+    out
+}
+
+/// The skin of a theme that names only three colors.
+fn mixed_skin(chat: u32, side: u32, accent: u32, dark: bool) -> Skin {
+    let ink: u32 = if dark { 0xf0ecf3 } else { 0x251f2b }
+    let end: u32 = if dark { 0x000000 } else { 0xffffff }
+    let rail = mixed(chat, end, 0.36)
+    let raised = mixed(chat, ink, 0.075)
+    let soft = mixed(chat, ink, 0.62)
+    let c: [u32; 44] = [0u32; 44]
+    c[C_RAIL] = rail
+    c[C_SIDEBAR] = side
+    c[C_PANEL] = side
+    c[C_CHAT] = chat
+    c[C_STAGE] = chat
+    c[C_RAISED] = raised
+    c[C_FIELD] = raised
+    c[C_SUNKEN] = rail
+    c[C_HOVER] = mixed(side, ink, 0.07)
+    c[C_ACTIVE] = mixed(side, ink, 0.14)
+    c[C_ROW_HOVER] = mixed(chat, rail, 0.18)
+    c[C_LINE] = mixed(raised, ink, 0.1)
+    c[C_EDGE] = mixed(chat, ink, 0.13)
+    c[C_OUTLINE] = mixed(side, ink, 0.08)
+    c[C_OUTLINE_CHAT] = mixed(chat, rail, 0.8)
+    c[C_OUTLINE_FIELD] = mixed(chat, ink, 0.1)
+    c[C_TEXT] = ink
+    c[C_SECONDARY] = mixed(chat, ink, 0.72)
+    c[C_MUTED] = soft
+    c[C_FAINT] = mixed(chat, ink, 0.4)
+    c[C_ACCENT] = accent
+    c[C_ACCENT_HOVER] = mixed(accent, 0x000000, 0.18)
+    c[C_ON_ACCENT] = if dark && (accent & 0xff00) > 0x9000 { 0x16161b } else { 0xffffff }
+    c[C_DANGER] = 0xd22d39
+    c[C_DANGER_HOVER] = 0xa9232e
+    c[C_ON_DANGER] = 0xffffff
+    c[C_MENTION_DIRECT] = 0xd22d39
+    c[C_MENTION_EVERYONE] = 0x5865f2
+    c[C_MENTION_ROLE] = 0x2a666e
+    c[C_MENTION_LOW] = 0x4e5058
+    c[C_ON_MENTION] = 0xffffff
+    c[C_LIVE] = 0x23a55a
+    c[C_LOUD] = 0xf0b232
+    c[C_LINK] = if dark { 0x4d96ee } else { 0x006ce7 }
+    c[C_BUTTON_DEFAULT] = mixed(chat, ink, 0.2)
+    c[C_BUTTON_DEFAULT_HOVER] = mixed(chat, ink, 0.3)
+    c[C_OVERLAY] = 0xffffff
+    c[C_REPLY_SPINE] = mixed(chat, ink, 0.3)
+    c[C_TOOLTIP] = mixed(rail, end, 0.3)
+    c[C_AVATAR] = 0x6b7280
+    for i in 0..C_PILL { c[i] = (c[i] << 8) | 0xff }
+    c[C_ACCENT_SOFT] = (accent << 8) | 0x26
+    c[C_SHIMMER] = 0xffffff10
+    Skin { dark, colors: c }
+}
+
+pub fn skin_of(p: Palette) -> Skin {
+    match p.paint {
+        .Whole(skin) => skin
+        .Mixed { chat, side, accent, dark } => mixed_skin(chat, side, accent, dark)
+    }
+}
+
+/// A color as it is drawn: "pill" and "header" follow the text and the chat until they have their own.
+pub fn skin_color(skin: Skin, i: u64) -> u32 {
+    let own = skin.colors[i]
+    if own != 0 { own } else if i == C_PILL { skin.colors[C_TEXT] } else if i == C_HEADER { skin.colors[C_CHAT] } else { own }
+}
+
+pub fn shade(skin: Skin, i: u64) -> ui.Color { tint(skin_color(skin, i)) }
+
+pub fn tint(value: u32) -> ui.Color { ui.Color.from_rgb(value >> 8, (value & 0xff).to_f32() / 255.0) }
+
+/// `#rgb`, `#rrggbb` or `#rrggbbaa`, as 0xRRGGBBAA.
+pub fn parse_color(source: str) -> Option<u32> {
+    let text = source.trim()
+    if !text.starts_with("#") { return .None }
+    let count = text.len() - 1
+    if count != 3 && count != 6 && count != 8 { return .None }
+    let out: u32 = 0
+    for i in 1..text.len() {
+        let c = text.byte(i).to_u32()
+        let n = if c >= 48 && c <= 57 { c - 48 }
+            else if c >= 65 && c <= 70 { c - 55 }
+            else if c >= 97 && c <= 102 { c - 87 }
+            else { return .None }
+        out = (out << 4) | n
+        if count == 3 { out = (out << 4) | n }
+    }
+    .Some(if count == 8 { out } else { (out << 8) | 0xff })
+}
+
+const DIGITS: str = "0123456789abcdef"
+
+pub fn color_text(value: u32) -> str {
+    let out = "#"
+    let count = if (value & 0xff) == 0xff { 6u32 } else { 8u32 }
+    for i in 0u32..count {
+        let at = ((value >> (28 - i * 4)) & 0xf).to_u64()
+        out = "${out}${DIGITS[at..at + 1]}"
+    }
+    move out
+}
+
+pub fn to_hsv(value: u32) -> Hsv {
+    let r = ((value >> 24) & 0xff).to_f32() / 255.0
+    let g = ((value >> 16) & 0xff).to_f32() / 255.0
+    let b = ((value >> 8) & 0xff).to_f32() / 255.0
+    let most = std.num.max(r, std.num.max(g, b))
+    let spread = most - std.num.min(r, std.num.min(g, b))
+    let h: f32 = if spread <= 0.0 { 0.0 }
+        else if most == r { (g - b) / spread + (if g < b { 6.0 } else { 0.0 }) }
+        else if most == g { (b - r) / spread + 2.0 }
+        else { (r - g) / spread + 4.0 }
+    Hsv { h: h * 60.0, s: if most <= 0.0 { 0.0 } else { spread / most }, v: most }
+}
+
+/// Opaque, as 0xRRGGBBAA.
+pub fn from_hsv(c: Hsv) -> u32 {
+    let out: u32 = 0
+    for turn in [5.0f32, 3.0, 1.0] {
+        let k = turn + c.h / 60.0
+        if k >= 6.0 { k = k - 6.0 }
+        let part = std.num.clamp(std.num.min(k, 4.0 - k), 0.0, 1.0)
+        out = (out << 8) | ((c.v - c.v * c.s * part) * 255.0).round().to_u32()
+    }
+    (out << 8) | 0xff
+}
+
+pub fn built_in(id: str) -> Option<u64> {
+    for i in 0..PALETTES.len() { if PALETTES[i].id == id { return .Some(i) } }
+    .None
+}
+
+/// The id of the chosen theme. Older versions saved its place in the list.
+pub fn theme_id(s: AppState) -> str {
+    let saved = preference(s, "theme", DEFAULT_THEME)
+    let place = std.num.parse_u64(saved) catch { _ => return saved }
+    if place < PALETTES.len() { PALETTES[place].id.clone() } else { DEFAULT_THEME.clone() }
+}
+
+pub fn own_theme(s: AppState, id: str) -> Option<u64> {
+    for i in 0..s.own_themes.len() { if "own:${s.own_themes[i].id}" == id { return .Some(i) } }
+    .None
+}
+
+pub fn theme_name(s: AppState, id: str) -> str {
+    if own_theme(s, id) is .Some(i) { return s.own_themes[i].name.clone() }
+    PALETTES[built_in(id) ?? 1].name.clone()
+}
+
+fn skin_named(s: AppState, id: str) -> Skin {
+    if own_theme(s, id) is .Some(i) { return s.own_themes[i].skin }
+    skin_of(PALETTES[built_in(id) ?? 1])
+}
+
+/// What the window is drawn with: the theme in the editor, or the chosen one.
+pub fn skin(s: AppState) -> Skin {
+    if s.themes.editor.open { return s.themes.editor.skin }
+    skin_named(s, theme_id(s))
+}
+
+const THEME_FORMAT: str = "yapfast-theme"
+const THEME_FILE_LIMIT: u64 = 65_536
+
+/// Yapfast's own format, so that a theme moves between both programs.
+pub fn theme_file(name: str, base: str, skin: Skin) -> str {
+    let body = ""
+    for i in 0..COLOR_NAMES.len() { if skin.colors[i] != 0 { body = "${body}${if body.is_empty() { "" } else { ",\n" }}    \"${COLOR_NAMES[i]}\": \"${color_text(skin.colors[i])}\"" } }
+    "{\n  \"format\": \"${THEME_FORMAT}\",\n  \"version\": 1,\n  \"name\": ${std.json.encode(name)},\n  \"base\": ${std.json.encode(base)},\n  \"dark\": ${if skin.dark { "true" } else { "false" }},\n  \"colours\": {\n${body}\n  }\n}\n"
+}
+
+pub struct ThemeFile { pub name: str, pub base: str, pub skin: Skin, pub skipped: u64 = 0 }
+
+pub fn read_theme(text: str) -> Result<ThemeFile, str> {
+    if text.len() > THEME_FILE_LIMIT { return .Err("That is too large to be a theme.") }
+    let found = parse_theme(text) catch { _ => return .Err("That is not a theme.") }
+    move found
+}
+
+fn parse_theme(text: str) -> Result<ThemeFile, str> fails { std.json.Bad } {
+    let bytes = std.bytes.of_str(text)
+    let c = std.json.Cursor.new(bytes.view_of())
+    if (c.opt_str("format")? ?? "") != THEME_FORMAT { return .Err("That is not a theme.") }
+    if c.i64_or("version", 0)? > 1 { return .Err("That theme was made by a newer version.") }
+    let base = c.opt_str("base")? ?? ""
+    let from = built_in(base) ?? built_in("yap") ?? 0
+    let skin = skin_of(PALETTES[from])
+    skin.dark = c.bool_or("dark", skin.dark)?
+    let known: u64 = 0
+    let skipped: u64 = 0
+    let .Some(colors) = c.opt_field("colours")? else { return .Err("That theme names no colors that Bloodycord knows.") }
+    for i in 0..COLOR_NAMES.len() {
+        let .Some(value) = colors.opt_str(COLOR_NAMES[i])? else { continue }
+        if i < C_PILL { known += 1 }
+        if parse_color(value) is .Some(color) { skin.colors[i] = color } else { skipped += 1 }
+    }
+    if known == 0 { return .Err("That theme names no colors that Bloodycord knows.") }
+    let name = clip_text(one_line(c.opt_str("name")? ?? ""), 48)
+    .Ok(ThemeFile { name: if name.is_empty() { "Imported theme" } else { name }, base: PALETTES[from].id.clone(), skin, skipped })
+}
+
+fn one_line(text: str) -> str { text.replace("\n", " ").replace("\r", " ").replace("\t", " ").trim().clone() }
+
+/// Reads the themes made here, and turns the two colors that older versions let people change into one.
+pub fn load_themes(mut s: AppState) needs { sql.Db } fails { sql.Error } {
+    s.own_themes.clear()
+    for pref in s.prefs {
+        if !pref.key.starts_with("own_theme:") || pref.value.is_empty() { continue }
+        let id = std.num.parse_i64(pref.key[10..]) catch { _ => continue }
+        if read_theme(pref.value) is .Ok(file) { s.own_themes.push(OwnTheme { id, name: file.name.clone(), base: file.base.clone(), skin: file.skin }) }
+    }
+    if !enabled(s, "custom_theme") { return }
+    save_pref(mut s, "custom_theme", "0")?
+    let from = theme_id(s)
+    let skin = skin_named(s, from)
+    let changed = false
+    if parse_color(preference(s, "accent", "")) is .Some(color) { skin.colors[C_ACCENT] = color; changed = true }
+    if parse_color(preference(s, "background", "")) is .Some(color) { skin.colors[C_CHAT] = color; changed = true }
+    if changed { keep_theme(mut s, 0, "Own colors", from, skin)? }
+}
+
+/// Saves a theme and applies it. A zero makes a new one.
+fn keep_theme(mut s: AppState, id: i64, name: str, base: str, skin: Skin) needs { sql.Db } fails { sql.Error } {
+    let place = id
+    if place == 0 {
+        for theme in s.own_themes { place = std.num.max(place, theme.id) }
+        place += 1
+    }
+    let known = built_in(base) is .Some(_)
+    let from = if known { base.clone() } else { DEFAULT_THEME.clone() }
+    save_pref(mut s, "own_theme:${place}", theme_file(name, from, skin))?
+    let fresh = OwnTheme { id: place, name: name.clone(), base: move from, skin }
+    let at: Option<u64> = .None
+    for i in 0..s.own_themes.len() { if s.own_themes[i].id == place { at = .Some(i) } }
+    if at is .Some(i) { s.own_themes[i] = move fresh } else { s.own_themes.push(move fresh) }
+    choose_theme(mut s, "own:${place}")?
+}
+
+pub fn choose_theme(mut s: AppState, id: str) needs { sql.Db } fails { sql.Error } {
+    let before = theme_id(s)
+    if before != id { save_pref(mut s, "previous_theme", before)? }
+    save_pref(mut s, "theme", id)?
+}
+
+fn edit_theme(mut s: AppState, id: i64, base: str, start: str, name: str, skin: Skin) {
+    let words: Vec<str> = []
+    for i in 0..COLOR_NAMES.len() { words.push(color_text(skin_color(skin, i))) }
+    s.themes.editor = ThemeEditor { open: true, id, base: base.clone(), skin, name: name.clone(), words: move words, start: start.clone() }
+    s.themes.note = ""
+    s.themes.tab = 3
+    s.options.section = .Themes
+}
+
+pub fn theme_ready(editor: ThemeEditor) -> bool {
+    for word in editor.words { if parse_color(word) is .None { return false } }
+    true
+}
+
+fn paint_part(mut editor: ThemeEditor, i: u64, color: u32) {
+    editor.skin.colors[i] = color
+    // Those that follow another color say its new value.
+    for part in [C_PILL, C_HEADER] { if editor.skin.colors[part] == 0 { editor.words[part] = color_text(skin_color(editor.skin, part)) } }
+}
+
+fn new_theme(mut s: AppState, from: str) {
+    let base = if own_theme(s, from) is .Some(i) { s.own_themes[i].base.clone() } else { from.clone() }
+    let name = theme_name(s, from)
+    edit_theme(mut s, 0, base, from, "${name} copy", skin_named(s, from))
+}
+
+fn say_theme(mut s: AppState, note: str, wrong: bool) { s.themes.note = note.clone(); s.themes.wrong = wrong }
+
+fn import_theme(mut s: AppState, text: str) needs { sql.Db } fails { sql.Error } {
+    if s.themes.editor.open { say_theme(mut s, "Save or cancel the theme that you are changing first.", true); return }
+    match read_theme(text) {
+        .Err(why) => say_theme(mut s, why, true)
+        .Ok(file) => {
+            keep_theme(mut s, 0, file.name, file.base, file.skin)?
+            let more = if file.skipped == 0 { "" } else if file.skipped == 1 { " One color in the file isn't a color, so it uses the base theme's." } else { " ${file.skipped} colors in the file aren't colors, so it uses the base theme's." }
+            say_theme(mut s, "Imported ${file.name}.${more}", false)
+        }
+    }
+}
+
+pub fn change_themes(mut s: AppState, move act: ThemeAct) needs { sql.Db } fails { sql.Error } {
+    s.themes.menu = Drop {}
+    s.options.drop = Drop {}
+    match move act {
+        .Choose(id) => { choose_theme(mut s, id)?; s.themes.note = "" }
+        .Filter(which) => s.themes.filter = which
+        .Tab(which) => { s.themes.editor = ThemeEditor {}; s.themes.note = ""; s.themes.tab = which }
+        .ImportMenu(at) => s.themes.menu = move at
+        .New => { let from = theme_id(s); new_theme(mut s, from) }
+        .Start(id) => {
+            let typed = s.themes.editor.name.clone()
+            let named = theme_name(s, s.themes.editor.start)
+            new_theme(mut s, id)
+            // A name that the person wrote stays.
+            if typed != "${named} copy" { s.themes.editor.name = move typed }
+        }
+        .Edit(id) => {
+            let .Some(i) = own_theme(s, "own:${id}") else { return }
+            let theme = s.own_themes[i].clone()
+            edit_theme(mut s, id, theme.base, "own:${id}", theme.name, theme.skin)
+        }
+        .Color(i, text) => {
+            if i >= s.themes.editor.words.len() { return }
+            if parse_color(text) is .Some(color) {
+                paint_part(mut s.themes.editor, i, color)
+                if s.themes.editor.picker == .Some(i) && from_hsv(s.themes.editor.hsv) != (color | 0xff) { s.themes.editor.hsv = to_hsv(color) }
+            }
+            s.themes.editor.words[i] = move text
+        }
+        .Picker(which, at) => {
+            s.themes.editor.picker = which
+            s.themes.editor.at = move at
+            if which is .Some(i) { s.themes.editor.hsv = to_hsv(skin_color(s.themes.editor.skin, i)) }
+        }
+        .Hsv(hsv) => {
+            let .Some(i) = s.themes.editor.picker else { return }
+            s.themes.editor.hsv = hsv
+            let color = (from_hsv(hsv) & 0xffffff00) | (skin_color(s.themes.editor.skin, i) & 0xff)
+            paint_part(mut s.themes.editor, i, color)
+            s.themes.editor.words[i] = color_text(color)
+        }
+        .Dark => s.themes.editor.skin.dark = !s.themes.editor.skin.dark
+        .Name(text) => s.themes.editor.name = clip_text(text, 48)
+        .Save => {
+            let editor = s.themes.editor.clone()
+            if !editor.open || !theme_ready(editor) { return }
+            let name = one_line(editor.name)
+            s.themes.editor = ThemeEditor {}
+            s.themes.note = ""
+            s.themes.tab = 0
+            keep_theme(mut s, editor.id, if name.is_empty() { "My theme" } else { name }, editor.base, editor.skin)?
+        }
+        .Cancel => { s.themes.editor = ThemeEditor {}; s.themes.note = ""; s.themes.tab = 0 }
+        .Delete => {
+            let gone = s.themes.editor.id
+            if gone == 0 { return }
+            if !s.themes.editor.sure { s.themes.editor.sure = true; return }
+            s.themes.editor = ThemeEditor {}
+            s.themes.tab = 0
+            if theme_id(s) == "own:${gone}" { save_pref(mut s, "theme", DEFAULT_THEME)? }
+            save_pref(mut s, "own_theme:${gone}", "")?
+            let left: Vec<OwnTheme> = []
+            for theme in s.own_themes { if theme.id != gone { left.push(theme.clone()) } }
+            s.own_themes = move left
+        }
+        .Import => s.themes.job = .Some(.Open)
+        // The desktop loop reads the clipboard and answers with its text.
+        .Paste => ()
+        .Pasted(text) => if text.trim().is_empty() { say_theme(mut s, "The clipboard holds no text.", true) } else { import_theme(mut s, text)? }
+        .Export => {
+            let editor = s.themes.editor.clone()
+            if editor.open && theme_ready(editor) { s.themes.job = .Some(.Keep { name: "${file_stem(editor.name)}.yapfast-theme.json", text: theme_file(editor.name, editor.base, editor.skin) }) }
+        }
+        .CopyFile => say_theme(mut s, "Copied the theme to the clipboard.", false)
+        .Browse => { s.themes.busy = true; s.themes.note = ""; s.themes.job = .Some(.Catalog) }
+        .Listed(text) => {
+            s.themes.busy = false
+            s.themes.listings = read_catalog(text) catch { _ => [] }
+            if s.themes.listings.is_empty() { say_theme(mut s, "The list of themes couldn't be read.", true) }
+        }
+        .Address(text) => s.themes.address = move text
+        .Fetch(address) => {
+            s.themes.note = ""
+            match package_address(address) {
+                .Some(page) => { s.themes.busy = true; s.themes.job = .Some(.Package(page)) }
+                .None => say_theme(mut s, "Themes come from public GitHub repositories, as https://github.com/owner/repository. That address isn't one.", true)
+            }
+        }
+        .Fetched(text) => {
+            s.themes.busy = false
+            match read_package(text) {
+                .Err(why) => say_theme(mut s, why, true)
+                .Ok(file) => {
+                    keep_theme(mut s, 0, file.name, file.base, file.skin)?
+                    s.themes.address = ""
+                    say_theme(mut s, "Added ${file.name} and applied it.", false)
+                }
+            }
+        }
+        .Failed(why) => { s.themes.busy = false; say_theme(mut s, why, true) }
+    }
+}
+
+/// Letters, digits, spaces, underscores and hyphens. Anything else becomes a hyphen.
+fn file_stem(name: str) -> str {
+    let out = ""
+    for i in 0..name.len() {
+        let c = name.byte(i)
+        let fine = c >= 128 || (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c == 32 || c == 45 || c == 95
+        if fine { continue }
+        return file_stem("${name[0..i]}-${name[i + 1..]}")
+    }
+    out = name.trim().clone()
+    if out.is_empty() { "theme" } else { move out }
+}
+
+/// The parts of a GitHub address are letters, digits, dots, hyphens and underscores.
+fn plain_part(part: str) -> bool {
+    if part.is_empty() || part == "." || part == ".." || part.starts_with("-") { return false }
+    for i in 0..part.len() {
+        let c = part.byte(i)
+        if !((c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c == 45 || c == 46 || c == 95) { return false }
+    }
+    true
+}
+
+/// Where the theme.json of `https://github.com/OWNER/REPOSITORY[/tree/COMMIT[/FOLDER]]` is.
+pub fn package_address(address: str) -> Option<str> {
+    let home = "https://github.com/"
+    if !address.starts_with(home) { return .None }
+    let whole = address[home.len()..address.len()].clone()
+    let path_only = whole.split("?")[0].clone()
+    let rest = path_only.split("#")[0].clone()
+    while rest.ends_with("/") { rest = rest[0..rest.len() - 1].clone() }
+    let parts = rest.split("/")
+    if parts.len() < 2 || (parts.len() > 2 && (parts[2] != "tree" || parts.len() < 4)) { return .None }
+    let name = if parts[1].ends_with(".git") { parts[1][0..parts[1].len() - 4].clone() } else { parts[1].clone() }
+    let path = "${parts[0]}/${name}/${if parts.len() > 3 { parts[3].clone() } else { "HEAD" }}"
+    for i in 4..std.num.max(4u64, parts.len()) { path = "${path}/${parts[i]}" }
+    for part in path.split("/") { if !plain_part(part) { return .None } }
+    .Some("https://raw.githubusercontent.com/${path}/theme.json")
+}
+
+fn read_catalog(text: str) -> Vec<Listing> fails { std.json.Bad } {
+    let bytes = std.bytes.of_str(text)
+    let c = std.json.Cursor.new(bytes.view_of())
+    let out: Vec<Listing> = []
+    if c.i64_or("version", 0)? != 1 { return out }
+    bloodycord.discord.each<std.json.Bad>(c, "themes") { item =>
+        let home = item.opt_str("repo")? ?? ""
+        let address = "${home}/tree/${item.opt_str("commit")? ?? "HEAD"}/${item.opt_str("path")? ?? ""}"
+        if out.len() < 200 && package_address(address) is .Some(_) {
+            out.push(Listing { name: item.opt_str("name")? ?? "", author: item.opt_str("author")? ?? "", about: item.opt_str("description")? ?? "", address, light: item.bool_or("light", false)?, dark: item.bool_or("dark", false)? })
+        }
+    }?
+    move out
+}
+
+/// The colors of a theme package. Its dark variant wins over the light one, as in Yapfast.
+pub fn read_package(text: str) -> Result<ThemeFile, str> {
+    let found = parse_package(text) catch { _ => return .Err("That is not a theme.") }
+    move found
+}
+
+/// A gradient stands for the color in its middle.
+fn package_color(value: str) -> Option<u32> {
+    if value.starts_with("#") { return parse_color(value) }
+    let stops: Vec<u32> = []
+    for part in value.replace("(", " ").replace(")", " ").replace(",", " ").split(" ") { if parse_color(part) is .Some(color) { stops.push(color) } }
+    if stops.is_empty() { .None } else { .Some(stops[stops.len() / 2]) }
+}
+
+fn parse_package(text: str) -> Result<ThemeFile, str> fails { std.json.Bad } {
+    let bytes = std.bytes.of_str(text)
+    let c = std.json.Cursor.new(bytes.view_of())
+    if c.i64_or("theme_api", 0)? != 1 { return .Err("That theme was made for another version.") }
+    let variants = c.opt_field("variants")?
+    let mode: Option<std.json.Cursor> = .None
+    let dark = true
+    if variants is .Some(both) {
+        mode = both.opt_field("dark")?
+        if mode is .None { mode = both.opt_field("light")?; dark = false }
+    }
+    let base = if mode is .Some(one) { one.opt_str("base")? ?? "" } else { "" }
+    let from = built_in(base) ?? built_in(if dark { "yap" } else { "lavender" }) ?? 0
+    let skin = skin_of(PALETTES[from])
+    skin.dark = dark
+    let known: u64 = 0
+    let skipped: u64 = 0
+    // Colors at the top hold for every variant, and a variant's own win.
+    for source in [c.opt_field("colours")?, if mode is .Some(one) { one.opt_field("colours")? } else { .None }] {
+        let .Some(colors) = source else { continue }
+        for i in 0..COLOR_NAMES.len() {
+            // A theme can't change the colors that warn.
+            if i == C_DANGER || i == C_DANGER_HOVER || i == C_ON_DANGER { continue }
+            let .Some(value) = colors.opt_str(COLOR_NAMES[i])? else { continue }
+            if package_color(value) is .Some(color) { skin.colors[i] = color; known += 1 } else { skipped += 1 }
+        }
+    }
+    if known == 0 { return .Err("That theme names no colors that Bloodycord knows.") }
+    let name = clip_text(one_line(c.opt_str("name")? ?? ""), 48)
+    .Ok(ThemeFile { name: if name.is_empty() { "Imported theme" } else { name }, base: PALETTES[from].id.clone(), skin, skipped })
+}

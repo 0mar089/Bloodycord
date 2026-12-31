@@ -1,16 +1,90 @@
 namespace bloodycord
 
 test "theme catalogue and strict color parsing" {
-    assert PALETTES.len() == 23
+    assert PALETTES.len() == 30
     assert PALETTES[21].name == "Ember"
     let s = AppState { servers: [], channels: [] }
-    let base = palette(s)
-    assert base.name == "Bonfire"
-    assert base.base == 0x1a1a1e && base.accent == 0x5865f2
+    assert theme_name(s, theme_id(s)) == "Bonfire"
     let t = chrome(s)
+    assert t.base == ui.Color.from_rgb(0x1a1a1e, 1.0) && t.accent == ui.Color.from_rgb(0x5865f2, 1.0)
     assert t.channel_read == ui.Color.from_rgb(0x81828a, 1.0) && t.channel_open == ui.Color.from_rgb(0xfbfbfb, 1.0)
     assert t.selected == ui.Color.from_rgb(0x2c2c30, 1.0) && t.danger == ui.Color.from_rgb(0xd22d39, 1.0)
     assert parse_hex("#FF778e") == .Some(0xff778eu32)
     assert parse_hex("black").is_none()
     assert parse_hex("#ff008x").is_none()
+    assert parse_color("#fa0") == .Some(0xffaa00ffu32) && parse_color(" #11223344 ") == .Some(0x11223344u32)
+    assert parse_color("fa0").is_none() && parse_color("#1234").is_none()
+    assert color_text(0x11223344) == "#11223344" && color_text(0x5865f2ff) == "#5865f2"
+}
+
+test "every built-in theme has its own id, and older choices keep their place" {
+    for i in 0..PALETTES.len() { assert built_in(PALETTES[i].id) == .Some(i) }
+    let s = AppState { servers: [], channels: [], prefs: [Preference { key: "theme", value: "8" }] }
+    assert theme_id(s) == "tokyo-night"
+}
+
+test "colors go to hue, saturation and value and back" {
+    for color in [0xff0000ffu32, 0x00ff00ff, 0x0000ffff, 0x5865f2ff, 0xfde2e4ff, 0x000000ff, 0xffffffff, 0x808080ff] { assert from_hsv(to_hsv(color)) == color }
+    assert to_hsv(0x00ff00ff) == Hsv { h: 120.0, s: 1.0, v: 1.0 }
+}
+
+test "a theme's file goes out and comes back, and a bad one is refused" {
+    let skin = skin_of(PALETTES[built_in("nord") ?? 0])
+    skin.colors[C_ACCENT] = 0x112233ff
+    skin.colors[C_PILL] = 0x44556677
+    let .Ok(back) = read_theme(theme_file("Mi \"tema\"", "nord", skin)) else { assert false; return }
+    assert back.name == "Mi \"tema\"" && back.base == "nord" && back.skin == skin && back.skipped == 0
+    // A color that is missing or wrong takes the base's.
+    let .Ok(part) = read_theme("{\"format\":\"yapfast-theme\",\"version\":1,\"name\":\"\",\"base\":\"nord\",\"colours\":{\"text\":\"#fff\",\"chat\":\"blue\",\"later\":\"#000\"}}") else { assert false; return }
+    assert part.name == "Imported theme" && part.skipped == 1 && part.skin.colors[C_TEXT] == 0xffffffff
+    assert part.skin.colors[C_CHAT] == skin_of(PALETTES[built_in("nord") ?? 0]).colors[C_CHAT]
+    for bad in ["", "[]", "{\"format\":\"other\"}", "{\"format\":\"yapfast-theme\",\"version\":2,\"colours\":{\"text\":\"#fff\"}}", "{\"format\":\"yapfast-theme\",\"version\":1,\"colours\":{}}"] { assert read_theme(bad) is .Err(_) }
+}
+
+test "theme packages give their dark colors, and only addresses of GitHub repositories are read" {
+    let text = "{\"theme_api\":1,\"name\":\"Day\",\"colours\":{\"text\":\"#010203\",\"danger\":\"#000000\"},\"variants\":{\"light\":{\"base\":\"lavender\"},\"dark\":{\"base\":\"yap\",\"colours\":{\"rail\":\"linear(180deg, #101010 0%, #202020 50%, #303030 100%)\"}}}}"
+    let .Ok(found) = read_package(text) else { assert false; return }
+    assert found.name == "Day" && found.skin.dark && found.skin.colors[C_RAIL] == 0x202020ff && found.skin.colors[C_TEXT] == 0x010203ff
+    assert found.skin.colors[C_DANGER] != 0x000000ff
+    assert package_address("https://github.com/a/b") == .Some("https://raw.githubusercontent.com/a/b/HEAD/theme.json")
+    assert package_address("https://github.com/a/b.git/tree/main/themes/one/") == .Some("https://raw.githubusercontent.com/a/b/main/themes/one/theme.json")
+    for bad in ["https://example.com/a/b", "https://github.com/a", "https://github.com/a/b/blob/main/x", "https://github.com/a/../b", "https://github.com/a/b/tree/main/../../x", "https://github.com/a/b/tree/"] { assert package_address(bad) is .None }
+}
+
+test "a theme made here is saved, applied, renamed and deleted, and older own colors become one" {
+    provide { std.sys.Host } {
+        let temp = std.r#test.TempDir.with_prefix("bloodycord-themes")?
+        defer std.r#test.TempDir.close_quiet(move temp)
+        let path = temp.join("cache.db")?
+        provide { sql.sqlite.Open(path, .{}) } {
+            prepare_local()?
+            let s = initial_state()?
+            let effects = ui.Cmds.new<Action>()
+            update(mut s, .Themes(.New), mut effects)?
+            assert s.themes.editor.name == "Bonfire copy"
+            update(mut s, .Themes(.Color(C_ACCENT, "#ff0000")), mut effects)?
+            // The window shows the change before it is saved.
+            assert chrome(s).accent == ui.Color.from_rgb(0xff0000, 1.0)
+            update(mut s, .Themes(.Color(C_CHAT, "nope")), mut effects)?
+            update(mut s, .Themes(.Save), mut effects)?
+            assert s.themes.editor.open && s.own_themes.is_empty()
+            update(mut s, .Themes(.Color(C_CHAT, "#000")), mut effects)?
+            update(mut s, .Themes(.Name("Rojo")), mut effects)?
+            update(mut s, .Themes(.Save), mut effects)?
+            assert !s.themes.editor.open && theme_id(s) == "own:1" && s.own_themes[0].name == "Rojo"
+            save_pref(mut s, "custom_theme", "1")?
+            save_pref(mut s, "accent", "#00ff00")?
+        }
+        provide { sql.sqlite.Open(path, .{}) } {
+            prepare_local()?
+            let s = initial_state()?
+            let effects = ui.Cmds.new<Action>()
+            assert s.own_themes.len() == 2 && theme_id(s) == "own:2" && chrome(s).accent == ui.Color.from_rgb(0x00ff00, 1.0)
+            update(mut s, .Themes(.Edit(2)), mut effects)?
+            update(mut s, .Themes(.Delete), mut effects)?
+            assert s.own_themes.len() == 2
+            update(mut s, .Themes(.Delete), mut effects)?
+            assert s.own_themes.len() == 1 && theme_id(s) == DEFAULT_THEME
+        }
+    }
 }

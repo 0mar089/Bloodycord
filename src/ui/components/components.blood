@@ -29,6 +29,9 @@ pub struct Chrome {
     pub sidebar: ui.Color,
     pub panel: ui.Color,
     pub rail: ui.Color,
+    pub header: ui.Color,
+    /// The mark at the rail's edge.
+    pub pill: ui.Color,
     pub raised: ui.Color,
     pub selected: ui.Color,
     pub popover: ui.Color,
@@ -69,7 +72,12 @@ pub struct Chrome {
     pub mention_bg: ui.Color,
     pub danger: ui.Color,
     pub danger_hover: ui.Color,
+    pub on_danger: ui.Color,
+    /// Counters of mentions.
+    pub badge: ui.Color,
+    pub on_badge: ui.Color,
     pub success: ui.Color,
+    pub dark: bool,
     pub motion: bool,
     pub size: f32,
 }
@@ -77,103 +85,61 @@ pub struct Chrome {
 fn rgb(value: u32) -> ui.Color { ui.Color.from_rgb(value, 1.0) }
 
 pub fn chrome(s: AppState) -> Chrome {
-    let p = palette(s)
-    let base = rgb(p.base)
-    let panel = rgb(p.panel)
-    let ink = rgb(p.ink ?? (if p.light { 0x251f2b } else { 0xf4ebf6 }))
-    let accent = rgb(p.accent)
+    let skin = skin(s)
     let size = std.num.clamp(std.num.parse_u64(preference(s, "font", "15")) catch { _ => 15u64 }, 12u64, 24u64).to_f32()
+    let ink = shade(skin, C_TEXT)
+    let chat = shade(skin, C_CHAT)
+    let raised = shade(skin, C_RAISED)
+    let field = shade(skin, C_FIELD)
+    let accent = shade(skin, C_ACCENT)
+    let white = rgb(0xffffff)
+    // The default theme takes a few shades of Discord's that no color of a theme names.
+    let bonfire = skin.dark && skin.colors[C_LINK] == 0x4d96eeff
     let contrast = enabled(s, "contrast")
-    let rail = if p.rail is .Some(value) { rgb(value) }
-        else { ui.Color.mix_srgb(base, rgb(if p.light { 0xffffff } else { 0x000000 }), 0.36) }
-    let dim = if contrast { ui.Color.mix_srgb(base, ink, 0.9) }
-        else if p.dim is .Some(value) { rgb(value) } else { ui.Color.mix_srgb(base, ink, 0.72) }
-    let muted = if contrast { dim } else { ui.Color.mix_srgb(base, ink, 0.62) }
-    let raised = ui.Color.mix_srgb(base, ink, 0.075)
-    let bright = (p.accent & 0xff00) > 0x9000
-    let c = Chrome {
-        base, sidebar: panel, panel, rail, raised,
-        selected: ui.Color.mix_srgb(panel, ink, 0.14),
-        popover: ui.Color.mix_srgb(rail, rgb(if p.light { 0xffffff } else { 0x000000 }), 0.3),
-        input: rail,
-        composer: if p.composer is .Some(value) { rgb(value) } else { raised },
-        user_panel: ui.Color.mix_srgb(panel, rail, 0.55),
-        row_hover: ui.Color.mix_srgb(panel, ink, 0.07),
-        message_hover: ui.Color.mix_srgb(base, rail, 0.18),
-        line: ui.Color.mix_srgb(base, rail, 0.8),
-        edge: ui.Color.mix_srgb(base, ink, 0.13),
-        outline: ui.Color.mix_srgb(panel, ink, 0.08),
-        field_line: ui.Color.mix_srgb(base, ink, 0.1),
-        card_line: ui.Color.mix_srgb(raised, ink, 0.1),
+    let dim = if contrast { ui.Color.mix_srgb(chat, ink, 0.9) } else { shade(skin, C_SECONDARY) }
+    let muted = if contrast { dim } else { shade(skin, C_MUTED) }
+    Chrome {
+        base: chat, sidebar: shade(skin, C_SIDEBAR), panel: shade(skin, C_PANEL), rail: shade(skin, C_RAIL), raised,
+        header: shade(skin, C_HEADER), pill: if bonfire && skin.colors[C_PILL] == 0 { rgb(0xfbfbfb) } else { shade(skin, C_PILL) },
+        selected: shade(skin, C_ACTIVE),
+        popover: shade(skin, C_TOOLTIP),
+        input: shade(skin, C_SUNKEN),
+        composer: ui.Color.mix_srgb(field, white, 0.01),
+        user_panel: if skin.colors[C_PANEL] == skin.colors[C_RAIL] || bonfire { raised } else { shade(skin, C_PANEL) },
+        row_hover: shade(skin, C_HOVER),
+        message_hover: shade(skin, C_ROW_HOVER),
+        line: shade(skin, C_OUTLINE_CHAT),
+        edge: shade(skin, C_EDGE),
+        outline: shade(skin, C_OUTLINE),
+        field_line: shade(skin, C_OUTLINE_FIELD),
+        card_line: if skin.colors[C_LINE] == skin.colors[C_RAISED] { ui.Color.mix_srgb(raised, ink, 0.1) } else { shade(skin, C_LINE) },
         control_line: ui.Color.mix_srgb(raised, ink, 0.36),
-        field: panel,
-        menu: raised,
-        spine: ui.Color.mix_srgb(base, ink, 0.3),
-        ink, dim, muted, faint: ui.Color.mix_srgb(base, ink, 0.4),
-        link: if p.light { rgb(0x006ce7) } else { rgb(bloodycord.tokens.TEXT_LINK) },
-        placeholder: ui.Color.mix_srgb(base, ink, 0.45),
-        channel_open: ink,
-        channel_read: if contrast { dim } else { ui.Color.mix_srgb(panel, ink, 0.55) },
-        channel_unread: ink,
-        channel_muted: ui.Color.mix_srgb(panel, ink, 0.3),
+        field,
+        menu: ui.Color.mix_srgb(raised, white, 0.02),
+        spine: shade(skin, C_REPLY_SPINE),
+        ink, dim, muted, faint: shade(skin, C_FAINT),
+        link: shade(skin, C_LINK),
+        placeholder: ui.Color.mix_srgb(field, shade(skin, C_MUTED), 0.66),
+        channel_open: if bonfire { rgb(0xfbfbfb) } else { ink },
+        channel_read: if contrast { dim } else if bonfire { rgb(0x81828a) } else { muted },
+        channel_unread: if bonfire { rgb(0xfbfbfb) } else { ink },
+        channel_muted: shade(skin, C_FAINT),
         nav_read: muted,
-        button: ui.Color.mix_srgb(base, ink, 0.2),
-        button_hover: ui.Color.mix_srgb(base, ink, 0.3),
-        accent,
-        accent_hover: ui.Color.mix_srgb(accent, rgb(0x000000), 0.18),
-        on_accent: rgb(if bright && !p.light { 0x16161b } else { 0xffffff }),
-        mention: ui.Color.mix_srgb(base, rgb(bloodycord.tokens.MENTIONED_ROW), bloodycord.tokens.MENTIONED_ROW_ALPHA),
-        mention_text: if p.light { accent } else { ui.Color.mix_srgb(accent, ink, 0.6) },
-        mention_bg: ui.Color.from_rgb(p.accent, bloodycord.tokens.MENTION_ALPHA),
-        danger: rgb(bloodycord.tokens.DANGER),
-        danger_hover: rgb(bloodycord.tokens.DANGER_HOVER),
-        success: rgb(bloodycord.tokens.SUCCESS),
+        button: shade(skin, C_BUTTON_DEFAULT),
+        button_hover: shade(skin, C_BUTTON_DEFAULT_HOVER),
+        accent, accent_hover: shade(skin, C_ACCENT_HOVER), on_accent: shade(skin, C_ON_ACCENT),
+        mention: ui.Color.mix_srgb(chat, rgb(bloodycord.tokens.MENTIONED_ROW), bloodycord.tokens.MENTIONED_ROW_ALPHA),
+        mention_text: if bonfire { rgb(0xc9cdfb) } else { shade(skin, C_LINK) },
+        mention_bg: shade(skin, C_ACCENT_SOFT),
+        danger: shade(skin, C_DANGER),
+        danger_hover: shade(skin, C_DANGER_HOVER),
+        on_danger: shade(skin, C_ON_DANGER),
+        badge: shade(skin, C_MENTION_DIRECT),
+        on_badge: shade(skin, C_ON_MENTION),
+        success: shade(skin, C_LIVE),
+        dark: skin.dark,
         motion: !enabled(s, "reduced_motion"),
         size,
-    }
-    if p.roles is .Some(roles) && !(s.theme_preview is .None && enabled(s, "custom_theme")) { exact_roles(mut c, roles, contrast) }
-    c
-}
-
-fn exact_roles(mut c: Chrome, r: Roles, contrast: bool) {
-    let white = rgb(0xffffff)
-    c.rail = rgb(r.rail)
-    c.panel = rgb(r.panel)
-    c.raised = rgb(r.raised)
-    c.selected = rgb(r.active)
-    c.popover = rgb(r.tooltip)
-    c.input = rgb(r.sunken)
-    c.composer = ui.Color.mix_srgb(rgb(r.field), white, 0.01)
-    c.user_panel = if r.panel == r.rail { rgb(r.raised) } else { rgb(r.panel) }
-    c.row_hover = rgb(r.hover)
-    c.message_hover = rgb(r.row_hover)
-    c.line = rgb(r.outline_chat)
-    c.edge = rgb(r.edge)
-    c.outline = rgb(r.outline)
-    c.field_line = rgb(r.outline_field)
-    c.card_line = if r.line == r.raised { ui.Color.mix_srgb(rgb(r.raised), rgb(r.text), 0.1) } else { rgb(r.line) }
-    c.control_line = ui.Color.mix_srgb(rgb(r.raised), rgb(r.text), 0.36)
-    c.field = rgb(r.field)
-    c.menu = ui.Color.mix_srgb(rgb(r.raised), white, 0.02)
-    c.spine = rgb(r.reply_spine)
-    c.ink = rgb(r.text)
-    c.faint = rgb(r.faint)
-    c.link = rgb(r.link)
-    c.placeholder = ui.Color.mix_srgb(rgb(r.field), rgb(r.muted), 0.66)
-    c.channel_open = rgb(r.channel_white)
-    c.channel_unread = rgb(r.channel_white)
-    c.channel_muted = rgb(r.faint)
-    c.button = rgb(r.button_default)
-    c.button_hover = rgb(r.button_default_hover)
-    c.accent_hover = rgb(r.accent_hover)
-    c.on_accent = rgb(r.on_accent)
-    c.danger = rgb(r.danger)
-    c.danger_hover = rgb(r.danger_hover)
-    if !contrast {
-        c.dim = rgb(r.secondary)
-        c.muted = rgb(r.muted)
-        c.channel_read = rgb(r.channel_read)
-        c.nav_read = rgb(r.nav_read)
     }
 }
 
@@ -345,9 +311,9 @@ fn status_dot(mut v: ui.View<Action>, key: str, status: str, ring: ui.Color) {
 
 /// Red pill with a white count.
 pub fn count_badge(mut v: ui.View<Action>, key: str, count: i64, t: Chrome) {
-    let style = v.style(ui.Style { bg: .Some(t.danger), radius: 8.0, pad: ui.Insets.xy(5.0, 0.0) })
-    v.row(key, ui.Box { w: .Hug, h: .Fixed(16.0), min_w: 16.0, style, align: .Center, justify: .Center }) { mut v =>
-        line_text(mut v, "count", if count > 99 { "99+" } else { "${count}" }, .Hug, rgb(0xffffff), 12.0, FACE_BOLD, 16.0)
+    let style = v.style(ui.Style { bg: .Some(t.danger), radius: 9.0, pad: ui.Insets.xy(5.0, 0.0) })
+    v.row(key, ui.Box { w: .Hug, h: .Fixed(18.0), min_w: 18.0, style, align: .Center, justify: .Center }) { mut v =>
+        line_text(mut v, "count", if count > 99 { "99+" } else { "${count}" }, .Hug, rgb(0xffffff), 11.0, FACE_BOLD, 15.0)
     }
 }
 

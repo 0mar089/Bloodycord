@@ -8,12 +8,24 @@ pub enum Job {
     Picture(str),
     /// Asks the person for files to send.
     Choose,
+    /// Asks the person for a theme to read, or for where to write one.
+    OpenTheme,
+    KeepTheme { name: str, text: str },
+    /// Yapfast's public list of themes, and one theme's file, both from GitHub.
+    ThemeCatalog,
+    ThemePackage(str),
 }
 
 pub enum Done {
     Picture { key: str, pixels: Option<bloodycord.assets.Pixels> },
     Chosen(Vec<str>),
     ChooseFailed,
+    ThemeText(str),
+    /// What happened, and whether it went wrong.
+    ThemeNote(str, bool),
+    ThemeCatalog(str),
+    ThemePackage(str),
+    ThemeFailed,
 }
 
 const MAX_BYTES: u64 = 33_554_432
@@ -26,6 +38,10 @@ pub fn work(jobs: std.sync.Channel<Job>, done: std.sync.Channel<Done>, at: blood
         let answer: Done = match job {
             .Picture(key) => .Picture { key: key.clone(), pixels: picture(key, .Some(at.clone())) }
             .Choose => match choose() { .Some(files) => .Chosen(files), .None => .ChooseFailed }
+            .OpenTheme => match open_theme() { .Some(found) => found, .None => continue }
+            .ThemeCatalog => match page_text("https://raw.githubusercontent.com/yapfast/themes/main/catalog.json", 1_048_576) { .Some(text) => .ThemeCatalog(text), .None => .ThemeFailed }
+            .ThemePackage(address) => match page_text(address, 262_144) { .Some(text) => .ThemePackage(text), .None => .ThemeFailed }
+            .KeepTheme { name, text } => match keep_theme(name, text) { .Some(found) => found, .None => continue }
         }
         let _ = done.send(move answer)
     }
@@ -160,6 +176,38 @@ pub fn center(whole: bloodycord.assets.Pixels) -> bloodycord.assets.Pixels {
         rgba.push_bytes(whole.rgba[from..from + side * 4])
     }
     bloodycord.assets.Pixels { w: side, h: side, rgba }
+}
+
+fn page_text(address: str, most: u64) -> Option<str> needs { http.Client } {
+    if !address.starts_with("https://raw.githubusercontent.com/") { return .None }
+    let r = http.ClientRequest.new(.Get, address)
+    r.max_response_bytes = most
+    let reply = http.Client.execute(r) catch { _ => return .None }
+    if reply.is_ok() { .Some(std.text.from_utf8_lossy(reply.bytes())) } else { .None }
+}
+
+const NO_DIALOG: str = "Couldn't open the file dialog. Install zenity."
+
+/// `None` when the person closes the dialog.
+fn open_theme() -> Option<Done> needs { std.sys.Fs, std.sys.Process } {
+    let command = std.sys.argv_command(["zenity", "--file-selection", "--title=Import theme", "--file-filter=Themes | *.json"])
+    command.stdout = .Capture
+    let result = std.sys.Process.run_status(command) catch { _ => return .Some(.ThemeNote(NO_DIALOG, true)) }
+    let path = result.stdout.trim()
+    if !path.starts_with("/") { return .None }
+    let bytes = std.sys.Fs.read_regular_bounded(path.clone(), 65_536) catch { _ => return .Some(.ThemeNote("Couldn't read the file, or it is too large to be a theme.", true)) }
+    .Some(.ThemeText(std.text.from_utf8_lossy(bytes)))
+}
+
+fn keep_theme(name: str, text: str) -> Option<Done> needs { std.sys.Fs, std.sys.Process } {
+    let command = std.sys.argv_command(["zenity", "--file-selection", "--save", "--confirm-overwrite", "--title=Export theme", "--filename=${name}"])
+    command.stdout = .Capture
+    let result = std.sys.Process.run_status(command) catch { _ => return .Some(.ThemeNote(NO_DIALOG, true)) }
+    let path = result.stdout.trim()
+    if !path.starts_with("/") { return .None }
+    std.sys.Fs.write(path, std.bytes.of_str(text)) catch { _ => return .Some(.ThemeNote("Couldn't save the theme there.", true)) }
+    let parts = path.split("/")
+    .Some(.ThemeNote("Saved ${parts[parts.len() - 1]}.", false))
 }
 
 /// The desktop's file dialog. `None` means that it could not open.

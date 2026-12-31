@@ -82,6 +82,17 @@ fn connections_page(s: AppState, t: Chrome, mut v: ui.View<Action>) {
     }
 }
 
+/// The keys of a shortcut, each in its own cap.
+pub fn key_caps(mut v: ui.View<Action>, keys: str, t: Chrome) {
+    v.row("keys", ui.Box { w: .Hug, align: .Center, gap: 4.0 }) { mut v =>
+        let parts = keys.split("+")
+        for i in 0..parts.len() {
+            let cap = v.style(ui.Style { bg: .Some(t.panel), border: .Some(t.card_line), border_w: 1.0, radius: 3.0, pad: ui.Insets.xy(6.0, 0.0) })
+            v.row("key-${i}", ui.Box { w: .Hug, h: .Fixed(20.0), style: cap, align: .Center }) { mut v => line_text(mut v, "text", capitals(parts[i]), .Hug, t.dim, 11.0, FACE_SEMIBOLD, 14.0) }
+        }
+    }
+}
+
 fn keybinds_page(s: AppState, t: Chrome, mut v: ui.View<Action>) {
     if !s.options.record_note.is_empty() { warning_line(mut v, "note", s.options.record_note, t) }
     for (title, from, to) in [("Navigation", 0u64, 2u64), ("Messages", 4u64, 8u64), ("Bloodycord", 2u64, 4u64)] {
@@ -90,8 +101,7 @@ fn keybinds_page(s: AppState, t: Chrome, mut v: ui.View<Action>) {
                 let recording = s.options.recording == .Some(i)
                 let shown = shortcut_of(s, i)
                 form_row(mut v, "key-${i}", SHORTCUTS[i], if recording { "Press the new keys. Escape cancels." } else { "" }, "", i == from, t) { mut v =>
-                    let cap = v.style(ui.Style { bg: .Some(t.input), border: .Some(if recording { t.accent } else { t.field_line }), border_w: 1.0, radius: 6.0, pad: ui.Insets.xy(10.0, 0.0) })
-                    v.row("keys", ui.Box { w: .Hug, h: .Fixed(32.0), min_w: 90.0, style: cap, align: .Center, justify: .Center }) { mut v => line_text(mut v, "text", if recording { "…" } else { shown }, .Hug, t.ink, 13.0, FACE_SEMIBOLD, 18.0) }
+                    if !recording { key_caps(mut v, shown, t) }
                     if recording { push_button(mut v, "record", "Stop", .Danger, .Hug, 28.0, .None, true, t, .Options(.StopRecord)) }
                     else { push_button(mut v, "record", "Change", .Plain, .Hug, 28.0, .None, true, t, .Options(.Record(i))) }
                     if shown != DEFAULT_KEYS[i] { icon_button(mut v, "reset", .Refresh, 18.0, "Back to ${DEFAULT_KEYS[i]}", t, false, .Options(.ResetKey(i))) }
@@ -100,69 +110,6 @@ fn keybinds_page(s: AppState, t: Chrome, mut v: ui.View<Action>) {
         }
     }
     form_card(mut v, "global", "Outside Bloodycord", t) { mut v => form_row(mut v, "global", "Shortcuts while another window is open", "", "Push to talk and mute need calls, and Linux desktops hand out global shortcuts through a portal that Blood doesn't use yet.", true, t) { mut v => toggle(mut v, "switch", "Global shortcuts", false, false, t, .Close) } }
-}
-
-fn themes_page(s: AppState, t: Chrome, mut v: ui.View<Action>) {
-    segments(mut v, "theme-tabs", ["Installed", "Own Colors", "Marketplace"], s.options.theme_tab, t, |i| .Options(.ThemeTab(i)))
-    match s.options.theme_tab {
-        1 => {
-            form_card(mut v, "own", "Own colors", t) { mut v =>
-                let on = enabled(s, "custom_theme")
-                form_row(mut v, "use", "Use my own colors", "They change the accent and the chat's background of the applied theme.", "", true, t) { mut v => toggle(mut v, "switch", "Own colors", on, true, t, .Pref("custom_theme", if on { "0" } else { "1" })) }
-                for (key, name) in [("accent", "Accent"), ("background", "Chat background")] {
-                    let value = preference(s, key, "")
-                    let wrong = !value.is_empty() && parse_hex(value) is .None
-                    form_row(mut v, key, name, if wrong { "Write it as #RRGGBB." } else { "" }, "", false, t) { mut v =>
-                        let dot = v.style(ui.Style { bg: .Some(if parse_hex(value) is .Some(color) { rgb(color) } else { t.button }), border: .Some(t.edge), border_w: 1.0, radius: 8.0 })
-                        v.rect("sample", ui.Box { w: .Fixed(28.0), h: .Fixed(28.0), style: dot })
-                        small_field(mut v, "field", "#5865f2", value, 120.0, t, |move text| .Pref(key.clone(), move text))
-                    }
-                }
-            }
-        }
-        2 => warning_line(mut v, "market", "Bloodycord has no theme marketplace and can't add a theme from an address. Both need a server that checks what people upload.", t)
-        _ => theme_gallery(s, t, mut v)
-    }
-}
-
-fn theme_gallery(s: AppState, t: Chrome, mut v: ui.View<Action>) {
-    v.row("theme-actions", ui.Box { gap: 8.0, align: .Center }) { mut v =>
-        line_text(mut v, "applied", "Applied: ${palette(s).name}", .Fill, t.dim, 14.0, FACE_MEDIUM, 18.0)
-        push_button(mut v, "rollback", "Previous Theme", .Plain, .Hug, 28.0, .None, true, t, .Theme(std.num.parse_u64(preference(s, "previous_theme", DEFAULT_THEME)) catch { _ => 1u64 }))
-        push_button(mut v, "reset", "Reset", .Ghost, .Hug, 28.0, .None, true, t, .RestoreTheme)
-    }
-    let room = std.num.min(960.0, std.num.min(1400.0, v.vp().w - (if v.vp().w >= 1100.0 { 144.0 } else { 32.0 })) - NAV_W - 48.0)
-    let across = std.num.max(1u64, ((room + 12.0) / 186.0).to_u64())
-    let saved = preference(s, "theme", DEFAULT_THEME)
-    for r in 0..(PALETTES.len() + across - 1) / across {
-        v.row("themes-${r}", ui.Box { gap: 12.0 }) { mut v =>
-            for i in r * across..std.num.min(PALETTES.len(), (r + 1) * across) { theme_tile(mut v, i, saved == "${i}", s.theme_preview == .Some(i), t) }
-        }
-    }
-}
-
-fn theme_tile(mut v: ui.View<Action>, i: u64, active: bool, tried: bool, t: Chrome) {
-    let p = PALETTES[i]
-    let tile = v.style(ui.Style { bg: .Some(t.panel), border: .Some(if active || tried { t.accent } else { t.edge }), border_w: 1.0, radius: 8.0, pad: ui.Insets.all(8.0) })
-    v.col("theme-${i}", ui.Box { w: .Fixed(174.0), style: tile, gap: 8.0 }) { mut v =>
-        let base = v.style(ui.Style { bg: .Some(rgb(p.base)), radius: 6.0, clip_children: true })
-        let panel = surface(mut v, rgb(p.panel), 0.0, 0.0)
-        let accent = surface(mut v, rgb(p.accent), 0.0, 4.0)
-        let soft = surface(mut v, rgb(p.panel), 0.0, 3.0)
-        v.row("miniature", ui.Box { h: .Fixed(72.0), style: base, gap: 10.0 }) { mut v =>
-            v.rect("sidebar", ui.Box { w: .Fixed(42.0), h: .Fill, style: panel })
-            v.col("chat", ui.Box { h: .Fill, gap: 8.0, justify: .Center }) { mut v =>
-                v.rect("line-one", ui.Box { w: .Fixed(76.0), h: .Fixed(6.0), style: soft })
-                v.rect("line-two", ui.Box { w: .Fixed(54.0), h: .Fixed(6.0), style: soft })
-                v.rect("input", ui.Box { w: .Fixed(86.0), h: .Fixed(10.0), style: accent })
-            }
-        }
-        line_text(mut v, "name", clip_text(p.name, 20), .Fill, t.ink, 14.0, FACE_SEMIBOLD, 18.0)
-        v.row("actions", ui.Box { gap: 6.0 }) { mut v =>
-            push_button(mut v, "try", if tried { "Trying" } else { "Try" }, .Plain, .Fill, 28.0, .None, !active, t, .TryTheme(i))
-            push_button(mut v, "apply", if active { "Applied" } else { "Apply" }, .Primary, .Fill, 28.0, .None, !active, t, .Theme(i))
-        }
-    }
 }
 
 fn advanced(s: AppState, t: Chrome, mut v: ui.View<Action>) {
@@ -188,15 +135,111 @@ fn advanced(s: AppState, t: Chrome, mut v: ui.View<Action>) {
 const HOME_PAGE: str = "https://github.com/0mar089/Bloodycord"
 
 fn about_page(s: AppState, t: Chrome, mut v: ui.View<Action>) {
-    form_card(mut v, "build", "Bloodycord", t) { mut v =>
-        form_row(mut v, "version", "Version ${bloodycord.app.VERSION}", "Written in Blood. It is not made or approved by Discord.", "", true, t) { mut v =>
-            push_button(mut v, "copy", "Copy Version", .Plain, .Hug, 28.0, .Some(.Copy), true, t, .Copy("Bloodycord ${bloodycord.app.VERSION} · Linux · Blood 0.0.28"))
+    form_card(mut v, "links", "Links", t) { mut v =>
+        let pad = surface(mut v, ui.Color.clear(), 16.0, 0.0)
+        v.row("buttons", ui.Box { style: pad, gap: 8.0 }) { mut v =>
+            push_button(mut v, "code", "GitHub", .Plain, .Hug, 36.0, .Some(.Code), true, t, .OpenPage(HOME_PAGE))
+            push_button(mut v, "issues", "Report a problem", .Plain, .Hug, 36.0, .Some(.External), true, t, .OpenPage("${HOME_PAGE}/issues"))
         }
-        form_row(mut v, "code", "Source code", HOME_PAGE, "", false, t) { mut v => push_button(mut v, "open", "Open", .Plain, .Hug, 28.0, .Some(.External), true, t, .OpenPage(HOME_PAGE)) }
-        form_row(mut v, "issues", "Report a problem", "", "", false, t) { mut v => push_button(mut v, "open", "Open", .Plain, .Hug, 28.0, .Some(.External), true, t, .OpenPage("${HOME_PAGE}/issues")) }
     }
-    form_card(mut v, "thanks", "Credits", t) { mut v =>
-        form_row(mut v, "yapfast", "Yapfast", "The interface follows its design and is partly ported from its code (GPL-3.0-or-later).", "", true, t) { mut v => v.spacer("none", .Fixed(1.0), .Fixed(1.0)) }
-        form_row(mut v, "notices", "Other work", "Fonts, emoji and libraries are listed in THIRD-PARTY-NOTICES.md.", "", false, t) { mut v => v.spacer("none", .Fixed(1.0), .Fixed(1.0)) }
+    body_text(mut v, "credits", "The interface follows Yapfast's design and is partly ported from its code (GPL-3.0-or-later). Icons from Solar by 480 Design (CC BY 4.0), many of them adapted, and from Lucide (ISC). Fonts, emoji and libraries are listed in THIRD-PARTY-NOTICES.md. Bloodycord is not made or approved by Discord.", t.faint, 12.0, 16.0)
+}
+
+fn about_head(t: Chrome, mut v: ui.View<Action>) {
+    let ground = v.style(ui.Style { bg: .Some(t.raised), border: .Some(t.card_line), border_w: 1.0, radius: 12.0, pad: ui.Insets.all(16.0) })
+    v.row("build", ui.Box { style: ground, align: .Center, gap: 16.0 }) { mut v =>
+        v.col("words", ui.Box { gap: 4.0 }) { mut v =>
+            line_text(mut v, "name", "Bloodycord ${bloodycord.app.VERSION}", .Fill, t.ink, 20.0, FACE_BOLD, 26.0)
+            v.row("channel", ui.Box { align: .Center, gap: 4.0 }) { mut v =>
+                line_text(mut v, "kind", "Pre-release", .Hug, t.accent, 13.0, FACE_BOLD, 17.0)
+                line_text(mut v, "made", "· Linux · Blood 0.0.28", .Hug, t.muted, 13.0, FACE_REGULAR, 17.0)
+            }
+        }
+        push_button(mut v, "copy", "Copy version", .Plain, .Hug, 36.0, .None, true, t, .Copy("Bloodycord ${bloodycord.app.VERSION} · Linux · Blood 0.0.28"))
+    }
+}
+
+/// How a message looks with the settings of the page, as somebody else would write it.
+fn sample_message(s: AppState, t: Chrome, mut v: ui.View<Action>, lines: |mut ui.View<Action>| -> ()) {
+    let frame = v.style(ui.Style { border: .Some(t.card_line), border_w: 1.0, radius: 8.0, pad: ui.Insets.all(16.0) })
+    let clock = "${if enabled(s, "twelve_hour") { "9:41" } else { "21:41" }}${if enabled(s, "seconds") { ":05" } else { "" }}${if enabled(s, "twelve_hour") { " PM" } else { "" }}"
+    v.row("sample", ui.Box { style: frame, gap: 16.0 }) { mut v =>
+        if !no_faces(s) {
+            let round = surface(mut v, rgb(0xb5651d), 0.0, 20.0)
+            v.row("face", ui.Box { w: .Fixed(40.0), h: .Fixed(40.0), style: round, align: .Center, justify: .Center }) { mut v => line_text(mut v, "mark", "S", .Hug, rgb(0xffffff), 16.8, FACE_SEMIBOLD, 24.0) }
+        }
+        v.col("words", ui.Box { gap: 3.0 }) { mut v =>
+            v.row("byline", ui.Box { align: .Center, gap: 8.0 }) { mut v =>
+                line_text(mut v, "name", "Sam", .Hug, t.ink, t.size, FACE_SEMIBOLD, t.size + 5.0)
+                line_text(mut v, "time", clock, .Hug, t.muted, 11.0, FACE_REGULAR, 15.0)
+            }
+            lines(mut v)
+        }
+    }
+}
+
+fn messages_head(s: AppState, t: Chrome, mut v: ui.View<Action>) {
+    sample_message(s, t, mut v) { mut v => body_text(mut v, "said", "Thinking co-op after nine, if people are up for it.", t.ink, t.size, t.size + 5.0) }
+}
+
+fn accessibility_head(s: AppState, t: Chrome, mut v: ui.View<Action>) {
+    v.col("preview", ui.Box { gap: 8.0 }) { mut v =>
+        line_text(mut v, "title", "Preview", .Fill, t.muted, 14.0, FACE_MEDIUM, 18.0)
+        sample_message(s, t, mut v) { mut v =>
+            body_text(mut v, "said", "what happened to all the beans", t.ink, t.size, t.size + 5.0)
+            v.row("link", ui.Box { gap: 0.0 }) { mut v =>
+                line_text(mut v, "words", "here's a link ", .Hug, t.ink, t.size, FACE_REGULAR, t.size + 5.0)
+                line_text(mut v, "address", "https://discord.com/accessibility", .Hug, t.link, t.size, FACE_REGULAR, t.size + 5.0)
+            }
+        }
+    }
+}
+
+const BLOCKED_STEP: u64 = 5
+
+/// Blocked accounts, a few at a time.
+fn blocked_accounts(s: AppState, t: Chrome, mut v: ui.View<Action>) {
+    let people = people_with(s, [2i64], "")
+    if people.is_empty() { return }
+    let shown = std.num.min(people.len(), s.options.blocked_shown)
+    v.col("blocked", ui.Box { gap: 8.0 }) { mut v =>
+        let top = v.style(ui.Style { pad: ui.Insets { top: 8.0 } })
+        v.row("head", ui.Box { style: top, align: .Center, gap: 12.0 }) { mut v =>
+            let round = surface(mut v, t.raised, 0.0, 20.0)
+            v.row("disc", ui.Box { w: .Fixed(40.0), h: .Fixed(40.0), style: round, align: .Center, justify: .Center }) { mut v => icon(mut v, "mark", .Ban, 20.0, t.dim) }
+            v.col("words", ui.Box { gap: 2.0 }) { mut v =>
+                line_text(mut v, "title", "Blocked accounts", .Fill, t.ink, 16.0, FACE_SEMIBOLD, 20.0)
+                line_text(mut v, "count", if people.len() == 1 { "1 account" } else { "${people.len()} accounts" }, .Fill, t.dim, 14.0, FACE_REGULAR, 18.0)
+            }
+        }
+        v.col("people", ui.Box { }) { mut v =>
+            for i in 0..shown {
+                let person = people[i]
+                let busy = s.people.busy.contains(person.id)
+                let row = v.style(ui.Style { pad: ui.Insets.xy(0.0, 6.0) })
+                v.row("person-${person.id}", ui.Box { style: row, align: .Center, gap: 12.0 }) { mut v =>
+                    avatar(s, mut v, "face", person.name, 40.0, t, person.id)
+                    v.col("names", ui.Box { gap: 2.0 }) { mut v =>
+                        line_text(mut v, "name", clip_text(person.name, 60), .Fill, t.ink, 16.0, FACE_SEMIBOLD, 20.0)
+                        if !person.username.is_empty() { line_text(mut v, "username", person.username, .Fill, t.dim, 14.0, FACE_REGULAR, 18.0) }
+                    }
+                    push_button(mut v, "unblock", if busy { "Unblocking…" } else { "Unblock" }, .Plain, .Hug, 28.0, .None, !busy, t, .People(.Change(person.id, .Remove)))
+                }
+            }
+        }
+        if people.len() > shown { push_button(mut v, "more", "See ${std.num.min(BLOCKED_STEP, people.len() - shown)} more", .Ghost, .Hug, 28.0, .None, true, t, .Options(.MoreBlocked)) }
+    }
+}
+
+fn streamer_head(s: AppState, t: Chrome, mut v: ui.View<Action>) {
+    let on = enabled(s, "streamer")
+    let ground = v.style(ui.Style { bg: .Some(t.raised), border: .Some(t.card_line), border_w: 1.0, radius: 12.0, pad: ui.Insets.all(16.0) })
+    v.row("streamer", ui.Box { style: ground, align: .Center, gap: 12.0 }) { mut v =>
+        icon(mut v, "mark", .EyeOff, 24.0, if on { t.accent } else { t.muted })
+        v.col("words", ui.Box { gap: 2.0 }) { mut v =>
+            line_text(mut v, "title", if on { "Streamer mode is on" } else { "Streamer mode is off" }, .Fill, t.ink, 16.0, FACE_BOLD, 20.0)
+            body_text(mut v, "why", "Hides your username, your ID and the text of notifications. You turn it on by hand.", t.muted, 14.0, 18.0)
+        }
+        push_button(mut v, "turn", if on { "Turn off" } else { "Turn on" }, if on { .Plain } else { .Primary }, .Hug, 36.0, .None, true, t, .Pref("streamer", if on { "0" } else { "1" }))
     }
 }

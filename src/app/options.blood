@@ -25,10 +25,11 @@ pub struct Options {
     pub sure: str = "",
     /// A page for the browser, taken by the desktop loop.
     pub page: str = "",
-    /// Theme page: installed ones or the own palette.
-    pub theme_tab: u64 = 0,
     /// The setting that a search led to.
     pub found: str = "",
+    /// The setting whose longer explanation is open, and how many blocked people the page lists.
+    pub more: str = "",
+    pub blocked_shown: u64 = 5,
     /// The box whose list is open, and where it is in the window.
     pub drop: Drop = Drop {},
 }
@@ -37,15 +38,15 @@ pub struct Drop { pub key: str = "", pub x: f32 = 0.0, pub y: f32 = 0.0, pub w: 
 
 pub enum OptionAct {
     Filter(str), Record(u64), StopRecord, Pressed(ui.KeyIn, ui.Mods), ResetKey(u64), Links, ShowLink(str, str, bool), DropLink(str, str), AddLink(str), DropGrant(str),
-    ThemeTab(u64), Autostart, SignOut, TestNotice, Drop(Drop), Jump(Section, str),
+    Autostart, SignOut, TestNotice, Drop(Drop), Jump(Section, str),
     /// Puts a card's settings back, by the card's title.
-    ResetCard(str),
+    ResetCard(str), More(str), MoreBlocked,
 }
 
 /// Switches that are on until somebody turns them off.
-const STARTS_ON: [str; 15] = [
+const STARTS_ON: [str; 18] = [
     "link_previews", "send_typing", "reply_ping", "collapse_long", "split_long", "play_gifs", "play_stickers", "play_emoji",
-    "notify_text", "developer", "hide_blocked", "show_badges", "show_banners", "show_connections", "desktop_notify",
+    "notify_text", "developer", "hide_blocked", "show_badges", "show_banners", "show_connections", "desktop_notify", "play_other", "sync_reads", "reaction_digits",
 ]
 
 pub fn starts_on(key: str) -> bool {
@@ -71,6 +72,11 @@ pub fn open_section(mut s: AppState, section: Section) {
     s.options.record_note = ""
     s.options.sure = ""
     s.options.found = ""
+    s.options.more = ""
+    s.options.blocked_shown = 5
+    s.themes.menu = Drop {}
+    s.themes.note = ""
+    if section != .Themes { s.themes.editor = ThemeEditor {} }
     s.options.drop = Drop {}
     if section == .ConnectedApps { ask_links(mut s) }
 }
@@ -117,7 +123,6 @@ pub fn change_options(mut s: AppState, move act: OptionAct) needs { sql.Db, std.
         .DropLink(kind, id) => ask_change(mut s, "${kind}:${id}", true, .DropLink { kind: kind.clone(), id: id.clone() })
         .AddLink(kind) => ask_change(mut s, "add:${kind}", false, .LinkPage(kind.clone()))
         .DropGrant(id) => ask_change(mut s, "grant:${id}", true, .DropGrant(id.clone()))
-        .ThemeTab(tab) => s.options.theme_tab = tab
         .Drop(at) => s.options.drop = if at.key == s.options.drop.key { Drop {} } else { at.clone() }
         .Jump(section, name) => { open_section(mut s, section); if s.options.section == section { s.options.found = name.clone() } }
         .ResetCard(title) => {
@@ -128,6 +133,8 @@ pub fn change_options(mut s: AppState, move act: OptionAct) needs { sql.Db, std.
         }
         .SignOut => { if s.options.sure == "sign-out" { s.options.sure = ""; s.panel = .Chat; s.outbox.push(.SignOut) } else { s.options.sure = "sign-out" } }
         .TestNotice => { if !bloodycord.notify.send("Bloodycord", "Notifications work.") { s.info = "Your desktop didn't take the notification. It needs notify-send, from libnotify." } }
+        .More(name) => s.options.more = if s.options.more == name { "" } else { name }
+        .MoreBlocked => s.options.blocked_shown += 5
         .Autostart => {
             let on = !enabled(s, "autostart")
             let problem = bloodycord.autostart.set(on)

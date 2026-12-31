@@ -1,0 +1,420 @@
+/// The theme tiles of Appearance, the Themes page and the theme editor.
+/// Ported from Yapfast (yapfast-iced: settings/{appearance,theme_page,theme_creator}.rs; yapfast-iced-kit:
+/// theme_page.rs, form.rs, widgets/colour.rs), GPL-3.0-or-later. See THIRD-PARTY-NOTICES.md.
+namespace bloodycord
+
+const FAMILIES: [str; 4] = ["Yapfast", "Catppuccin", "Classic palettes", "Bloodycord"]
+
+/// Built-in themes and those made here, for "Start from".
+pub fn theme_starts(s: AppState) -> Vec<(str, str)> {
+    let out: Vec<(str, str)> = []
+    for family in FAMILIES { for p in PALETTES { if p.family == family { out.push((p.id.clone(), p.name.clone())) } } }
+    for theme in s.own_themes { out.push(("own:${theme.id}", theme.name.clone())) }
+    out
+}
+
+/// Room of a settings page, whose content is `most` wide at the largest.
+fn page_room(mut v: ui.View<Action>, most: f32) -> f32 {
+    let sheet = std.num.min(1400.0, v.vp().w - (if v.vp().w >= 1100.0 { 144.0 } else { 32.0 }))
+    std.num.min(most, sheet - NAV_W - 50.0)
+}
+
+/// Words over a line, with a 2 px mark under the open one.
+pub fn line_tabs(mut v: ui.View<Action>, key: str, names: Vec<str>, chosen: u64, t: Chrome, pick: |u64| -> Action, tail: |mut ui.View<Action>| -> ()) {
+    v.stack(key, ui.Box { h: .Fixed(40.0) }) { mut v =>
+        v.col("under", ui.Box { h: .Fixed(40.0), justify: .End }) { mut v =>
+            let line = surface(mut v, t.card_line, 0.0, 0.0)
+            v.rect("line", ui.Box { h: .Fixed(1.0), style: line })
+        }
+        v.row("strip", ui.Box { h: .Fixed(40.0), gap: 24.0, align: .Center }) { mut v =>
+            for i in 0..names.len() {
+                let on = i == chosen
+                let part = "tab-${i}"
+                let hot = v.hover_within(v.scope_id().child(part))
+                v.col(part, ui.Box { w: .Hug, h: .Fixed(40.0) }) { mut v =>
+                    v.on_click(pick(i))
+                    v.describe_label("${names[i]}${if on { ", open" } else { "" }}")
+                    v.row("words", ui.Box { w: .Hug, h: .Fixed(38.0), align: .Center }) { mut v => line_text(mut v, "name", names[i], .Hug, if on || hot { t.ink } else { t.dim }, 15.0, FACE_SEMIBOLD, 20.0) }
+                    let mark = surface(mut v, if on { t.accent } else { ui.Color.clear() }, 0.0, 1.0)
+                    v.rect("mark", ui.Box { h: .Fixed(2.0), style: mark })
+                }
+            }
+            v.spacer("push", .Fill, .Fixed(1.0))
+            tail(mut v)
+        }
+    }
+}
+
+/// A card that says something, with its buttons under the words.
+fn notice(mut v: ui.View<Action>, key: str, mark: Icon, color: ui.Color, title: str, words: str, t: Chrome, buttons: |mut ui.View<Action>| -> ()) {
+    let ground = surface(mut v, t.sidebar, 16.0, 8.0)
+    v.row(key, ui.Box { style: ground, gap: 16.0 }) { mut v =>
+        let disc = surface(mut v, ui.Color.mix_srgb(t.sidebar, color, 0.14), 0.0, 20.0)
+        v.row("disc", ui.Box { w: .Fixed(40.0), h: .Fixed(40.0), style: disc, align: .Center, justify: .Center }) { mut v => icon(mut v, "mark", mark, 20.0, color) }
+        v.col("body", ui.Box { gap: 4.0 }) { mut v =>
+            line_text(mut v, "title", title, .Fill, t.ink, 16.0, FACE_SEMIBOLD, 21.0)
+            body_text(mut v, "words", words, t.muted, 14.0, 18.0)
+            v.spacer("gap", .Fixed(1.0), .Fixed(4.0))
+            v.row("buttons", ui.Box { gap: 8.0, align: .Center }) { mut v => buttons(mut v) }
+        }
+    }
+}
+
+fn blob(mut v: ui.View<Action>, x: f32, y: f32, w: f32, h: f32, color: ui.Color, radius: f32) { let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(x, y, w, h), fill: color, radius }) }
+
+/// The window in small, 78 px high.
+fn theme_picture(mut v: ui.View<Action>, skin: Skin, w: f32, chosen: bool, t: Chrome) {
+    let ground = v.style(ui.Style { bg: .Some(shade(skin, C_CHAT)), radius: 6.0, clip_children: true })
+    v.stack("picture", ui.Box { w: .Fixed(w), h: .Fixed(78.0), style: ground }) { mut v =>
+        blob(mut v, 0.0, 0.0, 16.0, 78.0, shade(skin, C_RAIL), 0.0)
+        for i in 0u64..3 { blob(mut v, 3.0, 6.0 + i.to_f32() * 13.0, 10.0, 10.0, shade(skin, if i == 0 { C_ACCENT } else { C_RAISED }), if i == 0 { 3.0 } else { 5.0 }) }
+        blob(mut v, 16.0, 0.0, 38.0, 78.0, shade(skin, C_SIDEBAR), 0.0)
+        for i in 0u64..4 {
+            let wide: f32 = if i == 1 { 24.0 } else if i == 3 { 22.0 } else { 18.0 }
+            blob(mut v, 22.0, 8.0 + i.to_f32() * 11.0, wide, 4.0, shade(skin, if i == 1 { C_TEXT } else { C_MUTED }), 2.0)
+        }
+        let room = w - 66.0
+        blob(mut v, 60.0, 8.0, 10.0, 10.0, shade(skin, C_ACCENT), 5.0)
+        blob(mut v, 74.0, 9.0, 22.0, 4.0, shade(skin, C_TEXT), 2.0)
+        blob(mut v, 74.0, 16.0, std.num.min(room - 14.0, 52.0), 3.0, shade(skin, C_MUTED), 1.5)
+        blob(mut v, 60.0, 30.0, 10.0, 10.0, shade(skin, C_MUTED), 5.0)
+        blob(mut v, 74.0, 31.0, 16.0, 4.0, shade(skin, C_TEXT), 2.0)
+        blob(mut v, 74.0, 38.0, std.num.min(room - 14.0, 40.0), 3.0, shade(skin, C_MUTED), 1.5)
+        blob(mut v, 60.0, 60.0, room, 12.0, shade(skin, C_RAISED), 4.0)
+        blob(mut v, 60.0 + room - 10.0, 63.0, 6.0, 6.0, shade(skin, C_ACCENT), 3.0)
+        if chosen {
+            blob(mut v, w - 28.0, 6.0, 22.0, 22.0, t.accent, 11.0)
+            let place = v.style(ui.Style { pad: ui.Insets { left: w - 24.0, top: 10.0 } })
+            v.row("check", ui.Box { style: place }) { mut v => icon(mut v, "mark", .Check, 14.0, t.on_accent) }
+        }
+    }
+}
+
+fn theme_tile(mut v: ui.View<Action>, id: str, name: str, skin: Skin, w: f32, chosen: bool, line: ui.Color, t: Chrome) {
+    let face = v.style(ui.Style { bg: .Some(ui.Color.clear()), hover_bg: .Some(t.row_hover), border: .Some(if chosen { t.accent } else { line }), border_w: if chosen { 2.0 } else { 1.0 }, radius: 10.0, pad: ui.Insets.all(8.0) })
+    v.col("theme-${id}", ui.Box { w: .Fixed(w), h: .Fixed(118.0), style: face, gap: 4.0 }) { mut v =>
+        v.on_click(.Themes(.Choose(id.clone())))
+        v.describe_label("Theme ${name}${if chosen { ", applied" } else { "" }}")
+        theme_picture(mut v, skin, w - 16.0, chosen, t)
+        v.row("foot", ui.Box { h: .Fixed(24.0), align: .Center, gap: 2.0 }) { mut v =>
+            v.spacer("inset", .Fixed(0.0), .Fixed(1.0))
+            line_text(mut v, "name", clip_text(name, ((w - 40.0) / 7.0).to_u64()), .Fill, if chosen { t.ink } else { t.dim }, 14.0, if chosen { FACE_BOLD } else { FACE_MEDIUM }, 18.0)
+            if id.starts_with("own:") {
+                let number = std.num.parse_i64(id[4..]) catch { _ => 0i64 }
+                icon_button(mut v, "edit", .Edit, 14.0, "Edit ${name}", t, false, .Themes(.Edit(number)))
+            }
+        }
+    }
+}
+
+fn theme_grid(s: AppState, mut v: ui.View<Action>, key: str, tiles: Vec<(str, str, Skin)>, room: f32, line: ui.Color, t: Chrome) {
+    let across = std.num.max(1u64, ((room + 12.0) / 162.0).to_u64())
+    let w = ((room - (across - 1).to_f32() * 12.0) / across.to_f32()).floor()
+    let chosen = theme_id(s)
+    v.col(key, ui.Box { gap: 12.0 }) { mut v =>
+        for r in 0..(tiles.len() + across - 1) / across {
+            v.row("tiles-${r}", ui.Box { gap: 12.0 }) { mut v =>
+                for i in r * across..std.num.min(tiles.len(), (r + 1) * across) { theme_tile(mut v, tiles[i].0, tiles[i].1, tiles[i].2, w, chosen == tiles[i].0, line, t) }
+            }
+        }
+    }
+}
+
+fn shows_theme(s: AppState, skin: Skin) -> bool { s.themes.filter == 0 || (s.themes.filter == 1) == skin.dark }
+
+/// Appearance's first card: every theme to choose with one press.
+pub fn theme_card(s: AppState, t: Chrome, mut v: ui.View<Action>) {
+    v.col("theme-card", ui.Box { gap: 8.0 }) { mut v =>
+        v.row("title", ui.Box { h: .Fixed(28.0), align: .Center, gap: 8.0 }) { mut v =>
+            line_text(mut v, "text", "Theme", .Fill, t.ink, 16.0, FACE_SEMIBOLD, 20.0)
+            push_button(mut v, "browse", "Browse themes", .Plain, .Hug, 28.0, .Some(.Brush), true, t, .Settings(.Themes))
+            import_button(mut v, t)
+            push_button(mut v, "new", "New theme", .Plain, .Hug, 28.0, .Some(.CirclePlus), true, t, .Themes(.New))
+        }
+        let ground = v.style(ui.Style { bg: .Some(t.raised), border: .Some(t.card_line), border_w: 1.0, radius: 12.0, pad: ui.Insets.xy(16.0, 12.0) })
+        v.col("body", ui.Box { style: ground, gap: 8.0 }) { mut v =>
+            line_tabs(mut v, "filter", ["All", "Dark", "Light"], s.themes.filter, t, |i| .Themes(.Filter(i))) { mut v =>
+                line_text(mut v, "current", "Current: ${clip_text(theme_name(s, theme_id(s)), 28)}", .Hug, t.muted, 13.0, FACE_REGULAR, 18.0)
+            }
+            theme_note(s, t, mut v)
+            let room = page_room(mut v, 696.0) - 34.0
+            v.col("groups", ui.Box { gap: 18.0 }) { mut v =>
+                for family in FAMILIES {
+                    let tiles: Vec<(str, str, Skin)> = []
+                    for p in PALETTES {
+                        let skin = skin_of(p)
+                        if p.family == family && shows_theme(s, skin) { tiles.push((p.id.clone(), if p.name.starts_with("${family} ") { p.name[family.len() + 1..].clone() } else { p.name.clone() }, skin)) }
+                    }
+                    theme_group(s, mut v, family, tiles, room, t)
+                }
+                let tiles: Vec<(str, str, Skin)> = []
+                for theme in s.own_themes { if shows_theme(s, theme.skin) { tiles.push(("own:${theme.id}", theme.name.clone(), theme.skin)) } }
+                theme_group(s, mut v, "Custom themes", tiles, room, t)
+            }
+        }
+    }
+}
+
+fn theme_group(s: AppState, mut v: ui.View<Action>, name: str, tiles: Vec<(str, str, Skin)>, room: f32, t: Chrome) {
+    if tiles.is_empty() { return }
+    // By name, with the first of the list kept there.
+    let sorted: Vec<(str, str, Skin)> = []
+    for tile in tiles {
+        let at = sorted.len()
+        while at > 0 && tile.0 != "yap" && sorted[at - 1].0 != "yap" && tile.1 < sorted[at - 1].1 { at -= 1 }
+        sorted.insert(if tile.0 == "yap" { 0u64 } else { at }, tile.clone()) catch { _ => () }
+    }
+    v.col("group-${name}", ui.Box { gap: 8.0 }) { mut v =>
+        line_text(mut v, "name", name, .Fill, t.dim, 12.0, FACE_SEMIBOLD, 16.0)
+        theme_grid(s, mut v, "grid", sorted, room, t.control_line, t)
+    }
+}
+
+fn theme_note(s: AppState, t: Chrome, mut v: ui.View<Action>) {
+    if !s.themes.note.is_empty() { body_text(mut v, "theme-note", s.themes.note, if s.themes.wrong { t.danger } else { t.muted }, 14.0, 19.0) }
+}
+
+fn import_button(mut v: ui.View<Action>, t: Chrome) {
+    let style = v.style(ui.Style { bg: .Some(t.button), hover_bg: .Some(t.button_hover), radius: 6.0, pad: ui.Insets.xy(10.0, 0.0) })
+    v.row("import", ui.Box { w: .Hug, h: .Fixed(28.0), style, align: .Center, gap: 8.0 }) { mut v =>
+        v.on_input_masked(ui.InputMask.of(.Down).with(.Key), |move event| {
+            let at = Drop { key: "import", x: event.rect.x + event.rect.w - 180.0, y: event.rect.y, w: event.rect.w, h: event.rect.h }
+            match event.kind { .Down { .. } | .Key { key: .Enter | .Space, .. } => .Send(.Themes(.ImportMenu(at))), _ => .Pass }
+        })
+        v.describe_label("Import a theme")
+        icon(mut v, "mark", .ChevronDown, 14.0, t.ink)
+        line_text(mut v, "name", "Import", .Hug, t.ink, 14.0, FACE_BOLD, 20.0)
+    }
+}
+
+/// What floats over the pages of themes: the import menu and the color picker.
+pub fn theme_floats(s: AppState, t: Chrome, mut v: ui.View<Action>) {
+    if !s.themes.menu.key.is_empty() {
+        float_panel(mut v, s.themes.menu, 180.0, 78.0, t, .Themes(.ImportMenu(Drop {}))) { mut v =>
+            float_line(mut v, "file", "From file", .Folder, t, .Themes(.Import))
+            float_line(mut v, "clipboard", "From clipboard", .Copy, t, .Themes(.Paste))
+        }
+        return
+    }
+    let editor = s.themes.editor.clone()
+    if !editor.open { return }
+    let .Some(i) = editor.picker else { return }
+    float_panel(mut v, editor.at, 240.0, 246.0, t, .Themes(.Picker(.None, Drop {}))) { mut v =>
+        let pad = v.style(ui.Style { pad: ui.Insets.all(4.0) })
+        v.col("pad", ui.Box { style: pad, gap: 14.0 }) { mut v =>
+            color_pad(mut v, editor.hsv)
+            let wrong = parse_color(editor.words[i]) is .None
+            color_field(mut v, "code", editor.words[i], .Fill, 40.0, wrong, t, |move text| .Themes(.Color(i, move text)))
+        }
+    }
+}
+
+fn float_line(mut v: ui.View<Action>, key: str, name: str, mark: Icon, t: Chrome, move action: Action) {
+    let style = v.style(ui.Style { bg: .Some(ui.Color.clear()), hover_bg: .Some(t.selected), radius: 4.0, pad: ui.Insets.xy(8.0, 0.0) })
+    v.row(key, ui.Box { h: .Fixed(32.0), style, align: .Center, gap: 8.0 }) { mut v =>
+        v.on_click(move action)
+        v.describe_label(name)
+        icon(mut v, "mark", mark, 18.0, t.dim)
+        line_text(mut v, "name", name, .Fill, t.ink, 14.0, FACE_MEDIUM, 18.0)
+    }
+}
+
+const PAD_W: f32 = 218.0
+
+/// Saturation and value in the square, hue in the strip.
+fn color_pad(mut v: ui.View<Action>, hsv: Hsv) {
+    v.col("color-pad", ui.Box { w: .Fixed(PAD_W), h: .Fixed(170.0), gap: 10.0 }) { mut v =>
+        let pure = tint(from_hsv(Hsv { h: hsv.h, s: 1.0, v: 1.0 }))
+        let across = v.style(ui.Style { gradient: .Some(ui.Gradient { from: rgb(0xffffff), to: pure }), radius: 8.0, clip_children: true })
+        v.stack("square", ui.Box { w: .Fixed(PAD_W), h: .Fixed(150.0), style: across }) { mut v =>
+            let down = v.style(ui.Style { gradient: .Some(ui.Gradient { from: ui.Color.from_rgb(0x000000, 0.0), to: rgb(0x000000), vertical: true }), radius: 8.0 })
+            v.rect("shade", ui.Box { w: .Fixed(PAD_W), h: .Fixed(150.0), style: down })
+            // The marks go in their own layer, over the colors.
+            v.stack("ring", ui.Box { w: .Fixed(PAD_W), h: .Fixed(150.0) }) { mut v => let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(hsv.s * PAD_W - 6.0, (1.0 - hsv.v) * 150.0 - 6.0, 12.0, 12.0), fill: ui.Color.clear(), radius: 6.0, border_w: 2.0, border_color: rgb(0xffffff) }) }
+            v.describe_label("Saturation and brightness")
+            v.on_drag(|event| {
+                if event.kind is .Cancel { return .None }
+                .Some(.Themes(.Hsv(Hsv {
+                    h: hsv.h, s: std.num.clamp((event.x - event.rect.x) / std.num.max(1.0, event.rect.w), 0.0, 1.0),
+                    v: 1.0 - std.num.clamp((event.y - event.rect.y) / std.num.max(1.0, event.rect.h), 0.0, 1.0),
+                })))
+            })
+        }
+        v.stack("hue", ui.Box { w: .Fixed(PAD_W), h: .Fixed(10.0) }) { mut v =>
+            v.row("hues", ui.Box { w: .Fixed(PAD_W), h: .Fixed(10.0) }) { mut v =>
+                let ends: [u32; 7] = [0xff0000, 0xffff00, 0x00ff00, 0x00ffff, 0x0000ff, 0xff00ff, 0xff0000]
+                for i in 0u64..6 {
+                    let radii = ui.CornerRadii { tl: if i == 0 { 5.0 } else { 0.0 }, bl: if i == 0 { 5.0 } else { 0.0 }, tr: if i == 5 { 5.0 } else { 0.0 }, br: if i == 5 { 5.0 } else { 0.0 } }
+                    let part = v.style(ui.Style { gradient: .Some(ui.Gradient { from: rgb(ends[i]), to: rgb(ends[i + 1]) }), radii: .Some(radii) })
+                    v.rect("hue-${i}", ui.Box { w: .Fixed(PAD_W / 6.0), h: .Fixed(10.0), style: part })
+                }
+            }
+            v.stack("handle", ui.Box { w: .Fixed(PAD_W), h: .Fixed(10.0) }) { mut v => blob(mut v, hsv.h / 360.0 * PAD_W - 4.0, -3.0, 8.0, 16.0, rgb(0xffffff), 4.0) }
+            v.describe_label("Hue")
+            v.on_drag(|event| {
+                if event.kind is .Cancel { return .None }
+                .Some(.Themes(.Hsv(Hsv { h: std.num.clamp((event.x - event.rect.x) / std.num.max(1.0, event.rect.w), 0.0, 1.0) * 360.0, s: hsv.s, v: hsv.v })))
+            })
+        }
+    }
+}
+
+fn color_field(mut v: ui.View<Action>, key: str, value: str, w: ui.Sizing, h: f32, wrong: bool, t: Chrome, send: |move str| -> Action) {
+    let frame = v.style(ui.Style { bg: .Some(if wrong { ui.Color.mix_srgb(t.input, t.danger, 0.16) } else { t.input }), radius: 6.0, pad: ui.Insets.xy(8.0, 0.0) })
+    v.row("${key}-box", ui.Box { w, h: .Fixed(h), style: frame, align: .Center }) { mut v => v.field(key, "#rrggbb", value, bare_field(mut v, t, value.is_empty(), 14.0, h - 4.0), send) }
+}
+
+pub fn themes_page(s: AppState, t: Chrome, mut v: ui.View<Action>) {
+    let editing = s.themes.editor.open
+    if !editing { body_text(mut v, "about", "Themes change Bloodycord's colors. A theme is data, never code.", t.muted, 13.0, 17.0) }
+    line_tabs(mut v, "theme-tabs", ["Installed", "Marketplace", "Add from URL", "Create"], if editing { 3 } else { s.themes.tab }, t, |i| .Themes(.Tab(i))) { mut _v => () }
+    if editing { theme_editor(s, s.themes.editor, t, mut v); return }
+    theme_note(s, t, mut v)
+    let room = page_room(mut v, 960.0)
+    match s.themes.tab {
+        1 => theme_market(s, t, mut v)
+        2 => theme_address(s, t, mut v)
+        3 => {
+            notice(mut v, "make", .Palette, t.link, "Make a theme of your own", "Start from any theme and change every color, each one as you see it. It's saved with your themes, and Export writes it to a file that you can share.", t) { mut v => push_button(mut v, "new", "New theme", .Primary, .Hug, 36.0, .Some(.CirclePlus), true, t, .Themes(.New)) }
+            own_themes(s, room, t, mut v)
+        }
+        _ => {
+            if s.own_themes.is_empty() {
+                notice(mut v, "none", .Brush, t.muted, "No themes yet", "Find one in the Marketplace, add one from its GitHub repository, or make your own in Create.", t) { mut v =>
+                    push_button(mut v, "market", "Browse the Marketplace", .Primary, .Hug, 36.0, .None, true, t, .Themes(.Tab(1)))
+                    push_button(mut v, "url", "Add from URL", .Plain, .Hug, 36.0, .None, true, t, .Themes(.Tab(2)))
+                    push_button(mut v, "make", "Create", .Plain, .Hug, 36.0, .None, true, t, .Themes(.Tab(3)))
+                }
+            } else { own_themes(s, room, t, mut v) }
+            let before = preference(s, "previous_theme", "")
+            let known = built_in(before) is .Some(_) || own_theme(s, before) is .Some(_)
+            v.row("applied", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+                line_text(mut v, "name", "Applied: ${clip_text(theme_name(s, theme_id(s)), 40)}", .Fill, t.dim, 14.0, FACE_MEDIUM, 18.0)
+                if known && before != theme_id(s) { push_button(mut v, "back", "Back to ${clip_text(theme_name(s, before), 24)}", .Ghost, .Hug, 28.0, .Some(.ArrowLeft), true, t, .Themes(.Choose(before.clone()))) }
+                if theme_id(s) != DEFAULT_THEME { push_button(mut v, "off", "Turn off theme", .Plain, .Hug, 28.0, .None, true, t, .Themes(.Choose(DEFAULT_THEME.clone()))) }
+            }
+        }
+    }
+}
+
+fn own_themes(s: AppState, room: f32, t: Chrome, mut v: ui.View<Action>) {
+    if s.own_themes.is_empty() { return }
+    v.col("own-themes", ui.Box { gap: 8.0 }) { mut v =>
+        eyebrow(mut v, "title", "Your themes", t)
+        body_text(mut v, "words", "Click one to show it, or its pencil to edit it.", t.muted, 13.0, 17.0)
+        let tiles: Vec<(str, str, Skin)> = []
+        for theme in s.own_themes { tiles.push(("own:${theme.id}", theme.name.clone(), theme.skin)) }
+        theme_grid(s, mut v, "grid", tiles, room, t.control_line, t)
+    }
+}
+
+fn theme_editor(s: AppState, editor: ThemeEditor, t: Chrome, mut v: ui.View<Action>) {
+    let ready = theme_ready(editor)
+    v.row("bar", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+        let frame = v.style(ui.Style { bg: .Some(t.input), radius: 6.0, pad: ui.Insets.xy(12.0, 0.0) })
+        v.row("name-box", ui.Box { h: .Fixed(36.0), style: frame, align: .Center }) { mut v => v.field("theme-name", "Name your theme", editor.name, bare_field(mut v, t, editor.name.is_empty(), 14.0, 32.0), |move text| .Themes(.Name(move text))) }
+        push_button(mut v, "cancel", "Cancel", .Plain, .Hug, 36.0, .None, true, t, .Themes(.Cancel))
+        push_button(mut v, "save", if editor.id == 0 { "Save theme" } else { "Save" }, .Primary, .Hug, 36.0, .None, ready, t, .Themes(.Save))
+    }
+    let room = page_room(mut v, 960.0)
+    // The buttons go beside the colors where there is room for both.
+    let beside = room >= 722.0
+    if !beside { theme_share(editor, ready, t, mut v) }
+    v.row("both", ui.Box { gap: 24.0 }) { mut v =>
+        let inset = v.style(ui.Style { pad: ui.Insets.xy(6.0, 6.0) })
+        v.col("controls", ui.Box { style: inset, gap: 24.0 }) { mut v =>
+            theme_note(s, t, mut v)
+            if editor.id == 0 {
+                v.col("from", ui.Box { gap: 8.0 }) { mut v =>
+                    eyebrow(mut v, "title", "Start from", t)
+                    wide_pick(s, mut v, "theme-start", "Start from", theme_name(s, editor.start), .Fill, true, t)
+                }
+            }
+            v.row("dark", ui.Box { gap: 16.0, align: .Center }) { mut v =>
+                v.col("words", ui.Box { gap: 4.0 }) { mut v =>
+                    line_text(mut v, "name", "Dark", .Fill, t.ink, 15.0, FACE_REGULAR, 20.0)
+                    body_text(mut v, "hint", "Scroll bars and the parts without a color of their own draw dark to match.", t.muted, 13.0, 17.0)
+                }
+                toggle(mut v, "switch", "Dark", editor.skin.dark, true, t, .Themes(.Dark))
+            }
+            v.col("colors", ui.Box { gap: 8.0 }) { mut v =>
+                eyebrow(mut v, "title", "Every color", t)
+                body_text(mut v, "words", "Each as #rgb, #rrggbb or #rrggbbaa, or picked from its swatch. The window shows a change as you make it.", t.muted, 13.0, 17.0)
+                let inside = (if beside { room - 376.0 } else { room }) - 12.0
+                let columns = if inside >= 520.0 { 2u64 } else { 1u64 }
+                let per = (COLOR_NAMES.len() + columns - 1) / columns
+                v.row("columns", ui.Box { gap: 24.0 }) { mut v =>
+                    for c in 0..columns { v.col("column-${c}", ui.Box { }) { mut v => for i in c * per..std.num.min(COLOR_NAMES.len(), (c + 1) * per) { color_row(editor, i, t, mut v) } } }
+                }
+            }
+        }
+        if beside { v.col("aside", ui.Box { w: .Fixed(352.0), style: inset }) { mut v => theme_share(editor, ready, t, mut v) } }
+    }
+}
+
+fn theme_share(editor: ThemeEditor, ready: bool, t: Chrome, mut v: ui.View<Action>) {
+    v.row("share", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+        push_button(mut v, "copy", "Copy", .Plain, .Hug, 28.0, .Some(.Copy), ready, t, .Themes(.CopyFile))
+        push_button(mut v, "export", "Export", .Plain, .Hug, 28.0, .Some(.Download), ready, t, .Themes(.Export))
+        if editor.id != 0 { push_button(mut v, "delete", if editor.sure { "Delete it for good" } else { "Delete theme" }, .Danger, .Hug, 28.0, .Some(.Delete), true, t, .Themes(.Delete)) }
+    }
+}
+
+fn color_row(editor: ThemeEditor, i: u64, t: Chrome, mut v: ui.View<Action>) {
+    let wrong = parse_color(editor.words[i]) is .None
+    let open = editor.picker == .Some(i)
+    v.row("color-${i}", ui.Box { h: .Fixed(46.0), gap: 10.0, align: .Center }) { mut v =>
+        let face = v.style(ui.Style { bg: .Some(tint(skin_color(editor.skin, i))), border: .Some(if open { t.accent } else { t.card_line }), hover_border: .Some(if open { t.accent } else { t.faint }), border_w: if open { 2.0 } else { 1.0 }, radius: 6.0 })
+        v.row("swatch", ui.Box { w: .Fixed(28.0), h: .Fixed(28.0), style: face }) { mut v =>
+            v.on_input_masked(ui.InputMask.of(.Down).with(.Key), |move event| {
+                let at = Drop { key: "color", x: event.rect.x, y: event.rect.y, w: event.rect.w, h: event.rect.h }
+                match event.kind { .Down { .. } | .Key { key: .Enter | .Space, .. } => .Send(.Themes(.Picker(if open { .None } else { .Some(i) }, at))), _ => .Pass }
+            })
+            v.describe_label("Pick the color of ${COLOR_NAMES[i]}")
+        }
+        v.col("words", ui.Box { }) { mut v =>
+            line_text(mut v, "name", COLOR_NAMES[i], .Fill, t.ink, 14.0, FACE_REGULAR, 18.0)
+            if wrong { line_text(mut v, "wrong", "Not a color", .Fill, t.danger, 12.0, FACE_REGULAR, 15.0) }
+        }
+        color_field(mut v, "code", editor.words[i], .Fixed(116.0), 34.0, wrong, t, |move text| .Themes(.Color(i, move text)))
+    }
+}
+
+fn mode_words(listing: Listing) -> str { if listing.dark && listing.light { "Dark and light" } else if listing.light { "Light" } else { "Dark" } }
+
+const ONLY_COLORS: str = "Bloodycord takes a theme's colors. Its art, fonts, shapes, sounds and layouts stay out."
+
+/// Yapfast's public list of themes. Nothing is fetched until the person asks.
+fn theme_market(s: AppState, t: Chrome, mut v: ui.View<Action>) {
+    if s.themes.listings.is_empty() {
+        notice(mut v, "market", .Brush, t.muted, "Themes made for Yapfast", "The list and the themes come from GitHub, which sees your address when you open them. ${ONLY_COLORS}", t) { mut v =>
+            push_button(mut v, "show", if s.themes.busy { "Loading…" } else { "Show the themes" }, .Primary, .Hug, 36.0, .None, !s.themes.busy, t, .Themes(.Browse))
+        }
+        return
+    }
+    body_text(mut v, "only", ONLY_COLORS, t.muted, 13.0, 17.0)
+    for i in 0..s.themes.listings.len() {
+        let one = s.themes.listings[i]
+        let ground = v.style(ui.Style { bg: .Some(t.raised), border: .Some(t.card_line), border_w: 1.0, radius: 12.0, pad: ui.Insets.all(16.0) })
+        v.row("listing-${i}", ui.Box { style: ground, gap: 16.0, align: .Center }) { mut v =>
+            v.col("words", ui.Box { gap: 4.0 }) { mut v =>
+                line_text(mut v, "name", clip_text(one.name, 40), .Fill, t.ink, 16.0, FACE_SEMIBOLD, 20.0)
+                line_text(mut v, "by", "by ${clip_text(one.author, 40)} · ${mode_words(one)}", .Fill, t.muted, 13.0, FACE_REGULAR, 17.0)
+                body_text(mut v, "about", clip_text(one.about, 300), t.dim, 13.0, 18.0)
+            }
+            push_button(mut v, "add", "Add", .Primary, .Hug, 32.0, .None, !s.themes.busy, t, .Themes(.Fetch(one.address.clone())))
+        }
+    }
+}
+
+fn theme_address(s: AppState, t: Chrome, mut v: ui.View<Action>) {
+    v.col("address", ui.Box { gap: 8.0 }) { mut v =>
+        eyebrow(mut v, "title", "GitHub repository", t)
+        v.row("line", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+            let frame = v.style(ui.Style { bg: .Some(t.input), radius: 6.0, pad: ui.Insets.xy(12.0, 0.0) })
+            v.row("box", ui.Box { h: .Fixed(36.0), style: frame, align: .Center }) { mut v => v.field("theme-url", "https://github.com/owner/repository", s.themes.address, bare_field(mut v, t, s.themes.address.is_empty(), 14.0, 32.0), |move text| .Themes(.Address(move text))) }
+            push_button(mut v, "add", if s.themes.busy { "Loading…" } else { "Add theme" }, .Primary, .Hug, 36.0, .None, !s.themes.busy && !s.themes.address.trim().is_empty(), t, .Themes(.Fetch(s.themes.address.trim().clone())))
+        }
+        body_text(mut v, "words", "The repository holds a theme.json, or its address leads to the folder that does. ${ONLY_COLORS}", t.muted, 13.0, 17.0)
+    }
+}

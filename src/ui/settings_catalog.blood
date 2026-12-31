@@ -6,7 +6,10 @@ pub enum Kind {
     Switch,
     /// Values with their names.
     Choice(Vec<(str, str)>),
-    Range { low: i64, high: i64, step: i64, unit: str },
+    /// `marks` are the values written under the bar.
+    Range { low: i64, high: i64, step: i64, unit: str, marks: Vec<i64> },
+    /// A few values side by side.
+    Sides(Vec<(str, str)>),
     Text(str),
     /// A button and what it does.
     Press(str, Action),
@@ -17,6 +20,8 @@ pub enum Kind {
 pub struct Entry {
     pub key: str, pub name: str, pub hint: str = "", pub kind: Kind = .Switch,
     pub initial: str = "0", pub off: str = "",
+    /// The longer explanation behind the row's info button.
+    pub more: str = "",
 }
 
 pub struct Card { pub title: str, pub entries: Vec<Entry> }
@@ -46,7 +51,7 @@ pub fn nav_groups() -> Vec<(str, Vec<Place>)> {
 }
 
 pub fn section_name(s: AppState, section: Section) -> str {
-    match section { .Appearance => return tr(s, .Appearance), .LanguageTime => return tr(s, .Language), .Themes => return tr(s, .Themes), _ => () }
+    match section { .Appearance => return tr(s, .Appearance), .LanguageTime => { let name = tr(s, .Language); return if name == "Language" { "Language & Time" } else { name } }, .Themes => return tr(s, .Themes), _ => () }
     for (_title, places) in nav_groups() { for place in places { if place.section == section { return place.name.clone() } } }
     ""
 }
@@ -65,107 +70,114 @@ pub fn cards(s: AppState, section: Section) -> Vec<Card> {
     match section {
         .Voice => [
             Card { title: "Devices", entries: [
-                missing_as("Microphone", .Choice([("0", "Not available")]), "0", NO_AUDIO), missing_as("Input volume", .Range { low: 0, high: 200, step: 1, unit: "%" }, "100", NO_AUDIO),
-                missing_as("Speakers", .Choice([("0", "Not available")]), "0", NO_AUDIO), missing_as("Output volume", .Range { low: 0, high: 200, step: 1, unit: "%" }, "100", NO_AUDIO),
+                missing_as("Microphone", .Choice([("0", "Not available")]), "0", NO_AUDIO), missing_as("Input volume", .Range { low: 0, high: 200, step: 1, unit: "%", marks: [] }, "100", NO_AUDIO),
+                missing_as("Speakers", .Choice([("0", "Not available")]), "0", NO_AUDIO), missing_as("Output volume", .Range { low: 0, high: 200, step: 1, unit: "%", marks: [] }, "100", NO_AUDIO),
                 missing_as("Microphone test", .Press("Test", .Close), "", NO_AUDIO),
             ] },
-            Card { title: "Input", entries: [missing_as("Input mode", .Choice([("0", "Voice activity"), ("1", "Push to talk")]), "0", NO_AUDIO), missing_as("Sensitivity", .Range { low: 0, high: 100, step: 1, unit: "%" }, "50", NO_AUDIO)] },
+            Card { title: "Input", entries: [missing_as("Input mode", .Choice([("0", "Voice activity"), ("1", "Push to talk")]), "0", NO_AUDIO), missing_as("Sensitivity", .Range { low: 0, high: 100, step: 1, unit: "%", marks: [] }, "50", NO_AUDIO)] },
             Card { title: "Processing", entries: [missing("Noise suppression", NO_AUDIO), missing("Echo cancellation", NO_AUDIO), missing("Automatic gain", NO_AUDIO)] },
             Card { title: "Video", entries: [missing_as("Camera", .Choice([("0", "Not available")]), "0", NO_AUDIO), missing("Hardware video encoding", NO_AUDIO), missing("Show the pointer when sharing a screen", NO_AUDIO)] },
-            Card { title: "Advanced voice", entries: [missing("Raw microphone", NO_AUDIO), missing("Stereo microphone", NO_AUDIO), missing_as("Bitrate", .Range { low: 8, high: 384, step: 8, unit: " kbps" }, "64", NO_AUDIO)] },
+            Card { title: "Advanced voice", entries: [missing("Raw microphone", NO_AUDIO), missing("Stereo microphone", NO_AUDIO), missing_as("Bitrate", .Range { low: 8, high: 384, step: 8, unit: " kbps", marks: [] }, "64", NO_AUDIO)] },
             Card { title: "When a call starts", entries: [on_off("muted", "Join muted", "Kept for when calls arrive. The bar at the bottom changes the same setting."), on_off("deafened", "Join deafened", "")] },
         ]
         .Sounds => [
-            Card { title: "Notification sounds", entries: [missing("Play sounds", NO_SOUND), missing_as("Volume", .Range { low: 0, high: 100, step: 1, unit: "%" }, "50", NO_SOUND), missing("Sound for the open channel", NO_SOUND)] },
-            Card { title: "Soundboard", entries: [missing_as("Soundboard volume", .Range { low: 0, high: 100, step: 1, unit: "%" }, "50", NO_AUDIO), missing("Entrance sound", NO_AUDIO)] },
+            Card { title: "Notification sounds", entries: [missing("Play sounds", NO_SOUND), missing_as("Volume", .Range { low: 0, high: 100, step: 1, unit: "%", marks: [] }, "50", NO_SOUND), missing("Sound for the open channel", NO_SOUND)] },
+            Card { title: "Soundboard", entries: [missing_as("Soundboard volume", .Range { low: 0, high: 100, step: 1, unit: "%", marks: [] }, "50", NO_AUDIO), missing("Entrance sound", NO_AUDIO)] },
         ]
         .Messages => [
             Card { title: "Display", entries: [
-                on_off("link_previews", "Link previews", "Shows the card that Discord makes for a link. Attached pictures stay."),
-                on_off("hide_avatars", "Hide avatars in messages", ""),
-                on_off("collapse_long", "Shorten long messages", "Messages of more than 1,500 characters show their beginning and a button for the rest."),
+                Entry { key: "link_previews", name: "Show link previews", hint: "Cards for links, videos and bots under messages. Linked pictures still show." },
+                Entry { key: "hide_avatars", name: "Hide user avatars", hint: "Leaves out the pictures beside messages." },
+                Entry { key: "collapse_long", name: "Collapse long messages", hint: "Long messages show their first lines, with a button to see the rest." },
             ] },
             Card { title: "Sending", entries: [
-                on_off("send_typing", "Show others when I'm typing", ""),
-                on_off("reply_ping", "Mention the person I reply to", ""),
-                on_off("strip_tracking", "Remove tracking from links I send", "Takes out parts such as utm_source, fbclid and gclid."),
-                on_off("split_long", "Split messages over 2,000 characters", "Discord refuses longer ones. They go out as several messages in order."),
+                Entry { key: "send_typing", name: "Let others see when you're typing", hint: "Others still show here when they type." },
+                Entry { key: "reply_ping", name: "Mention people you reply to", hint: "They get notified of your reply. Switch it for one reply on the reply bar." },
+                Entry { key: "strip_tracking", name: "Remove tracking from links you send", hint: "The links still go to the same page.", more: "Takes out tags like utm_source, fbclid and gclid." },
+                Entry { key: "split_long", name: "Split long Discord messages", hint: "Send drafts over the character limit in separate messages." },
             ] },
-            Card { title: "Shortcuts", entries: [missing("Number keys react to a message", "Reactions on Discord aren't implemented yet.")] },
+            Card { title: "Shortcuts", entries: [Entry { key: "", off: "Reactions on Discord aren't implemented yet.", name: "Number keys for quick reactions", hint: "With a message's menu open, 1 to 4 add the four reactions at its top.", more: "Each is numbered in its corner." }] },
         ]
-        .Notifications => [Card { title: "Desktop notifications", entries: [
-            on_off("desktop_notify", "Notify me about messages", "Mentions and direct messages, while their conversation isn't open. It uses your desktop's notify-send, and Do Not Disturb keeps it silent."),
-            on_off("notify_text", "Show what messages say", "Without it, a notification only names the sender."),
-            Entry { key: "", name: "Try it", hint: "Sends one notification to your desktop.", kind: .Press("Send", .Options(.TestNotice)) },
-        ] }]
+        .Notifications => {
+            let quiet = if option_on(s, "desktop_notify") { "" } else { "Desktop notifications are off." }
+            [Card { title: "Desktop notifications", entries: [
+                Entry { key: "desktop_notify", name: "Show desktop notifications", hint: "For mentions and direct messages while their conversation isn't open.", more: "They go through your desktop's notify-send. Do Not Disturb keeps them silent." },
+                Entry { key: if quiet.is_empty() { "notify_text" } else { "" }, name: "Show what messages say", hint: "Off shows only who wrote and where, for a screen others can see.", off: quiet },
+                Entry { key: "", name: "Try it", hint: "Sends one notification to your desktop.", kind: .Press("Send", .Options(.TestNotice)) },
+            ] }]
+        }
         .LanguageTime => [
-            Card { title: "Language", entries: [Entry { key: "language", name: "Interface language", hint: "Only the main labels are translated so far.", kind: .Choice(languages()), initial: "0" }] },
-            Card { title: "Time and dates", entries: [
-                Entry { key: "twelve_hour", name: "Time", kind: .Choice([("0", "24 hours"), ("1", "12 hours")]), initial: "0" },
-                on_off("seconds", "Show seconds", ""),
-                Entry { key: "date_format", name: "Dates", kind: .Choice([("0", "5 March 2026"), ("1", "March 5, 2026"), ("2", "2026-03-05")]), initial: "0" },
+            Card { title: "App language", entries: [Entry { key: "language", name: "Language", hint: "Only the main labels are translated so far.", kind: .Choice(languages()), initial: "0" }] },
+            Card { title: "Date and time", entries: [
+                Entry { key: "twelve_hour", name: "Time format", kind: .Sides([("1", "12-hour"), ("0", "24-hour")]), initial: "0" },
+                Entry { key: "seconds", name: "Show seconds", hint: "Include seconds in message timestamps." },
+                Entry { key: "date_format", name: "Date format", hint: "The order of the day, month and year.", kind: .Choice([("0", "Day/Month/Year"), ("1", "Month/Day/Year"), ("2", "Year-Month-Day")]), initial: "0" },
             ] },
         ]
         .Accessibility => [
-            Card { title: "Reading", entries: [
-                Entry { key: "font", name: "Text size of messages", kind: .Range { low: 12, high: 24, step: 1, unit: " px" }, initial: "15" },
-                on_off("contrast", "Higher text contrast", ""),
+            Card { title: "Reading", entries: [text_size(), Entry { key: "contrast", name: "Higher text contrast", hint: "Draws the quieter text closer to the main one." }] },
+            Card { title: "Visual density", entries: [
+                Entry { key: "compact", name: "Chat message display", hint: "Change the appearance of chat messages.", more: "Compact leaves out the avatars and brings groups together.", kind: .Choice([("0", "Default"), ("1", "Compact")]) },
+                Entry { key: "group_space", name: "Space between message groups", hint: "Adjust the spacing between message groups.", kind: .Range { low: 0, high: 24, step: 1, unit: "px", marks: [0, 4, 8, 16, 24] }, initial: "16" },
             ] },
-            Card { title: "Density", entries: [
-                on_off("compact", "Compact messages", "Leaves out the avatars and brings groups together."),
-                Entry { key: "group_space", name: "Space between groups", kind: .Range { low: 0, high: 24, step: 2, unit: " px" }, initial: "18" },
+            Card { title: "Motion", entries: [
+                Entry { key: "reduced_motion", name: "Enable Reduced Motion", hint: "Reduces animations, hover effects and other moving effects.", more: "Animated images stop playing too." },
+                missing("Sync with computer setting", "Blood's window library doesn't report it on Linux."),
             ] },
-            Card { title: "Motion", entries: [on_off("reduced_motion", "Reduce motion", "Stops transitions and every moving picture."), missing("Follow the computer's motion setting", "Blood's window library doesn't report it on Linux.")] },
             Card { title: "Moving pictures", entries: [
-                on_off("play_gifs", "Play GIFs", ""), on_off("play_stickers", "Play stickers", ""), on_off("play_emoji", "Play animated emoji", ""),
+                Entry { key: "play_gifs", name: "Animate GIFs" }, Entry { key: "play_stickers", name: "Animate stickers" }, Entry { key: "play_emoji", name: "Animate emoji" },
+                Entry { key: "", off: "Avatars and banners are still pictures for now.", name: "Animate other images", hint: "Such as avatars and profile banners." },
             ] },
         ]
         .Appearance => [
-            Card { title: "Theme", entries: [Entry { key: "", name: "Theme", hint: "Now: ${palette(s).name}", kind: .Press("Open Themes", .Settings(.Themes)) }] },
-            Card { title: "Font", entries: [Entry { key: "font_family", name: "Font", hint: "Any family installed on this computer. Leave it empty for DM Sans.", kind: .Text("DM Sans"), initial: "" }] },
-            Card { title: "Text", entries: [
-                on_off("contrast", "Higher text contrast", ""),
-                Entry { key: "font", name: "Text size of messages", kind: .Range { low: 12, high: 24, step: 1, unit: " px" }, initial: "15" },
-            ] },
-            Card { title: "People", entries: [
-                on_off("show_badges", "Badges on profiles", ""), on_off("show_banners", "Banners on profiles", "Without them, a banner shows only its color."),
-                on_off("show_connections", "Connected accounts on profiles", ""),
-                missing("Avatar decorations and profile effects", NO_EFFECTS), missing("Name plates and name styles", NO_EFFECTS), missing("Server tags", NO_EFFECTS),
+            Card { title: "Font", entries: [Entry { key: "font_family", name: "Your own font", hint: "A font family installed on this computer. Empty uses DM Sans.", more: "Code and emoji keep their fonts.", kind: .Text("DM Sans"), initial: "" }] },
+            Card { title: "Text", entries: [text_size(), Entry { key: "contrast", name: "Higher text contrast", hint: "Draws the quieter text closer to the main one." }] },
+            Card { title: "Other people's profiles", entries: [
+                missing("Play profile effects", NO_EFFECTS), missing("Show avatar decorations", NO_EFFECTS), missing("Show nameplates", NO_EFFECTS), missing("Show name styles", NO_EFFECTS), missing("Show server tags", NO_EFFECTS),
+                Entry { key: "show_badges", name: "Show badges", hint: "The badges Discord lists on a profile." },
+                Entry { key: "show_banners", name: "Show profile backgrounds", hint: "The banner picture at the top of a profile card.", more: "Off, the top keeps the banner's color and no picture is asked for." },
+                Entry { key: "show_connections", name: "Show connections on profile cards", hint: "The accounts people link, such as Steam or GitHub." },
             ] },
         ]
-        .Window => [
-            Card { title: "Startup", entries: [
-                Entry { key: "autostart", name: "Open when the computer starts", hint: "Writes bloodycord.desktop in your desktop's autostart folder. Turning it off removes the file.", initial: "0" },
-                on_off("start_minimized", "Start minimized", ""),
-                missing("Keep running in the tray when closed", NO_TRAY),
-            ] },
-            Card { title: "Title bar", entries: [missing("Use the system's title bar", "The window is created with Bloodycord's own bar, and Blood can't change that while it runs.")] },
-            Card { title: "Transparency", entries: [missing("Transparent window", "Blood's GPU window on Linux is opaque.")] },
-            Card { title: "Icons", entries: [missing("Choose the app icon", "The desktop takes the icon from the installed package.")] },
-        ]
-        .Streamer => [Card { title: "Streamer Mode", entries: [
-            on_off("streamer", "Hide my personal details", "Hides your username, your ID and the text of notifications while you share your screen. You turn it on by hand."),
-            missing("Turn on by itself with OBS", "Bloodycord doesn't look at running programs."),
+        .Window => {
+            let quiet = if enabled(s, "autostart") { "" } else { "Bloodycord doesn't open when your computer starts." }
+            [
+                Card { title: "Icons", entries: [missing("Application icon", "The desktop takes the icon from the installed package.")] },
+                Card { title: "Title bar", entries: [missing("Use the system title bar", "The window is created with Bloodycord's own bar, and Blood can't change that while it runs.")] },
+                Card { title: "Transparency", entries: [missing("See-through window", "Blood's GPU window on Linux is opaque.")] },
+                Card { title: "Starting and closing", entries: [
+                    Entry { key: "autostart", name: "Automatically open Bloodycord when your computer starts up", more: "Writes bloodycord.desktop in your desktop's autostart folder. Turning it off removes the file." },
+                    Entry { key: if quiet.is_empty() { "start_minimized" } else { "" }, name: "Start Bloodycord minimized", hint: "Start Bloodycord in the background, out of your way.", off: quiet },
+                    missing("Close to tray", NO_TRAY),
+                ] },
+            ]
+        }
+        .Streamer => [Card { title: "Turn on by itself", entries: [
+            missing("While you share your screen", "Bloodycord doesn't share the screen yet."),
+            missing("While a capture program runs", "Bloodycord doesn't look at running programs."),
         ] }]
-        .Games => [Card { title: "Activity", entries: [missing("Share the game I play", NO_GAMES), missing("Save what I play on this computer", NO_GAMES), missing("Share the music I hear", "This needs Spotify's own sign-in, which Bloodycord doesn't have.")] }]
-        .Plugins => [Card { title: "Plugins", entries: [missing("Install a plugin", "Bloodycord has no plugin runtime. Running other people's code needs a sandbox and permissions first."), missing("Plugin folder", "There is nothing to load from it yet.")] }]
-        .Discord => [
-            Card { title: "Conversations", entries: [
-                on_off("hide_blocked", "Hide messages of blocked people", ""),
-                missing("Show channels I can't open", "Bloodycord leaves out channels without access when it saves a server."),
-                missing("Mark as read on Discord too", "Reading only changes this computer. Discord doesn't get read marks yet."),
-            ] },
-            Card { title: "Presence", entries: [on_off("auto_idle", "Show me as idle after 10 minutes", "Only while your status is Online. It ends when you use Bloodycord again.")] },
-        ]
+        .Games => [Card { title: "Sharing", entries: [missing("Share the game you play", NO_GAMES), missing("Save activity to Discord", NO_GAMES), missing("Share the music you hear", "This needs Spotify's own sign-in, which Bloodycord doesn't have.")] }]
+        .Plugins => [Card { title: "Plugins", entries: [missing("Add a plugin", "Bloodycord has no plugin runtime. Running other people's code needs a sandbox and permissions first.")] }]
+        .Discord => [Card { title: "Privacy and sync", entries: [
+            Entry { key: "", off: "Bloodycord leaves out channels without access when it saves a server.", name: "Show channels you can't access", hint: "They appear locked. Server admins hid them on purpose.", more: "Only their names, which Discord already sends. Bloodycord never asks for what they hold." },
+            Entry { key: "", off: "Reading only changes this computer. Discord doesn't get read marks yet.", name: "Mark messages read on Discord", hint: "Channels you read in Bloodycord show as read in the Discord apps too." },
+            Entry { key: "auto_idle", name: "Show me as idle when I'm away", hint: "After 10 minutes without using Bloodycord, as in Discord.", more: "Only while your status is Online. It ends when you use Bloodycord again." },
+            Entry { key: "hide_blocked", name: "Hide messages from people you blocked", hint: "Leaves them out entirely, rather than showing a line you can open." },
+        ] }]
         .Advanced => [
-            Card { title: "Developer", entries: [on_off("developer", "Developer mode", "Adds “Copy ID” to menus."), missing("Open discord:// links", "Bloodycord isn't registered for them, so your browser and other apps keep them.")] },
+            Card { title: "Performance", entries: [missing("Render with the GPU", "Blood draws the interface only with wgpu.")] },
             Card { title: "Network", entries: [missing("Proxy", "Blood's HTTP and WebSocket clients connect directly.")] },
-            Card { title: "Performance", entries: [missing("Draw without the graphics card", "Blood draws the interface only with wgpu.")] },
+            Card { title: "Developer", entries: [
+                Entry { key: "developer", name: "Developer Mode", hint: "Menus offer Copy ID for servers, channels and people.", more: "Which helps when you write apps that use the Discord API." },
+                missing("Open Discord links in Bloodycord", "Bloodycord isn't registered for discord:// links, so your browser and other apps keep them."),
+            ] },
         ]
-        .About => [Card { title: "Updates", entries: [missing_as("Check for updates", .Press("Check", .Close), "", "Bloodycord has no update service yet. New versions are on its GitHub page.")] }]
+        .About => [Card { title: "Updates", entries: [missing("Check for updates", "Bloodycord has no update service yet. New versions are on its GitHub page.")] }]
         _ => []
     }
 }
+
+fn text_size() -> Entry { Entry { key: "font", name: "Text size in chat", hint: "Adjust the size of the chat font.", kind: .Range { low: 12, high: 24, step: 1, unit: "px", marks: [12, 14, 15, 16, 18, 20, 24] }, initial: "15" } }
 
 fn languages() -> Vec<(str, str)> {
     let out: Vec<(str, str)> = []
@@ -174,11 +186,11 @@ fn languages() -> Vec<(str, str)> {
 }
 
 /// Places that are not in a card of the catalog, so that the search finds them too.
-const PLACES: [(Section, str, str); 12] = [
+const PLACES: [(Section, str, str); 14] = [
     (.Account, "Account", "Username"), (.Account, "Account", "Custom status"), (.Account, "This device", "Sign out"),
     (.Profiles, "Main profile", "Display name"), (.Profiles, "Main profile", "Avatar and banner"), (.Profiles, "Main profile", "About me and pronouns"),
     (.Profiles, "Server profiles", "Server nickname"), (.ConnectedApps, "Connections", "Connected accounts"), (.ConnectedApps, "Authorized apps", "Apps with access to your account"),
-    (.Keybinds, "Keybinds", "Keyboard shortcuts"), (.Themes, "Themes", "Installed themes"), (.Themes, "Themes", "Own colors"),
+    (.Keybinds, "Keybinds", "Keyboard shortcuts"), (.Appearance, "Theme", "Theme"), (.Themes, "Themes", "Marketplace"), (.Themes, "Themes", "Create a theme"), (.Streamer, "Streamer Mode", "Hide my personal details"),
 ]
 
 pub struct Hit { pub section: Section, pub card: str, pub name: str, pub hint: str = "" }
@@ -195,7 +207,7 @@ pub fn find_settings(s: AppState, text: str) -> Vec<Hit> {
             }
             for card in cards(s, place.section) {
                 for entry in card.entries {
-                    if std.text.ascii_lower_str("${place.name} ${card.title} ${entry.name} ${entry.hint}").contains(wanted) { out.push(Hit { section: place.section, card: card.title.clone(), name: entry.name.clone(), hint: if entry.off.is_empty() { entry.hint.clone() } else { entry.off.clone() } }) }
+                    if std.text.ascii_lower_str("${place.name} ${card.title} ${entry.name} ${entry.hint} ${entry.more}").contains(wanted) { out.push(Hit { section: place.section, card: card.title.clone(), name: entry.name.clone(), hint: if entry.off.is_empty() { entry.hint.clone() } else { entry.off.clone() } }) }
                 }
             }
         }

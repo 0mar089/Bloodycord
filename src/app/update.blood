@@ -383,22 +383,8 @@ fn change(mut s: AppState, move msg: Action, mut cmds: ui.Cmds<Action>) needs { 
             save_pref(mut s, key, value)?
             if key == "compact" { read_window(mut s, s.page, true)? }
         }
-        .Theme(index) => {
-            save_pref(mut s, "previous_theme", preference(s, "theme", DEFAULT_THEME))?
-            save_pref(mut s, "theme", "${index}")?
-            s.theme_preview = .None
-        }
-        .TryTheme(index) => {
-            s.theme_preview = .Some(index)
-            s.theme_generation += 1
-            cmds.after(std.time.millis(30_000), .ThemeExpired(s.theme_generation))
-        }
-        .RestoreTheme => {
-            save_pref(mut s, "theme", DEFAULT_THEME)?
-            save_pref(mut s, "custom_theme", "0")?
-            s.theme_preview = .None
-        }
-        .ThemeExpired(token) => { if token == s.theme_generation { s.theme_preview = .None } }
+        .Themes(act) => change_themes(mut s, move act)?
+        .RestoreTheme => { s.themes.editor = ThemeEditor {}; choose_theme(mut s, DEFAULT_THEME)? }
         .Voice(channel) => {
             s.voice = channel
             add_log(mut s, bloodycord.stubs.unavailable("Voice transport"))

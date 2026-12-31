@@ -15,6 +15,10 @@ Bloodycord ports parts of its interface from Rust to Blood, starting from commit
 | `src/ui/components/controls.blood` | `crates/yapfast-iced-kit/src/{controls,form}.rs` |
 | `src/ui/settings.blood` | `crates/yapfast-iced/src/settings/mod.rs`, `crates/yapfast-iced-kit/src/sheet.rs` |
 | `src/ui/settings_form.blood` | `crates/yapfast-iced-kit/src/form.rs` |
+| `src/ui/settings_catalog.blood` (names and hints) | `crates/yapfast-iced/src/settings/catalog.rs` |
+| `src/ui/settings_pages.blood` | `crates/yapfast-iced/src/settings/pages/{about,accessibility,account,discord,messages,mod,streamer}.rs`, `settings/keybinds.rs` |
+| `src/ui/theme_pages.blood` | `crates/yapfast-iced/src/settings/{appearance,theme_page,theme_creator}.rs`, `crates/yapfast-iced-kit/src/{theme_page,form,widgets/colour}.rs` |
+| `src/app/themes.blood`, `themes/skins.blood`, `themes/builtins.blood` | `crates/yapfast-core/src/theme.rs`, `crates/yapfast-core/src/themes/remote.rs` |
 | `src/ui/account.blood` | `crates/yapfast-iced/src/{account,status}.rs` |
 | `src/ui/status.blood` | `crates/yapfast-iced/src/{status,dialogs}.rs` |
 | `src/ui/friends.blood` | `crates/yapfast-iced/src/friends/mod.rs` |

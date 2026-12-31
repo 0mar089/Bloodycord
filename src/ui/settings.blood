@@ -31,6 +31,7 @@ pub fn settings_modal(s: AppState, t: Chrome, mut v: ui.View<Action>) {
             }
         }
         pick_list(s, t, mut v)
+        theme_floats(s, t, mut v)
     }
 }
 
@@ -163,6 +164,11 @@ fn settings_page(s: AppState, t: Chrome, mut v: ui.View<Action>) {
         .ConnectedApps => connections_page(s, t, mut v)
         .Keybinds => keybinds_page(s, t, mut v)
         .Themes => themes_page(s, t, mut v)
+        .Appearance => theme_card(s, t, mut v)
+        .Messages => messages_head(s, t, mut v)
+        .Accessibility => accessibility_head(s, t, mut v)
+        .Streamer => streamer_head(s, t, mut v)
+        .About => about_head(t, mut v)
         _ => ()
     }
     let all = cards(s, s.options.section)
@@ -171,5 +177,5 @@ fn settings_page(s: AppState, t: Chrome, mut v: ui.View<Action>) {
         for entry in all[c].entries { if resets(s, entry) { changed = true } }
         form_section(mut v, "${c}", all[c].title, t, |mut v| { if changed { push_button(mut v, "reset", "Reset", .Ghost, .Hug, 28.0, .None, true, t, .Options(.ResetCard(all[c].title.clone()))) } }) { mut v => for i in 0..all[c].entries.len() { entry_row(s, all[c].entries[i], "${i}", i == 0, t, mut v) } }
     }
-    match s.options.section { .Advanced => advanced(s, t, mut v), .About => about_page(s, t, mut v), _ => () }
+    match s.options.section { .Advanced => advanced(s, t, mut v), .About => about_page(s, t, mut v), .Discord => blocked_accounts(s, t, mut v), _ => () }
 }

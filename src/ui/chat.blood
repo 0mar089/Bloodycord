@@ -210,7 +210,7 @@ fn divider_row(mut v: ui.View<Action>, key: str, text: str, line_color: ui.Color
 /// Half the space between two groups of messages.
 fn group_gap(s: AppState) -> f32 {
     if enabled(s, "compact") { return 2.0 }
-    let space = std.num.parse_u64(preference(s, "group_space", "18")) catch { _ => 18u64 }
+    let space = std.num.parse_u64(preference(s, "group_space", "16")) catch { _ => 16u64 }
     std.num.max(0.5, std.num.min(space, 24u64).to_f32() / 2.0)
 }
 

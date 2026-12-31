@@ -18,7 +18,7 @@ La referencia previa es el commit `2640030` en `master`. Las rutas de la primera
 | `storage.blood` | `src/storage/db.blood` | Reúne las rutas de base de datos, las migraciones y la carga inicial. |
 | `storage_tests.blood` | `tests/storage_tests.blood` | Mantiene juntas las pruebas de esquema y caché. |
 | `stubs.blood` | `src/stubs/stubs.blood` | Centraliza los mensajes de servicios pendientes. |
-| `theme.blood` | `themes/theme.blood` | Separa las constantes de catálogo del tema de presentación. |
+| `theme.blood` | `themes/skins.blood` | Los colores de cada tema. |
 | `ui.blood` | `src/ui/contracts.blood` | Conserva los contratos de layout y virtualización junto a las vistas. |
 | `ui_tests.blood` | `tests/{keybinds,markdown,mock,preferences,themes,ui,virtualize}_tests.blood` | Distribuye las pruebas existentes por responsabilidad. |
 
@@ -30,7 +30,7 @@ La referencia previa es el commit `2640030` en `master`. Las rutas de la primera
 | `ui/i18n.blood` | `src/core/i18n.blood` y `locales/catalog.blood` | Separa la función de traducción de los datos. |
 | `ui/local_store.blood` | `src/storage/cache.blood` y `src/storage/settings_store.blood` | Agrupa las consultas de caché y extrae el guardado de preferencias. |
 | `ui/components.blood` y las demás vistas | `src/ui/` y `src/ui/components/` | Agrupa las vistas y sus controles reutilizables. Los selectores y las acciones de mensajes tienen archivos propios. |
-| `ui/themes.blood` | `src/ui/themes.blood` y `themes/builtins.blood` | Separa la resolución de colores del catálogo. |
+| `ui/themes.blood` | `src/ui/theme_pages.blood`, `src/app/themes.blood` y `themes/` | Separa la resolución de colores del catálogo. |
 | `ui/telemetry.blood` | `src/platform/linux.blood` | Agrupa las lecturas de procfs de Linux. |
 | `wgpu-clang`, `scripts/bench.sh` | `scripts/` | Coloca el wrapper junto al build y el benchmark. |
 | `docs/`, `assets/` | Sus carpetas originales | La documentación y el icono ya estaban separados. |

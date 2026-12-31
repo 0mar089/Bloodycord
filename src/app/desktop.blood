@@ -182,6 +182,11 @@ fn run_window(commands: std.sync.Channel<bloodycord.session.Command>, notices: s
             match move answer {
                 .Picture { key, pixels } => shelve(mut win, mut app.state, mut shelf, key, pixels)
                 .Chosen(files) => if app.state.editor.choosing != 0 { take_art(mut app.state, files) } else { for path in files { if app.state.uploads.len() < 10 && !app.state.uploads.contains(path) { app.state.uploads.push(path.clone()) } } }
+                .ThemeText(text) => { ui.dispatch(mut scene, mut app, .Themes(.Pasted(text))) }
+                .ThemeCatalog(text) => { ui.dispatch(mut scene, mut app, .Themes(.Listed(text))) }
+                .ThemePackage(text) => { ui.dispatch(mut scene, mut app, .Themes(.Fetched(text))) }
+                .ThemeFailed => { ui.dispatch(mut scene, mut app, .Themes(.Failed("GitHub didn't send that. Check the address and your connection."))) }
+                .ThemeNote(text, wrong) => { app.state.themes.note = move text; app.state.themes.wrong = wrong }
                 .ChooseFailed => { app.state.editor.choosing = 0; app.state.info = "Couldn't open the file dialog. Install zenity." }
             }
         }
@@ -201,6 +206,10 @@ fn run_window(commands: std.sync.Channel<bloodycord.session.Command>, notices: s
                     app.state.account = false
                     if win.clipboard_write(value) { app.state.info = "Copied to clipboard." }
                     continue
+                }
+                if action is .Themes(.Paste) { ui.dispatch(mut scene, mut app, .Themes(.Pasted(win.clipboard_read() ?? ""))); continue }
+                if action is .Themes(.CopyFile) {
+                    let _ = win.clipboard_write(theme_file(app.state.themes.editor.name, app.state.themes.editor.base, app.state.themes.editor.skin))
                 }
                 if action is .Minimize { bloodycord.frame.minimize(); continue }
                 if action is .Maximize { bloodycord.frame.toggle_maximize(); continue }
@@ -229,6 +238,14 @@ fn run_window(commands: std.sync.Channel<bloodycord.session.Command>, notices: s
         if app.state.choose {
             app.state.choose = false
             let _ = jobs.try_send(.Choose)
+        }
+        if std.mem.take(mut app.state.themes.job) is .Some(job) {
+            match move job {
+                .Open => { let _ = jobs.try_send(.OpenTheme) }
+                .Catalog => { let _ = jobs.try_send(.ThemeCatalog) }
+                .Package(address) => { let _ = jobs.try_send(.ThemePackage(address)) }
+                .Keep { name, text } => { let _ = jobs.try_send(.KeepTheme { name, text }) }
+            }
         }
         for command in std.mem.take(mut app.state.outbox) { let _ = commands.try_send(command.clone()) }
     }

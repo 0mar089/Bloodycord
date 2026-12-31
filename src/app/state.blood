@@ -123,8 +123,8 @@ pub struct AppState {
     pub info: str = "",
     pub mock_generation: u64 = 0,
     pub mock_step: u64 = 0,
-    pub theme_preview: Option<u64> = .None,
-    pub theme_generation: u64 = 0,
+    pub own_themes: Vec<OwnTheme> = [],
+    pub themes: ThemePage = ThemePage {},
     /// The local demo's own typing.
     pub typing: bool = false,
     pub around: Around = Around {},

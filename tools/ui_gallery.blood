@@ -2,7 +2,7 @@
 /// Usage: DIRECTORY [SECTION...]. GALLERY_SIZE=960x600 changes the size of the window.
 namespace bloodycord.ui_gallery
 
-const SECTIONS: [str; 70] = [
+const SECTIONS: [str; 80] = [
     "chat", "hover", "context-menu", "profile", "emoji", "gifs", "stickers", "settings", "accessibility", "themes", "friends",
     "add-friend", "pending", "direct", "search", "switcher", "voice", "composer", "browse", "delete", "unread", "media", "account", "status", "around", "around-direct",
     "status-emoji", "device", "blocked", "no-match", "person-menu", "nickname", "add-error", "full", "own-card", "long-expanded",
@@ -11,6 +11,7 @@ const SECTIONS: [str; 70] = [
     // The same people and states as the fake Discord of the reference, for side by side comparisons.
     "ref-friends", "ref-friends-online", "ref-friends-blocked", "ref-friends-add", "ref-requests", "ref-spam", "ref-dm", "ref-account", "ref-status",
     "ref-full", "ref-person-menu", "ref-set-account", "ref-set-discord", "ref-set-messages", "ref-set-appearance", "ref-set-notifications", "ref-set-search",
+    "ref-set-accessibility", "ref-set-language", "ref-set-themes", "ref-set-theme-editor", "ref-set-theme-color", "ref-set-window", "ref-set-streamer", "ref-set-advanced", "ref-set-about", "ref-set-light",
 ]
 
 fn prepare(mut s: bloodycord.AppState, section: str) needs { sql.Db, std.sys.Fs, std.sys.Env, std.sys.Process } fails { sql.Error } {
@@ -90,6 +91,16 @@ fn prepare(mut s: bloodycord.AppState, section: str) needs { sql.Db, std.sys.Fs,
         "ref-set-messages" => [.Home, .Settings(.Messages)]
         "ref-set-appearance" => [.Home, .Settings(.Appearance)]
         "ref-set-notifications" => [.Home, .Settings(.Notifications)]
+        "ref-set-accessibility" => [.Home, .Settings(.Accessibility)]
+        "ref-set-language" => [.Home, .Settings(.LanguageTime)]
+        "ref-set-themes" => [.Home, .Settings(.Themes)]
+        "ref-set-theme-editor" => [.Home, .Settings(.Appearance), .Themes(.New)]
+        "ref-set-theme-color" => [.Home, .Settings(.Appearance), .Themes(.New), .Themes(.Picker(.Some(0), bloodycord.Drop { key: "color", x: 368.0, y: 478.0, w: 28.0, h: 28.0 }))]
+        "ref-set-window" => [.Home, .Settings(.Window)]
+        "ref-set-streamer" => [.Home, .Settings(.Streamer)]
+        "ref-set-advanced" => [.Home, .Settings(.Advanced)]
+        "ref-set-about" => [.Home, .Settings(.About)]
+        "ref-set-light" => [.Home, .Themes(.Choose("lavender")), .Settings(.Appearance)]
         "ref-set-search" => [.Home, .Settings(.Account), .Options(.Filter("theme"))]
         "set-search" => [.Settings(.Account), .Options(.Filter("play"))]
         _ => []

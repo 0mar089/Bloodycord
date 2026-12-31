@@ -1,50 +1,50 @@
 namespace bloodycord
 
-/// The default theme.
-const BONFIRE: Roles = Roles {
-    rail: 0x121214, sidebar: 0x121214, panel: 0x202024, chat: 0x1a1a1e, raised: 0x242429, field: 0x202024,
-    sunken: 0x121214, hover: 0x222225, active: 0x2c2c30, row_hover: 0x242428, line: 0x38383f, outline: 0x222225,
-    outline_chat: 0x29292d, outline_field: 0x27282b, edge: 0x303036, text: 0xefeff1, secondary: 0xabacb2, muted: 0x96979e,
-    faint: 0x6c6f7c, accent: 0x5865f2, accent_hover: 0x4452bb, on_accent: 0xffffff, danger: 0xd22d39, danger_hover: 0xa9232e,
-    live: 0x23a55a, loud: 0xf0b232, link: 0x4d96ee, button_default: 0x323237, button_default_hover: 0x36363c, reply_spine: 0x474851,
-    tooltip: 0x242429, channel_read: 0x81828a, channel_white: 0xfbfbfb, nav_read: 0x96979e,
+pub struct Palette {
+    /// What a theme's file and the saved choice call it. Themes made here are "own:N".
+    pub id: str,
+    pub name: str,
+    pub family: str,
+    pub paint: Paint,
 }
 
-const YAP: Roles = Roles {
-    rail: 0x111215, sidebar: 0x17181c, panel: 0x121316, chat: 0x1e1f24, raised: 0x26272e, field: 0x2a2b32,
-    sunken: 0x0e0f12, hover: 0x222329, active: 0x2c2d35, row_hover: 0x1a1b20, line: 0x2c2d34, outline: 0x2c2d34,
-    outline_chat: 0x2c2d34, outline_field: 0x2c2d34, edge: 0x0c0d0f, text: 0xeef0f4, secondary: 0xb5b8c1, muted: 0x8e929d,
-    faint: 0x5c606a, accent: 0xffbf47, accent_hover: 0xffcd70, on_accent: 0x1d1607, danger: 0xf0545e, danger_hover: 0xf46f77,
-    live: 0x3ecf7e, loud: 0xff8c42, link: 0x64adf6, button_default: 0x33343c, button_default_hover: 0x3c3d46, reply_spine: 0x4a4c56,
-    tooltip: 0x0b0c0e, channel_read: 0x8e929d, channel_white: 0xeef0f4, nav_read: 0x8e929d,
+pub enum Paint {
+    Whole(Skin),
+    /// Works out every other color from these three.
+    Mixed { chat: u32, side: u32, accent: u32, dark: bool },
 }
 
-pub const PALETTES: [Palette; 23] = [
-    Palette { name: "Bloodstone", base: 0x19141e, panel: 0x221b28, accent: 0xff778e },
-    Palette { name: "Bonfire", base: 0x1a1a1e, panel: 0x121214, accent: 0x5865f2, roles: .Some(BONFIRE) },
-    Palette { name: "Catppuccin Mocha", base: 0x1e1e2e, panel: 0x181825, accent: 0xcba6f7 },
-    Palette { name: "Catppuccin Macchiato", base: 0x24273a, panel: 0x1e2030, accent: 0xc6a0f6 },
-    Palette { name: "Catppuccin Frappé", base: 0x303446, panel: 0x292c3c, accent: 0xc6a0f6 },
-    Palette { name: "Catppuccin Latte", base: 0xeff1f5, panel: 0xdce0e8, accent: 0x7637c5, light: true },
-    Palette { name: "Solarized Dark", base: 0x002b36, panel: 0x073642, accent: 0xe9bb55 },
-    Palette { name: "Solarized Light", base: 0xfdf6e3, panel: 0xeee8d5, accent: 0x855b00, light: true },
-    Palette { name: "Tokyo Night", base: 0x1a1b26, panel: 0x16161e, accent: 0x9db7ff },
-    Palette { name: "Void", base: 0x111117, panel: 0x1b1b24, accent: 0xb9aafa },
-    Palette { name: "Graphite", base: 0x222429, panel: 0x2b2e33, accent: 0xb6d6ef },
-    Palette { name: "Lavender", base: 0x282239, panel: 0x322943, accent: 0xd8b4fe },
-    Palette { name: "One Dark", base: 0x282c34, panel: 0x21252b, accent: 0x8bc4fd },
-    Palette { name: "One Light", base: 0xfafafa, panel: 0xe8e8ea, accent: 0xa54200, light: true },
-    Palette { name: "Forest", base: 0x132620, panel: 0x1c342c, accent: 0x8adbab },
-    Palette { name: "Oxide", base: 0x2d1f1b, panel: 0x392722, accent: 0xffa77e },
-    Palette { name: "Glacier", base: 0x10232f, panel: 0x163140, accent: 0x8de4f3 },
-    Palette { name: "Orchid", base: 0x26192c, panel: 0x35223d, accent: 0xf5ace4 },
-    Palette { name: "Ink", base: 0x121e32, panel: 0x1a2941, accent: 0x9dbbff },
-    Palette { name: "Paper", base: 0xfff9f2, panel: 0xf4e8d9, accent: 0x8e3b2e, light: true },
-    Palette { name: "Mint", base: 0xeef8ee, panel: 0xd9eee0, accent: 0x186847, light: true },
-    Palette {
-        name: "Ember", base: 0x202126, panel: 0x191a1e, accent: 0xffb94e,
-        rail: .Some(0x121317), ink: .Some(0xf0f0f3), dim: .Some(0xa6a7b3),
-        composer: .Some(0x2b2c33),
-    },
-    Palette { name: "Yap", base: 0x1e1f24, panel: 0x17181c, accent: 0xffbf47, roles: .Some(YAP) },
+/// The order never changes: older versions saved a theme as its place here.
+pub const PALETTES: [Palette; 30] = [
+    Palette { id: "bloodstone", name: "Bloodstone", family: "Bloodycord", paint: .Mixed { chat: 0x19141e, side: 0x221b28, accent: 0xff778e, dark: true } },
+    Palette { id: "bonfire", name: "Bonfire", family: "Yapfast", paint: .Whole(BONFIRE) },
+    Palette { id: "catppuccin-mocha", name: "Catppuccin Mocha", family: "Catppuccin", paint: .Whole(CATPPUCCIN_MOCHA) },
+    Palette { id: "catppuccin-macchiato", name: "Catppuccin Macchiato", family: "Catppuccin", paint: .Whole(CATPPUCCIN_MACCHIATO) },
+    Palette { id: "catppuccin-frappe", name: "Catppuccin Frappé", family: "Catppuccin", paint: .Whole(CATPPUCCIN_FRAPPE) },
+    Palette { id: "catppuccin-latte", name: "Catppuccin Latte", family: "Catppuccin", paint: .Whole(CATPPUCCIN_LATTE) },
+    Palette { id: "solarized-dark", name: "Solarized Dark", family: "Classic palettes", paint: .Whole(SOLARIZED_DARK) },
+    Palette { id: "solarized-light", name: "Solarized Light", family: "Classic palettes", paint: .Whole(SOLARIZED_LIGHT) },
+    Palette { id: "tokyo-night", name: "Tokyo Night", family: "Classic palettes", paint: .Whole(TOKYO_NIGHT) },
+    Palette { id: "void", name: "Void", family: "Yapfast", paint: .Whole(VOID) },
+    Palette { id: "graphite", name: "Graphite", family: "Yapfast", paint: .Whole(GRAPHITE) },
+    Palette { id: "lavender", name: "Lavender", family: "Yapfast", paint: .Whole(LAVENDER) },
+    Palette { id: "one-dark", name: "One Dark", family: "Classic palettes", paint: .Whole(ONE_DARK) },
+    Palette { id: "one-light", name: "One Light", family: "Classic palettes", paint: .Whole(ONE_LIGHT) },
+    Palette { id: "forest", name: "Forest", family: "Bloodycord", paint: .Mixed { chat: 0x132620, side: 0x1c342c, accent: 0x8adbab, dark: true } },
+    Palette { id: "oxide", name: "Oxide", family: "Bloodycord", paint: .Mixed { chat: 0x2d1f1b, side: 0x392722, accent: 0xffa77e, dark: true } },
+    Palette { id: "glacier", name: "Glacier", family: "Bloodycord", paint: .Mixed { chat: 0x10232f, side: 0x163140, accent: 0x8de4f3, dark: true } },
+    Palette { id: "orchid", name: "Orchid", family: "Bloodycord", paint: .Mixed { chat: 0x26192c, side: 0x35223d, accent: 0xf5ace4, dark: true } },
+    Palette { id: "ink", name: "Ink", family: "Bloodycord", paint: .Mixed { chat: 0x121e32, side: 0x1a2941, accent: 0x9dbbff, dark: true } },
+    Palette { id: "paper", name: "Paper", family: "Bloodycord", paint: .Mixed { chat: 0xfff9f2, side: 0xf4e8d9, accent: 0x8e3b2e, dark: false } },
+    Palette { id: "mint", name: "Mint", family: "Bloodycord", paint: .Mixed { chat: 0xeef8ee, side: 0xd9eee0, accent: 0x186847, dark: false } },
+    Palette { id: "ember", name: "Ember", family: "Bloodycord", paint: .Mixed { chat: 0x202126, side: 0x191a1e, accent: 0xffb94e, dark: true } },
+    Palette { id: "yap", name: "Yap", family: "Yapfast", paint: .Whole(YAP) },
+    Palette { id: "sakura", name: "Sakura", family: "Yapfast", paint: .Whole(SAKURA) },
+    Palette { id: "dracula", name: "Dracula", family: "Classic palettes", paint: .Whole(DRACULA) },
+    Palette { id: "gruvbox-dark", name: "Gruvbox Dark", family: "Classic palettes", paint: .Whole(GRUVBOX_DARK) },
+    Palette { id: "gruvbox-light", name: "Gruvbox Light", family: "Classic palettes", paint: .Whole(GRUVBOX_LIGHT) },
+    Palette { id: "nord", name: "Nord", family: "Classic palettes", paint: .Whole(NORD) },
+    Palette { id: "rose-pine-dawn", name: "Rosé Pine Dawn", family: "Classic palettes", paint: .Whole(ROSE_PINE_DAWN) },
+    Palette { id: "tokyo-day", name: "Tokyo Day", family: "Classic palettes", paint: .Whole(TOKYO_DAY) },
 ]
+pub const DEFAULT_THEME: str = "bonfire"
