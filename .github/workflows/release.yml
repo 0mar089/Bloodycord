@@ -10,6 +10,7 @@ on:
       - .github/workflows/release.yml
       - packaging/**
       - scripts/package-portable.sh
+      - scripts/package-deb.sh
       - scripts/check-portable.sh
       - scripts/motion-libs.sh
       - scripts/wgpu-clang
@@ -64,9 +65,11 @@ jobs:
         run: |
           scripts/package-portable.sh dist 2>&1 | tee "$RUNNER_TEMP/package.log" || {
             tail -5 "$RUNNER_TEMP/package.log" | sed 's/^/::error::/'; exit 1; }
+          scripts/package-deb.sh dist
           cd dist
           test -f bloodycord-*.AppImage
-          sha256sum bloodycord-* > SHA256SUMS
+          test -f bloodycord_*.deb
+          sha256sum bloodycord* > SHA256SUMS
       - uses: actions/upload-artifact@v4
         with:
           name: packages
@@ -116,5 +119,5 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" dist/bloodycord-* dist/SHA256SUMS --verify-tag \
+          gh release create "$GITHUB_REF_NAME" dist/bloodycord* dist/SHA256SUMS --verify-tag \
             --prerelease --title "Bloodycord $GITHUB_REF_NAME" --notes-file packaging/release-notes.md

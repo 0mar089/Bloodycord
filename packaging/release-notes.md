@@ -1,9 +1,10 @@
-First public build of Bloodycord, a native Linux client for Discord written in Blood. It is an **alpha for testing**.
+Bloodycord is a native Linux client for Discord written in Blood. This **alpha for testing** includes the latest profiles, friends, settings, message actions and multi-account changes.
 
 > Discord does not allow unofficial clients and may suspend the account. Use a test account.
 
 ## Download
 
+- **`.deb`**: install or update on Ubuntu 24.04 with `sudo apt install ./bloodycord_*.deb` from the directory containing the downloaded package.
 - **`.AppImage`**: a single file. Allow it to run as a program and open it. Nothing has to be installed.
 - **`.tar.gz`**: the same program in a folder. Unpack it and run `./bloodycord`.
 
@@ -21,12 +22,13 @@ If the AppImage does not open, run it from a terminal with `--appimage-extract-a
 
 ---
 
-Primera versión pública de Bloodycord, un cliente nativo de Discord para Linux escrito en Blood. Es una **alfa para probar**.
+Bloodycord es un cliente nativo de Discord para Linux escrito en Blood. Esta **alfa para probar** incluye los últimos cambios de perfiles, amigos, ajustes, acciones de mensajes y multi-cuenta.
 
 > Discord no permite clientes no oficiales y puede suspender la cuenta. Usa una cuenta de pruebas.
 
 ## Descarga
 
+- **`.deb`**: instala o actualiza en Ubuntu 24.04 con `sudo apt install ./bloodycord_*.deb` desde la carpeta que contiene el paquete descargado.
 - **`.AppImage`**: un solo archivo. Permite que se ejecute como programa y ábrelo. No hay que instalar nada.
 - **`.tar.gz`**: el mismo programa en una carpeta. Descomprímela y ejecuta `./bloodycord`.
 
