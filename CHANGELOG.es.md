@@ -26,7 +26,7 @@
 - Amigos: enviar solicitudes, aceptar, rechazar, cancelar, eliminar, bloquear y desbloquear. Página de solicitudes con las recibidas, las enviadas, las de mensajes y el spam. Apodos que solo ves tú.
 - Ajustes rehechos: 19 páginas con buscador. Entre los nuevos: notificaciones de escritorio, vistas previas de enlaces, acortar mensajes largos, dividir los de más de 2000 caracteres, quitar el rastreo de los enlaces, no avisar al responder, formato de fecha, fuente, inicio con el sistema, ausente automático, modo streamer y grabar atajos pulsando las teclas.
 - Cuentas enlazadas y aplicaciones autorizadas: ver, mostrar en el perfil, desvincular y retirar el acceso.
-- Lo que necesita algo que Bloodycord no tiene (audio, plugins, actualizaciones, bandeja) sale desactivado y explica qué falta.
+- Lo que necesita algo que Bloodycord no tiene (audio, plugins, actualizaciones) sale desactivado y explica qué falta.
 - Discord puede pedir un CAPTCHA al añadir a alguien. Bloodycord no lo resuelve: indica que se haga en el cliente oficial.
 - La ventana de ajustes, el menú de cuenta, el diálogo de estado, las pantallas de amigos y solicitudes y la barra de inicio están ahora portadas de Yapfast, con sus iconos, y comparadas lado a lado con él a 1280×800. Con ellas llegan la columna «Active Now» con lo que hacen tus amigos, un campo que filtra conversaciones, una sola fila para la solicitud y el mensaje de una persona, y restablecer los ajustes tarjeta a tarjeta. Probado solo con cuentas inventadas.
 - Temas: los 21 de Yapfast con sus colores exactos (siete son nuevos, y Void, Graphite y Lavender pasan a ser los de Yapfast), una miniatura de cada uno, un editor para los 44 colores con selector, importar y exportar en el formato de Yapfast, y su catálogo público de GitHub, del que solo se toman los colores. Los dos «colores propios» se convierten en un tema tuyo. Probado con archivos y paquetes inventados para las pruebas. El catálogo no se abrió desde el programa.
@@ -38,6 +38,7 @@
 - Atajos globales para abrir Bloodycord y cambiar el modo streamer, a través del portal GlobalShortcuts del escritorio. El ajuste lo avisa si el escritorio no lo tiene, como GNOME 46. Comprobado solo con un sustituto del portal.
 - El modo streamer tapa lo que elijas (usuarios, nombres, avatares, mensajes, detalles del perfil, estados, servidores y más) con formas o barras, lo enseña bajo el puntero y se activa mientras corre un programa de captura. Soft y Strong se dibujan como Hidden, igual que Yapfast con la GPU. No tapa los nombres dentro de los menús ni las etiquetas de accesibilidad.
 - El registro de Advanced tiene «Copy» y «Clear».
+- Comparado con Yapfast a 1280 × 800 y 960 × 600. Los menús de personas y servidores tienen su tamaño y sus iconos, una solicitud de mensaje larga ocupa dos líneas, la placa de nombre solo sale en la conversación abierta o señalada, y el perfil sigue junto al mensaje directo en una ventana de 960 px. Lo que aún difiere está en UI_PARITY.md.
 
 Probado con datos de prueba, un servidor local que imita a Discord y la ventana en una pantalla virtual. **Sin probar** con una cuenta real de Discord, ni las notificaciones y el inicio automático en un escritorio real.
 

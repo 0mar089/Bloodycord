@@ -12,29 +12,28 @@ Sign-in, chat, profile pictures, server icons, stickers and GIFs worked with a r
 2. Sending files, stickers, GIFs and replies, GIF search, loading older messages and opening a direct message.
 3. Typing notices, statuses, the member list, and changing your own status and custom status.
 4. Friends and requests, blocking, profiles, private notes, saving the own profile (with and without Nitro), linked accounts and authorized apps.
-5. Record the result in [QR_LOGIN.md](QR_LOGIN.md) and fix what fails.
+5. Editing, deleting, reacting, pinning, forwarding, read marks, locked channels and switching between two accounts.
+6. Record the result in [QR_LOGIN.md](QR_LOGIN.md) and fix what fails.
 
 ## Discord features
 
+- Threads, polls and the "View Reactions" window.
+- Editing profile decorations, effects and name styles. Moving decorations and effects.
 - GIF favorites and search suggestions. Animated avatars and server icons.
 - Paste or drop files into the chat, and save downloaded pictures on disk.
-- Edit, delete and react to messages. Threads.
 - Server nicknames in chat, members beyond the first 100, and Discord's unread state.
 - Audio library and calls. The device menus of the bottom bar, the Voice & Video page, sounds and the soundboard wait for them.
-- Switching accounts: the keyring keeps one session.
-- Avatar decorations, profile effects, theme colors, name plates and server tags.
-- Marking messages as read on Discord, and channels without access.
 - Playing activity and Spotify.
 - Gateway resume and compression.
 
 ## Interface
 
 - Compare the window with the official client and record the result in [UI_PARITY.md](UI_PARITY.md).
+- `discord://` links, proxy and an update service.
+- Try the tray on KDE and GNOME panels, and the global shortcuts with a desktop that has the portal.
+- What Yapfast has and Bloodycord does not yet: the floating profile editor, custom shortcuts, marketplace previews, the search filters popover, and plugins pages. [Differences](UI_PARITY.md).
 - Color emoji inside the text field and real italics, which depend on what Blood's text engine supports.
-- "About me" with soft wrapping, once Blood has a multiline field that draws its own text.
-- Tray icon, global shortcuts through the desktop portal, `discord://` links, proxy and an update service.
 - Plugins, after deciding on a sandbox and permissions.
-- Run Yapfast beside Bloodycord and compare captures of the same screen.
 - Remaining offline Markdown, media and forum flows.
 
 ## Checks and measurements

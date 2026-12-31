@@ -33,6 +33,10 @@ Preferences and drafts are written to SQLite on change. Set `BLOODYCORD_DATA_DIR
 
 Discord rows share the tables with the local demo. Discord ids are always at least 2^32 and demo ids are below that, so each view selects its own range. Migration 5 adds channel order, parent categories and the `people` table.
 
+Each account has its own keyring entry and its own database. `src/app/accounts.blood` keeps the list, and the worker connects one account at a time and drops what was meant for the one before.
+
+`src/platform/desk.blood` and `native/desktop_bus.c` own the tray icon, the global shortcuts and the search for capture programs. They talk to the session bus and never see the token. `src/ui/privacy.blood` decides what streamer mode covers.
+
 ## Timeline and input
 
 `src/app/scroll.blood` runs after each frame. It keeps the timeline at the newest message while the reader is there, loads the next window of rows near either end, and holds the visible message still when rows change above it.

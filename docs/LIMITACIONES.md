@@ -1,7 +1,7 @@
 # Limitaciones de la alpha de interfaz
 
 - El inicio de sesión por QR funciona contra un servidor local. El propietario ha entrado con una cuenta real. Si Discord pide un CAPTCHA, el usuario lo completa en su navegador. Solo funciona en Linux. [Estado](QR_LOGIN.md).
-- Con una cuenta de Discord se envían mensajes de texto, respuestas, archivos y stickers. No edita, borra ni reacciona, y tampoco marca mensajes como leídos en Discord.
+- Con una cuenta de Discord se envían mensajes de texto, respuestas, archivos y stickers. También se editan, borran, reaccionan, fijan y reenvían mensajes, y se marcan como leídos. Todo esto solo se ha probado contra un servidor local. No se ve quién reaccionó. No hay hilos ni encuestas.
 - Un envío nunca se reintenta solo. Si falla, el texto vuelve al borrador.
 - Cada canal carga los 50 mensajes más recientes y **Load older messages** trae páginas anteriores. Al volver a abrir el canal o al reconectar, se queda otra vez con la última página.
 - Se adjuntan hasta diez archivos y 100 MB por mensaje. Discord puede poner un límite menor según la cuenta. No se pueden pegar ni arrastrar imágenes, y el diálogo de archivos necesita `zenity`.
@@ -15,27 +15,30 @@
 - Discord solo informa del estado de amigos, de personas con conversación abierta y de los miembros visibles. De los demás no se muestra ningún estado.
 - **Cuenta cerrada por Discord.** El 31/12/2026 Discord cerró la cuenta que el propietario usaba con Bloodycord. No se sabe el motivo exacto. Discord no permite clientes no oficiales, así que cualquier cuenta que se use con Bloodycord puede acabar igual.
 - **Amistades, perfiles y ajustes nuevos, sin confirmar con Discord real.** Las llamadas siguen documentación no oficial y se han probado contra un servidor local. Discord puede pedir un CAPTCHA al añadir a alguien: Bloodycord no lo resuelve y remite al cliente oficial.
-- No hay cambio de cuenta: el llavero guarda una sola sesión.
-- Banner con imagen, avatar animado y perfil por servidor necesitan Nitro. Sin él, en un servidor solo se cambia el apodo. No se dibujan ni se editan decoraciones, efectos ni colores del perfil.
-- **«About me» por líneas.** El campo de texto de Blood es de una sola línea, así que cada línea es un campo: Enter añade una y Retroceso quita una vacía. Una línea larga se desplaza en vez de ajustarse.
+- Banner con imagen, avatar animado y perfil por servidor necesitan Nitro. Sin él, en un servidor solo se cambia el apodo. Las decoraciones, los efectos, los colores del perfil y las placas de nombre se dibujan quietos y no se pueden editar. Los estilos de letra del nombre no se dibujan.
 - Los apodos de personas son locales. Discord no los recibe.
 - Las notificaciones usan `notify-send` y solo saltan con menciones y mensajes directos de conversaciones que no están abiertas. No tienen sonido ni se pueden pulsar.
-- El modo streamer se activa a mano. El ausente automático cuenta el tiempo sin tocar Bloodycord, no el del equipo.
+- El modo streamer se activa a mano, con un atajo global o al detectar un programa de captura, mirando los nombres de proceso cada tres segundos. No tapa los nombres dentro de los menús, las etiquetas de accesibilidad ni los rótulos flotantes. «Soft» y «Strong» se dibujan como «Hidden». El ausente automático cuenta el tiempo sin tocar Bloodycord, no el del equipo.
 - Los canales sin permiso se ocultan al conectar. Los cambios de permisos posteriores se aplican al reconectar.
 - Una conexión perdida se vuelve a identificar desde cero, sin `RESUME`. Mientras se carga el historial, el resto de eventos espera.
 - `READY` se recibe sin comprimir, con un máximo de 64 MiB. No se ha medido la memoria con cuentas grandes.
 - Voz, video, screen share, cancelación de eco, supresión de ruido y Go Live requieren FFI a WebRTC/Audio nativo auditado.
-- Plugins QuickJS, Rich Presence, Matrix, auto-update y multi-cuenta real no están implementados.
+- Plugins QuickJS, Rich Presence, Matrix y auto-update no están implementados.
 - La lógica de aplicación, caché SQLite, tests y modo headless es portable entre Linux, macOS y Windows. La ventana nativa se verifica en Linux; macOS y Windows están automatizados como objetivos de build/test de CI y necesitan validación manual de cada backend gráfico.
 - Las métricas RSS/CPU usan `/proc` únicamente en Linux. En macOS y Windows se muestran como no disponibles hasta añadir proveedores nativos.
-- La UI offline incluye navegación, chat y ajustes persistentes. La paridad completa con Yapfast sigue pendiente. Markdown tiene un parser acotado y representación parcial de estilos. Queda pendiente el resaltado de sintaxis. Los GIF y stickers de la demo son ejemplos locales.
+- La UI offline incluye navegación, chat y ajustes persistentes. Lo que falta respecto a Yapfast está en [UI_PARITY.md](UI_PARITY.md). Markdown tiene un parser acotado y representación parcial de estilos. Queda pendiente el resaltado de sintaxis. Los GIF y stickers de la demo son ejemplos locales.
 - El historial carga ventanas de filas desde SQLite y se desplaza por píxel. Falta medir el objetivo de 16 ms por frame.
 - **Emoji en el campo de texto.** Blood 0.0.28 dibuja el texto con un solo canal, así que los emoji en color son imágenes y solo aparecen en los mensajes. Al elegir uno, el campo muestra su nombre (`:thumbs_up:`) y se convierte al enviarlo. Los que se escriben con el teclado del sistema pueden verse en blanco o como un cuadro hasta enviarlos.
 - **Bloqueo: cursiva.** Blood no permite elegir la variante cursiva de una familia de fuentes. El énfasis usa un peso mayor.
-- La interfaz sigue medidas escritas de Discord y no se ha comparado con capturas del cliente oficial. [Detalle](UI_PARITY.md).
-- Foros e hilos se representan como canales de demostración. Las fichas de foro con etiquetas/imagen, los formularios completos de roles y permisos y los efectos de perfil siguen pendientes. Los ajustes de voz, sonido, juegos y plugins salen desactivados con su motivo. Los permisos avanzados son de demostración.
+- La interfaz sigue medidas escritas de Discord y no se ha comparado con capturas del cliente oficial. Sí se ha comparado con Yapfast. [Detalle](UI_PARITY.md).
+- Foros e hilos se representan como canales de demostración. Las fichas de foro con etiquetas/imagen, los formularios completos de roles y permisos siguen pendientes. Los ajustes de voz, sonido, juegos y plugins salen desactivados con su motivo. Los permisos avanzados son de demostración.
 - El catálogo de 12 idiomas traduce controles de navegación. Las vistas secundarias y parte del texto descriptivo siguen en inglés. Los atajos configurables cubren las acciones enumeradas en [KEYBINDS.md](KEYBINDS.md).
-- El editor de temas aplica colores hexadecimales en vivo. Quedan pendientes la importación de paquetes, el modo automático del escritorio y la ventana con blur. En la demo, los adjuntos se muestran desde el propio disco y no se suben.
 - SQLite file-backed ya se conecta al arranque y se carga antes de construir la UI. `sql.sqlite.Open` usa `synchronous = NORMAL` en Blood 0.0.26: ofrece mejor rendimiento, pero un corte de luz puede perder commits recientes. No se fuerza `synchronous = FULL` porque la API pública de `OpenOptions` no expone ese ajuste en esta versión; cambiarlo requerirá una API posterior o FFI cuidadosamente auditado.
 - La ventana GPU se verificó con `wgpu-native v29.0.1.1` instalado en el equipo de desarrollo. El binario enlaza la biblioteca nativa de Linux.
 - Los objetivos `<30 MB`, `<1 s` y `<0.1% CPU idle` están pendientes de medición real.
+- **Varias cuentas.** Solo hay una conectada a la vez: las demás no reciben mensajes ni avisos hasta que cambias a ellas. Cada una tiene su entrada del llavero, su caché y sus preferencias.
+- **Bandeja y atajos globales.** La bandeja usa StatusNotifierItem y los atajos, el portal de escritorio. Se han probado con sustitutos, no en un panel real de KDE o GNOME. GNOME necesita una extensión para mostrar el icono y GNOME 46 no ofrece el portal de atajos. Sin bandeja, cerrar la ventana sale del programa.
+- **Ventana.** Blood 0.0.28 crea la ventana opaca y con la barra propia, así que «See-through window» y «Use the system title bar» salen desactivados con su motivo. El icono lo pone el paquete instalado.
+- **Marcas de lectura.** X11 no dice qué ventana tiene el teclado, así que allí un canal abierto cuenta siempre como leído.
+- **Temas.** De un paquete solo se toman los colores. No se sigue el modo claro u oscuro del escritorio porque la biblioteca de ventanas de Blood no lo comunica en Linux.
+- **Campo de varias líneas.** Es propio, porque el de Blood es de una línea. No tiene papel de cuadro de texto para los lectores de pantalla y la ventana del método de entrada no sigue al cursor.

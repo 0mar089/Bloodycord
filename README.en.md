@@ -42,7 +42,7 @@ The goal is a fast, transparent foundation for a native chat client: no embedded
 - Headless storage/UI tests and an offscreen PNG smoke test.
 - Linux GPU build verified with `wgpu-native v29.0.1.1`.
 
-Linux includes QR sign-in, system-keyring storage Gateway synchronization and text sending for servers, categories, channels, DMs, friends and the latest 50 messages per channel. Verified against a local test server; real Discord validation is pending.
+Linux includes QR sign-in, system-keyring storage, several accounts, Gateway synchronization, and sending, editing, deleting and reacting to messages for servers, categories, channels, DMs, friends and the latest 50 messages per channel. Verified against a local test server; real Discord validation is pending.
 
 ## Why a native client?
 

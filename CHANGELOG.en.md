@@ -26,7 +26,7 @@
 - Friends: send, accept, ignore and cancel requests, remove, block and unblock. A requests page with received, sent, message and spam requests. Nicknames that only you see.
 - Rebuilt settings: 19 pages with search. New ones include desktop notifications, link previews, shortening long messages, splitting those over 2,000 characters, removing tracking from links, replying without a mention, date format, font, start with the system, automatic idle, streamer mode, and recording shortcuts by pressing the keys.
 - Linked accounts and authorized apps: list, show on the profile, unlink and remove access.
-- What needs something Bloodycord doesn't have (audio, plugins, updates, tray) is disabled and explains what is missing.
+- What needs something Bloodycord doesn't have (audio, plugins, updates) is disabled and explains what is missing.
 - Discord may ask for a CAPTCHA when adding somebody. Bloodycord doesn't solve it: it says to do it in the official client.
 - The settings window, the account menu, the custom status dialog, the friends and requests screens and the home sidebar are now ported from Yapfast, with its icons, and were compared side by side with it at 1280×800. New with them: friends' activity in an "Active Now" column, a box that filters conversations, one row for a person's friend request and message, and settings that can be reset card by card. Tested with made-up accounts only.
 - Themes: Yapfast's 21 built-in themes with their exact colors (seven are new, and Void, Graphite and Lavender change to Yapfast's), a tile for each, an editor for all 44 colors with a picker, import and export in Yapfast's file format, and its public catalog on GitHub, from which only colors are taken. The two "own colors" become a theme of your own. Tested with files and packages made up for the tests. The catalog was not opened from the program.
@@ -38,6 +38,7 @@
 - Global shortcuts to open Bloodycord and to switch streamer mode, through the desktop's GlobalShortcuts portal. The setting says so when the desktop has none, as GNOME 46. Checked with a stand-in for the portal only.
 - Streamer mode hides what you choose (usernames, names, avatars, messages, profile details, statuses, servers and more) as shapes or bars, shows it under the pointer, and turns on while a capture program runs. Soft and Strong draw as Hidden, as Yapfast does with the GPU. Own names inside menus and accessibility labels are not covered.
 - The log in Advanced has Copy and Clear.
+- Compared with Yapfast at 1280 × 800 and 960 × 600. The menus of people and servers have its size and icons, a long message request takes two lines, a name plate shows only on the pointed or open conversation, and the profile stays beside a direct message in a 960 px window. What still differs is in UI_PARITY.md.
 
 Tested with sample data, a local server that imitates Discord, and the window on a virtual screen. **Not tested** with a real Discord account, nor the notifications and the automatic start on a real desktop.
 

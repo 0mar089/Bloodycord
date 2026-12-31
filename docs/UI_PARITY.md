@@ -2,11 +2,11 @@
 
 Las medidas y los colores salen de la especificación del encargo. El entorno no tenía acceso a Discord, así que **no se ha comparado con capturas del cliente oficial**. Lo comprobado es que Bloodycord cumple esos valores.
 
-Bloodycord conserva su marca. Los iconos de contorno son de [Lucide](https://lucide.dev) y los rellenos están dibujados para Bloodycord. Ninguno es de Discord ni de Yapfast.
+Bloodycord conserva su marca. Los iconos son de Solar y de [Lucide](https://lucide.dev), como en Yapfast; los avisos están en [THIRD-PARTY-NOTICES.md](../THIRD-PARTY-NOTICES.md). Ningún logo es de Discord ni de Yapfast.
 
 ## Cómo se ha comprobado
 
-- `tools/ui_gallery.blood` dibuja 53 secciones a 1280 × 800 con densidad 2×, y `GALLERY_SIZE=960x600` cambia el tamaño. Se revisaron una a una buscando desalineaciones y tamaños distintos en el mismo componente.
+- `tools/ui_gallery.blood` dibuja cada pantalla a 1280 × 800 con densidad 2×, y `GALLERY_SIZE=960x600` cambia el tamaño. Se revisaron una a una buscando desalineaciones y tamaños distintos en el mismo componente.
 - En la captura del chat, los píxeles del fondo, la barra de canales y el rail miden `#313338`, `#2B2D31` y `#1E1F22`.
 - En una ventana real (Xvfb, Vulkan por software) se probaron el scroll, **Jump to present**, los tooltips del rail, el menú contextual, Ctrl+K, el envío, el perfil, el cierre y el QR contra el servidor local.
 
@@ -33,7 +33,7 @@ target/ui-gallery target/capturas
 | Perfil | Tarjeta de 300 px con banner de 105 y avatar de 80; ventana completa con pestañas | [tarjeta](capturas/profile.png), [completo](capturas/around-full.png) |
 | Emoji, GIF y stickers | 498 × 486, casillas de 56 con emoji de 36, stickers de 96 | [emoji](capturas/emoji.png), [GIF](capturas/gifs.png), [stickers](capturas/stickers.png) |
 | Imágenes | Hasta 550 × 350, dos por fila si hay varias, radio 8, stickers de 160, vistas previas de 432 | [imágenes](capturas/media.png) |
-| Menú contextual | 188 px, filas de 32, se abre en el puntero | [menú](capturas/context-menu.png) |
+| Menú contextual | 254 px, filas de 36, se abre en el puntero | [menú](capturas/context-menu.png) |
 | Ajustes | Barra lateral de 266 px, contenido de 696 como máximo (960 en perfiles y temas), interruptores de 48 × 24 | [perfil](capturas/settings.png), [voz](capturas/set-voice.png), [atajos](capturas/set-keybinds.png), [búsqueda](capturas/set-search.png), [accesibilidad](capturas/accessibility.png), [temas](capturas/themes.png) |
 | Cambio rápido y búsqueda | 500 px de ancho, 400 de alto como máximo, filtros en pastillas | [Ctrl+K](capturas/switcher.png), [búsqueda](capturas/search.png) |
 | Amigos | Pestañas, filas de 64 | [todos](capturas/friends.png), [pendientes](capturas/pending.png), [añadir](capturas/add-friend.png), [bloqueados](capturas/blocked.png), [menú](capturas/person-menu.png) |
@@ -44,35 +44,47 @@ Los valores exactos están en `src/ui/tokens.blood`. Solo Bonfire usa todos; los
 
 ## Yapfast y Bloodycord, pieza a pieza
 
-Referencia: Yapfast en `98f12ca`, carpeta `crates/yapfast-iced/src`. Las medidas se leyeron de su código y el código de Bloodycord es propio. **No se han comparado capturas de los dos programas**: Yapfast necesita herramientas que no estaban en el equipo (Weston, Deno, protoc y sus dependencias de Rust). Solo se miró la captura de su README.
+Referencia: Yapfast en `98f12ca`, carpeta `crates/yapfast-iced/src`. Los dos programas se han ejecutado en este equipo con las mismas personas inventadas y se han comparado capturas de 1280 × 800 y 960 × 600, a escala 1 y con el tema Bonfire. Yapfast corre en una pantalla privada contra su propio servidor falso, nunca con una cuenta. Las capturas de Bloodycord salen de su galería, con datos equivalentes.
 
-| Yapfast | Bloodycord |
-| --- | --- |
-| Barra de usuario y menús de audio | `src/ui/account.blood` |
-| Menú de cuenta y elección de estado | `src/ui/account.blood`, `src/ui/status.blood` |
-| Diálogo de estado personalizado | `src/ui/status.blood`, `src/app/around.blood` |
-| Tarjeta de perfil y panel lateral | `src/ui/profiles.blood` |
-| Perfil completo | `src/ui/profile_full.blood` |
-| Editor del perfil propio | `src/ui/profile_edit.blood`, `src/app/profile.blood` |
-| Amigos, añadir y bloqueados | `src/ui/friends.blood`, `src/app/people.blood` |
-| Solicitudes de amistad, mensajes y spam | `src/ui/requests.blood` |
-| Marco, navegación y búsqueda de ajustes | `src/ui/settings.blood`, `src/ui/settings_catalog.blood` |
-| Controles de los formularios | `src/ui/settings_form.blood`, `src/ui/components/controls.blood` |
-| Páginas de ajustes | `src/ui/settings_pages.blood`, `src/app/options.blood` |
-| Operaciones con Discord | `src/platform/social.blood`, `src/core/profile.blood` |
+«Visual» dice si se comparó una captura de los dos programas. «Simulado» dice si la función se probó contra un servidor o un escritorio local. **Nada de esta tabla se ha probado con Discord real.**
+
+| Componente | Bloodycord | Visual | Simulado | Diferencia que queda |
+| --- | --- | --- | --- | --- |
+| Barra inferior y menú de cuenta | `src/ui/account.blood` | Sí | Sí | El punto de estado del menú es algo mayor |
+| Selector y diálogo de estado | `src/ui/status.blood` | Sí | Sí | Ninguna vista |
+| Varias cuentas | `src/ui/accounts.blood`, `src/app/accounts.blood` | Sí | Sí | Sin «Use a token», a propósito |
+| Tarjeta de perfil y panel lateral | `src/ui/profiles.blood`, `src/ui/profile_look.blood` | Sí | Sí | Sin botones de actividad ni tarjeta «In voice». Decoraciones y efectos quietos |
+| Perfil completo y pestañas | `src/ui/profile_full.blood` | Sí | Sí | Las mismas. Una dirección larga no se parte en «/» |
+| Editor del perfil | `src/ui/profile_edit.blood` | Sí | Sí | Falta la versión flotante. El color de banner por defecto es el de acento, no el del avatar |
+| Amigos, añadir y bloqueados | `src/ui/friends.blood` | Sí | Sí | Sin botón de nuevo mensaje. «Add Friend» no se parte en dos líneas a 960 px |
+| Solicitudes y spam | `src/ui/requests.blood` | Sí | Sí | Ninguna vista |
+| Menú de persona | `src/ui/friends.blood`, `src/ui/context_menus.blood` | Sí | Sí | Sin «Invite to server». Añade «Remove Friend» |
+| Lista de directos | `src/ui/shell.blood` | Sí | Sí | Sin la «x» de cerrar, ni crear grupos |
+| Conversación y composer | `src/ui/chat.blood`, `src/ui/composer.blood` | Sí | Sí | Sin botones de llamada, micrófono y ojo |
+| Menú, edición, borrado, reacciones y fijados | `src/ui/message_actions.blood` | Sí | Sí | Sin hilos, aplicaciones ni «View Reactions» |
+| Marco y búsqueda de ajustes | `src/ui/settings.blood` | Sí | Sí | El buscador de Yapfast encuentra más: también atajos y descripciones |
+| Apariencia, temas y editor | `src/ui/theme_pages.blood`, `src/app/themes.blood` | Sí | Sí | Solo colores: ni arte, ni fuentes, ni «Performance and motion». Sin vistas previas en Marketplace |
+| Mensajes, notificaciones, accesibilidad, idioma, Discord | `src/ui/settings_pages.blood` | Sí | Sí | Hora sin «Auto», sin idioma del sistema, sin gemas de mejora |
+| Ventana y bandeja | `src/platform/desk.blood` | Sí | Sí | Icono, transparencia y barra del sistema, bloqueados por Blood |
+| Modo streamer | `src/ui/privacy.blood` | Sí | Sí | Sin desenfoque. Las barras son siempre negras |
+| Atajos | `src/ui/keybinds.blood` | Sí | Sí | Sin atajos propios que se añadan |
+| Avanzado y Acerca de | `src/ui/settings_pages.blood` | Sí | Sí | Sin proxy, nivel de registro ni actualizaciones |
+| Juegos y plugins | `src/ui/settings_catalog.blood` | Solo plugins | No | Salen desactivados con el motivo |
+
+Bloodycord tiene además una barra propia de 32 px que Yapfast no muestra en estas capturas, así que todo queda 32 px más abajo. Las capturas no comparan animaciones, ni todos los estados de carga y error.
+
+Para repetirlo, `scripts/yapfast-reference.sh` prepara Yapfast y `tools/yapfast/reference.py start --size 960x600 --discord` lo ejecuta. Las secciones `ref-…` de la galería dibujan los mismos estados y `tools/yapfast/sheets.py` los pone lado a lado.
 
 ## Diferencias que quedan
 
-- **Perfiles y ajustes.** Los textos son propios. Faltan decoraciones, efectos y colores del perfil, el cambio de cuenta y las páginas de plugins en marcha. «About me» no ajusta las líneas largas. Las causas están en [LIMITACIONES.md](LIMITACIONES.md).
-
 - **Emoji en el campo de texto.** Se ve el nombre (`:thumbs_up:`) hasta enviar el mensaje. En los mensajes salen en color.
 - **Cursiva.** Blood no permite elegir la variante cursiva de una familia. El énfasis usa un peso mayor.
-- **Fuente.** DM Sans va dentro del ejecutable, como en Yapfast.
 - **Imágenes animadas.** Los avatares e iconos de servidor animados se quedan en el primer fotograma. En el selector, los stickers se mueven con el puntero encima.
 - **GIF.** La búsqueda no tiene favoritos ni sugerencias. Los de la demo son ejemplos locales.
-- **Datos de Discord.** La lista de miembros enseña las primeras 100 filas y los perfiles no muestran roles, insignias ni portada.
+- **Miembros.** La lista enseña las primeras 100 filas.
 - **Etiqueta de bot.** No se muestra, porque la sincronización no guarda ese dato.
-- **Marca.** El logo y el dibujo de los iconos son distintos a propósito.
+- **Voz, vídeo y sonidos.** Fuera del alcance.
+- **Marca.** El nombre y el logo son distintos a propósito.
 
 ## Interpretaciones
 

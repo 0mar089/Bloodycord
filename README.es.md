@@ -42,7 +42,7 @@ El objetivo es construir una base rápida y transparente para un cliente de chat
 - Tests headless de storage/UI y smoke test que genera un PNG offscreen.
 - Build GPU de Linux verificado con `wgpu-native v29.0.1.1`.
 
-Linux incluye inicio de sesión por QR, token en el llavero sincronización mediante Gateway y envío de texto: servidores, categorías, canales, DMs, amigos y los últimos 50 mensajes por canal. Verificado contra un servidor local; falta validar con Discord real.
+Linux incluye inicio de sesión por QR, token en el llavero, varias cuentas, sincronización mediante Gateway y enviar, editar, borrar y reaccionar a mensajes: servidores, categorías, canales, DMs, amigos y los últimos 50 mensajes por canal. Verificado contra un servidor local; falta validar con Discord real.
 
 ## ¿Por qué una aplicación nativa?
 

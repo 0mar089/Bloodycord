@@ -34,7 +34,11 @@ Friends, profiles and settings are in `src/platform/social.blood` (requests), `s
 - [x] A CAPTCHA answer becomes a message that sends the person to the official client.
 - [x] A setting without an effect goes in `settings_catalog.blood` as `missing(name, why)`, never as a switch that does nothing.
 
-On 2026-12-31 Discord closed the account that the owner used with Bloodycord; the exact reason is not known. The new friends, profiles and settings are not confirmed on real Discord.
+- [x] Edit, delete, react, pin and forward messages, and read marks (`src/app/deeds.blood`, `src/app/unread.blood`, `src/ui/message_actions.blood`). The screen changes only when Discord answers, and a write is never repeated.
+- [x] Several accounts (`src/app/accounts.blood`), with one keyring entry and one database each. One is connected at a time.
+- [x] Tray, global shortcuts and streamer mode (`src/platform/desk.blood`, `src/ui/privacy.blood`). `tools/fake_desktop.py` stands in for the desktop, on a private bus only.
+
+On 2026-12-31 Discord closed the account that the owner used with Bloodycord; the exact reason is not known. The new friends, profiles, settings, message actions and accounts are not confirmed on real Discord.
 
 What is left, if the owner decides to risk another account, is a test on real Discord:
 sign in, open a large server, look at its member list, change the own status, send a message and a reply, load older messages, open a DM.
