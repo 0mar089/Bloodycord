@@ -25,6 +25,38 @@
   <a href="https://github.com/0mar089/Bloodycord/actions"><img src="https://github.com/0mar089/Bloodycord/actions/workflows/ci.yml/badge.svg" alt="Estado de CI"></a>
 </p>
 
+> [!WARNING]
+> **Bloodycord es un cliente no oficial.** Discord no permite usarlos con cuentas de usuario y puede cerrar la cuenta. Ya cerró la que se usó para probar Bloodycord. Ante Discord se presenta como Firefox, y eso no evita el riesgo. No entres con tu cuenta personal ni con ninguna que no quieras perder: para probarlo, usa la [demo sin cuenta](#ver-la-demo-sin-cuenta).
+
+## Capturas
+
+Es la ventana real de Bloodycord en Linux, conectada a un servidor falso local. Las personas, las conversaciones y los dibujos son inventados.
+
+<p align="center">
+  <img src="docs/demo/server.png" alt="Un canal de servidor con una imagen, reacciones, respuestas y la lista de miembros">
+</p>
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/demo/profile.png" alt="Tarjeta de perfil sobre la conversación"><br><b>Perfiles</b>: banner, actividad, biografía y roles</td>
+    <td width="50%"><img src="docs/demo/direct.png" alt="Conversación directa con el panel de perfil"><br><b>Mensajes directos</b>: imágenes, respuestas y reacciones</td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/demo/friends.png" alt="Lista de amigos conectados"><br><b>Amigos</b>: estados, actividad y solicitudes</td>
+    <td width="50%"><img src="docs/demo/formatting.png" alt="Canal con títulos, listas, código, citas y un spoiler"><br><b>Formato</b>: títulos, listas, código, citas y spoilers</td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/demo/emoji.png" alt="Selector de emoji abierto"><br><b>Selector</b> de GIF, emoji y stickers</td>
+    <td width="50%"><img src="docs/demo/switcher.png" alt="Buscador rápido abierto"><br><b>Buscador rápido</b> con Ctrl+K</td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/demo/themes.png" alt="Ajustes de apariencia con los temas"><br><b>Temas</b> claros y oscuros, y un editor propio</td>
+    <td width="50%"><img src="docs/demo/light.png" alt="El mismo canal con el tema claro Lavender"><br>El tema claro <b>Lavender</b></td>
+  </tr>
+</table>
+
+La interfaz está en inglés. Parte de los menús se traduce a otros 11 idiomas.
+
 ## ¿Qué es Bloodycord?
 
 Bloodycord es una carcasa experimental de escritorio nativa inspirada en la densidad de información y la distribución de las aplicaciones modernas de chat. Está escrita en [Blood](https://github.com/anomalyco/blood), utiliza su paquete de UI nativa y carga el estado local antes de cualquier futura capa de red.
@@ -42,7 +74,7 @@ El objetivo es construir una base rápida y transparente para un cliente de chat
 - Tests headless de storage/UI y smoke test que genera un PNG offscreen.
 - Build GPU de Linux verificado con `wgpu-native v29.0.1.1`.
 
-Linux incluye inicio de sesión por QR, token en el llavero, varias cuentas, sincronización mediante Gateway y enviar, editar, borrar y reaccionar a mensajes: servidores, categorías, canales, DMs, amigos y los últimos 50 mensajes por canal. Verificado contra un servidor local; falta validar con Discord real.
+Linux incluye inicio de sesión por QR, token en el llavero, varias cuentas, sincronización mediante Gateway y enviar, editar, borrar y reaccionar a mensajes: servidores, categorías, canales, DMs, amigos y los últimos 50 mensajes por canal. El inicio de sesión y el chat se han usado con una cuenta real, que Discord cerró después. El resto solo se ha probado contra un servidor local.
 
 ## ¿Por qué una aplicación nativa?
 
@@ -54,15 +86,54 @@ Esto es una base técnica, no un reemplazo terminado de Discord.
 
 El paquete `ui` de Blood ofrece backends nativos para Linux, macOS y Windows.
 
-| Plataforma | Estado | Requisitos |
-|---|---|---|
-| Linux x86-64 | Verificado localmente y en CI | Blood 0.0.28, Clang, Vulkan, `wgpu-native v29` y dependencias Linux de Blood |
-| Windows 10/11 x86-64 | Build y tests correctos en CI | Blood 0.0.28, Clang, lld-link, MSVC Build Tools y Windows SDK |
-| macOS | Objetivo CI manual | Blood 0.0.28 y Xcode Command Line Tools 16.3+ |
+| Sistema | Compila y pasa las pruebas | Ventana | Entrar en Discord |
+|---|---|---|---|
+| **Linux x86-64** | ✅ En cada cambio (CI) | ✅ Probada en Ubuntu 24.04 | ✅ Con código QR |
+| **Windows 10/11 x86-64** | ✅ En cada cambio (CI) | ⚠️ Sin probar | ❌ No disponible |
+| **macOS** | ⚠️ Sin comprobar: la prueba de CI es manual | ⚠️ Sin probar | ❌ No disponible |
+
+En Windows y macOS solo se puede usar la demo sin conexión, y nadie ha confirmado todavía cómo se ve la ventana.
+
+**Distribuciones de Linux**
+
+| Distribución | Resultado |
+|---|---|
+| Ubuntu 24.04 | Probada en un equipo real, con su tarjeta gráfica |
+| Ubuntu 26.04, Debian 13, Fedora 45, Arch y openSUSE Tumbleweed | La ventana abre en contenedores, con gráficos por software. Sin probar en un escritorio real |
+| Ubuntu 22.04 y Alpine | No funcionan: hace falta glibc 2.38 o posterior |
+
+Tampoco se han probado KDE ni las tarjetas NVIDIA. [Detalles](docs/PAQUETES.md).
 
 El workflow de macOS se puede lanzar desde GitHub Actions → **Run workflow**. El wrapper `wgpu-native` de Linux no se utiliza en macOS ni Windows.
 
-## Empezar
+## Instalación
+
+### Requisitos
+
+| Sistema | Para compilar | Para usarlo |
+|---|---|---|
+| Linux x86-64 | Blood 0.0.28, clang 19 o posterior, `wgpu-native v29` y las bibliotecas de [Compilar desde el código](#compilar-desde-el-código) | glibc 2.38 o posterior y un controlador gráfico con Vulkan. Para conservar la sesión, `secret-tool` y un llavero como GNOME Keyring o KWallet |
+| Windows 10/11 x86-64 | Blood 0.0.28, Clang, lld-link, MSVC Build Tools y Windows SDK | Sin comprobar |
+| macOS | Blood 0.0.28 y Xcode Command Line Tools 16.3+ | Sin comprobar |
+
+### Ver la demo sin cuenta
+
+Lo más sencillo es abrir Bloodycord y pulsar **Continue offline**: enseña un chat de ejemplo sin conectarse a nada.
+
+En Linux también puedes ver lo mismo que en las capturas. Estos comandos usan un servidor falso en tu equipo y una carpeta temporal; no se conectan a Discord ni leen tu sesión:
+
+```sh
+./scripts/yapfast-reference.sh
+BLOOD_CC="$PWD/scripts/wgpu-clang" blood build bloodycord.session_check.main -o target/check
+python3 tools/yapfast/readme_demo.py "$PWD/target/demo"
+python3 tools/yapfast/window.py show --fake "--env $PWD/target/demo/env.json"
+```
+
+Pulsa **Show QR code** y espera unos segundos: el servidor falso acepta solo. Para terminar, cierra la ventana.
+
+El primer comando prepara [Yapfast](https://github.com/yapfast/yapfast), que trae el servidor falso, y tarda porque lo compila entero. Hacen falta `cargo`, `ffmpeg`, `dbus`, `gnome-keyring` y los paquetes de Python `aiohttp`, `cryptography` y `Pillow`.
+
+### Compilar desde el código
 
 Instala Blood 0.0.28 para tu sistema. Para abrir una ventana real en Linux, instala también `wgpu-native v29` y los paquetes nativos indicados en la [guía de `pkg/ui` de Blood](https://github.com/anomalyco/blood/blob/dev/pkg/ui/README.md).
 
@@ -85,7 +156,7 @@ En Windows PowerShell:
 .\bloodycord.exe
 ```
 
-Pulsa **Entrar sin conexión** para la demo o **Mostrar código QR** en Linux. El login requiere OpenSSL 3 para la clave de la sesión QR. Para conservar sesiones necesitas `secret-tool` y un llavero Secret Service; sin él, la sesión dura hasta cerrar la app.
+Pulsa **Continue offline** para la demo o **Show QR code** en Linux. El login requiere OpenSSL 3 para la clave de la sesión QR. Para conservar sesiones necesitas `secret-tool` y un llavero Secret Service; sin él, la sesión dura hasta cerrar la app.
 
 La primera compilación descarga AWS-LC de `anoma.ly` y comprueba su SHA-256. El build de Linux también necesita clang 19 o posterior, `libssl-dev`, `libharfbuzz-dev`, `libpng-dev`, `libjpeg-dev`, `libwebp-dev`, `libavformat-dev` y `libavcodec-dev`. Los stickers Lottie se mueven si está instalado `librlottie0-1`.
 

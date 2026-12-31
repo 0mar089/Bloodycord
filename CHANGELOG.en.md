@@ -4,6 +4,10 @@
 
 ## Unreleased
 
+**Documentation**
+
+- The READMEs in the three languages show pictures of the real window with made-up people, say on which systems it has been tested and on which it has not, and how to see the demo without an account. `tools/yapfast/readme_demo.py` makes them. The window has not been tested on Windows or macOS.
+
 **Security**
 
 - The documents now say that Bloodycord identifies to Discord as Firefox, that it is still an unofficial client, and that the account can be banned.

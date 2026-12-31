@@ -23,9 +23,23 @@
 
 ---
 
-Bloodycord is an experimental native desktop client with an offline UI, SQLite cache and headless tests. Linux includes QR sign-in and synchronization with text sending, verified against a local test server; real Discord validation is pending. Voice and media remain unavailable.
+Bloodycord is an experimental native desktop client with an offline UI, SQLite cache and headless tests. Linux includes QR sign-in, synchronization, messages, pictures, stickers and profiles. Voice and video remain unavailable.
 
-Choose your language for the full README:
+> [!WARNING]
+> **Unofficial client.** Discord does not allow them with user accounts and may close the account, as it did with the one used to test Bloodycord. Do not sign in with an account you would mind losing.
+
+<p align="center">
+  <img src="docs/demo/server.png" alt="A server channel with a picture, reactions, replies and the member list">
+</p>
+
+<p align="center">
+  <img src="docs/demo/direct.png" width="49%" alt="Direct conversation with the profile panel">
+  <img src="docs/demo/light.png" width="49%" alt="The same channel with a light theme">
+</p>
+
+<p align="center"><sub>Bloodycord's real window with made-up people, on a fake local server.</sub></p>
+
+Choose your language for the full README, with more screenshots, supported systems and installation:
 
 - [English](README.en.md)
 - [Español](README.es.md)
@@ -49,8 +63,8 @@ Choose your language for the full README:
 | Native offline UI | Working |
 | SQLite cache and migrations | Working |
 | Linux GPU build | Verified locally and in CI |
-| Windows build/test | Passing in CI |
-| macOS build/test | Manual GitHub Actions workflow |
-| Discord QR login, sync and text messages | Linux only; tested against a local server, real Discord validation pending |
+| Windows build/test | Passing in CI; the window has not been tested, and there is no Discord sign-in |
+| macOS build/test | Not checked: manual GitHub Actions workflow, and there is no Discord sign-in |
+| Discord QR login, sync and messages | Linux only. Used with a real account, which Discord later closed; the rest only against a local server |
 
 Bloodycord is independent software and is not affiliated with Discord.

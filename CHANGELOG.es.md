@@ -4,6 +4,10 @@
 
 ## Sin publicar
 
+**Documentación**
+
+- Los README en los tres idiomas enseñan capturas de la ventana real con gente inventada, explican en qué sistemas se ha probado y en cuáles no, y cómo ver la demo sin cuenta. Las hace `tools/yapfast/readme_demo.py`. La ventana no se ha probado en Windows ni en macOS.
+
 **Seguridad**
 
 - Los documentos dicen ahora que Bloodycord se presenta a Discord como Firefox, que sigue siendo un cliente no oficial y que la cuenta puede acabar baneada.

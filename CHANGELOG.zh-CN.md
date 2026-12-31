@@ -4,6 +4,10 @@
 
 ## 未发布
 
+**文档**
+
+- 三种语言的 README 现在展示使用虚构人物的真实窗口截图，说明在哪些系统上测试过、哪些没有，以及如何无需账号查看演示。截图由 `tools/yapfast/readme_demo.py` 生成。窗口尚未在 Windows 和 macOS 上测试。
+
 **安全**
 
 - 文档现已说明：Bloodycord 向 Discord 标识为 Firefox，但它仍是非官方客户端，账号可能被封禁。

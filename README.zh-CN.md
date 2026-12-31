@@ -25,6 +25,38 @@
   <a href="https://github.com/0mar089/Bloodycord/actions"><img src="https://github.com/0mar089/Bloodycord/actions/workflows/ci.yml/badge.svg" alt="构建状态"></a>
 </p>
 
+> [!WARNING]
+> **Bloodycord 是非官方客户端。** Discord 不允许用户账号使用此类客户端，并可能封禁账号。用于测试 Bloodycord 的账号已被 Discord 封禁。它向 Discord 表明的身份是 Firefox，但这并不能消除风险。请勿使用个人账号或任何你不想失去的账号登录；想试用时，请使用[无需账号的演示](#无需账号查看演示)。
+
+## 截图
+
+以下是 Bloodycord 在 Linux 上的真实窗口，连接的是本机上的模拟服务器。人物、对话和图画均为虚构。
+
+<p align="center">
+  <img src="docs/demo/server.png" alt="服务器频道，包含图片、反应、回复和成员列表">
+</p>
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/demo/profile.png" alt="对话上方的个人资料卡"><br><b>个人资料</b>：横幅、活动、简介和角色</td>
+    <td width="50%"><img src="docs/demo/direct.png" alt="私信对话和个人资料面板"><br><b>私信</b>：图片、回复和反应</td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/demo/friends.png" alt="在线好友列表"><br><b>好友</b>：状态、活动和好友请求</td>
+    <td width="50%"><img src="docs/demo/formatting.png" alt="包含标题、列表、代码、引用和剧透的频道"><br><b>文本格式</b>：标题、列表、代码、引用和剧透</td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/demo/emoji.png" alt="打开的表情选择器"><br>GIF、表情和贴纸<b>选择器</b></td>
+    <td width="50%"><img src="docs/demo/switcher.png" alt="打开的快速切换器"><br><b>快速切换器</b>（Ctrl+K）</td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/demo/themes.png" alt="外观设置中的主题"><br>浅色和深色<b>主题</b>，以及主题编辑器</td>
+    <td width="50%"><img src="docs/demo/light.png" alt="使用浅色主题 Lavender 的同一频道"><br>浅色主题 <b>Lavender</b></td>
+  </tr>
+</table>
+
+界面为英文，部分菜单已翻译成另外 11 种语言。
+
 ## Bloodycord 是什么？
 
 Bloodycord 是一个实验性的原生桌面客户端外壳，借鉴现代聊天应用的信息密度和布局。它使用 [Blood](https://github.com/anomalyco/blood) 编写，采用 Blood 的原生 UI，并在未来网络层启动前先加载本地状态。
@@ -42,7 +74,7 @@ Bloodycord 是一个实验性的原生桌面客户端外壳，借鉴现代聊天
 - Headless storage/UI 测试和离屏 PNG smoke test。
 - 已使用 `wgpu-native v29.0.1.1` 验证 Linux GPU 构建。
 
-Linux 现已提供 QR 登录、系统密钥环存储、多账号、Gateway 同步，以及发送、编辑、删除消息和添加反应，同步内容包括服务器、分类、频道、私信、好友及每个频道最近 50 条消息。已通过本地测试服务器验证，尚未验证真实 Discord。
+Linux 现已提供 QR 登录、系统密钥环存储、多账号、Gateway 同步，以及发送、编辑、删除消息和添加反应，同步内容包括服务器、分类、频道、私信、好友及每个频道最近 50 条消息。登录和聊天曾使用真实账号测试，该账号后来被 Discord 封禁。其余功能仅在本地服务器上测试过。
 
 ## 为什么使用原生客户端？
 
@@ -54,15 +86,54 @@ Bloodycord 正在探索一种比浏览器桌面外壳更小、更容易检查的
 
 Blood 的 `ui` 包为 Linux、macOS 和 Windows 提供原生后端。
 
-| 平台 | 状态 | 要求 |
-|---|---|---|
-| Linux x86-64 | 已在本机和 CI 验证 | Blood 0.0.28、Clang、Vulkan、`wgpu-native v29` 以及 Blood 的 Linux UI 依赖 |
-| Windows 10/11 x86-64 | CI 构建和测试通过 | Blood 0.0.28、Clang、lld-link、MSVC Build Tools 和 Windows SDK |
-| macOS | 手动 CI 目标 | Blood 0.0.28 和 Xcode Command Line Tools 16.3+ |
+| 系统 | 构建并通过测试 | 窗口 | 登录 Discord |
+|---|---|---|---|
+| **Linux x86-64** | ✅ 每次改动都检查（CI） | ✅ 已在 Ubuntu 24.04 上测试 | ✅ 使用二维码 |
+| **Windows 10/11 x86-64** | ✅ 每次改动都检查（CI） | ⚠️ 未测试 | ❌ 不可用 |
+| **macOS** | ⚠️ 未检查：CI 任务需手动运行 | ⚠️ 未测试 | ❌ 不可用 |
+
+在 Windows 和 macOS 上只能使用离线演示，窗口的实际显示效果尚未有人确认。
+
+**Linux 发行版**
+
+| 发行版 | 结果 |
+|---|---|
+| Ubuntu 24.04 | 已在真实电脑上使用其显卡测试 |
+| Ubuntu 26.04、Debian 13、Fedora 45、Arch 和 openSUSE Tumbleweed | 窗口可在使用软件渲染的容器中打开，未在真实桌面上测试 |
+| Ubuntu 22.04 和 Alpine | 无法运行：需要 glibc 2.38 或更高版本 |
+
+KDE 和 NVIDIA 显卡也未测试。[详情](docs/PAQUETES.md)。
 
 macOS workflow 可以在 GitHub Actions → **Run workflow** 中手动运行。Linux 的 `wgpu-native` wrapper 不会在 macOS 或 Windows 上使用。
 
-## 开始使用
+## 安装
+
+### 要求
+
+| 系统 | 构建所需 | 使用所需 |
+|---|---|---|
+| Linux x86-64 | Blood 0.0.28、clang 19 或更高版本、`wgpu-native v29`，以及[从源代码构建](#从源代码构建)中列出的库 | glibc 2.38 或更高版本，以及支持 Vulkan 的显卡驱动。若要保持登录，还需要 `secret-tool` 和密钥环（如 GNOME Keyring 或 KWallet） |
+| Windows 10/11 x86-64 | Blood 0.0.28、Clang、lld-link、MSVC Build Tools 和 Windows SDK | 未检查 |
+| macOS | Blood 0.0.28 和 Xcode Command Line Tools 16.3+ | 未检查 |
+
+### 无需账号查看演示
+
+最简单的方法是打开 Bloodycord 并选择 **Continue offline**：它会显示示例聊天，不连接任何服务。
+
+在 Linux 上还可以看到与截图相同的内容。以下命令使用本机上的模拟服务器和临时文件夹，不会连接 Discord，也不会读取你的会话：
+
+```sh
+./scripts/yapfast-reference.sh
+BLOOD_CC="$PWD/scripts/wgpu-clang" blood build bloodycord.session_check.main -o target/check
+python3 tools/yapfast/readme_demo.py "$PWD/target/demo"
+python3 tools/yapfast/window.py show --fake "--env $PWD/target/demo/env.json"
+```
+
+选择 **Show QR code** 并等待几秒：模拟服务器会自动接受。关闭窗口即可结束。
+
+第一条命令会准备自带模拟服务器的 [Yapfast](https://github.com/yapfast/yapfast)，由于需要完整构建，会花一些时间。还需要 `cargo`、`ffmpeg`、`dbus`、`gnome-keyring`，以及 Python 包 `aiohttp`、`cryptography` 和 `Pillow`。
+
+### 从源代码构建
 
 请为你的系统安装 Blood 0.0.28。若要在 Linux 上打开真实窗口，还需要安装 `wgpu-native v29` 以及 Blood [`pkg/ui` 指南](https://github.com/anomalyco/blood/blob/dev/pkg/ui/README.md)中列出的原生依赖。
 
