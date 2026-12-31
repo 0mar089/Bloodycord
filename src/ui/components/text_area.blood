@@ -1,0 +1,233 @@
+/// A field with several lines, which Blood's own fields don't have: they keep one line and scroll it.
+/// Behaviour after Yapfast (yapfast-iced-kit: field.rs), GPL-3.0-or-later. See THIRD-PARTY-NOTICES.md.
+namespace bloodycord
+
+pub struct AreaLook {
+    size: f32 = 16.0,
+    line: f32 = 24.0,
+    pad: ui.Insets = ui.Insets.all(0.0),
+    /// Least and most height, with its padding.
+    min_h: f32 = 0.0,
+    max_h: f32 = 400.0,
+    ink: ui.Color,
+    hint: ui.Color,
+    chosen: ui.Color,
+}
+
+@derive(Copy, Eq)
+pub enum AreaKeys { Message, Edit, Lines }
+
+@derive(Copy)
+pub struct AreaRow { from: u64, to: u64, w: f32 }
+
+/// Breaks `text` in rows of at most `width`. Offsets are bytes, and a row never holds its line break.
+/// `measure` is separate so that tests need no font.
+pub fn area_rows(text: str, width: f32, measure: |str| -> f32) -> Vec<AreaRow> {
+    let out: Vec<AreaRow> = []
+    let start: u64 = 0
+    while true {
+        let end = start
+        while end < text.len() && text.byte(end) != '\n' { end += 1 }
+        let from = start
+        let used: f32 = 0.0
+        let at = start
+        while at < end {
+            let next = at
+            while next < end && text.byte(next) != ' ' { next += 1 }
+            let word_end = next
+            while next < end && text.byte(next) == ' ' { next += 1 }
+            let whole = measure(text[from..next].clone())
+            // Spaces at the end of a row may hang out of it.
+            let seen = if whole > width { measure(text[from..word_end].clone()) } else { whole }
+            if seen <= width { used = whole; at = next; continue }
+            if at > from { out.push(AreaRow { from, to: at, w: used }); from = at; used = 0.0; continue }
+            // A word longer than the row breaks anywhere.
+            let cut = std.text.next_grapheme(text, from)
+            used = measure(text[from..cut].clone())
+            while cut < next {
+                let further = std.text.next_grapheme(text, cut)
+                let w = measure(text[from..further].clone())
+                if w > width { break }
+                cut = further
+                used = w
+            }
+            if cut >= next { at = next; continue }
+            out.push(AreaRow { from, to: cut, w: used })
+            from = cut
+            at = cut
+            used = 0.0
+        }
+        out.push(AreaRow { from, to: end, w: used })
+        if end >= text.len() { return out }
+        start = end + 1
+    }
+    out
+}
+
+/// Row of an offset. Where a row wraps, the offset belongs to the next one.
+pub fn area_row_of(rows: Vec<AreaRow>, at: u64) -> u64 {
+    let found: u64 = 0
+    for i in 0..rows.len() { if rows[i].from <= at { found = i } }
+    found
+}
+
+fn area_wraps(rows: Vec<AreaRow>, i: u64) -> bool { i + 1 < rows.len() && rows[i + 1].from == rows[i].to }
+
+/// Where each letter of a row starts, and the end of the row.
+pub struct AreaStops { at: Vec<u64>, x: Vec<f32> }
+
+/// Adds up single letters, which are measured once, and spreads the difference with the whole row.
+pub fn area_stops(text: str, row: AreaRow, measure: |str| -> f32) -> AreaStops {
+    let out = AreaStops { at: [row.from], x: [0.0] }
+    let at = row.from
+    let x: f32 = 0.0
+    while at < row.to {
+        let next = std.num.min(std.text.next_grapheme(text, at), row.to)
+        x += measure(text[at..next].clone())
+        out.at.push(next)
+        out.x.push(x)
+        at = next
+    }
+    if x > 0.0 { for i in 0..out.x.len() { out.x[i] = out.x[i] * row.w / x } }
+    out
+}
+
+/// Offset under `x`. After the last letter of a wrapped row the caret would jump to the next one, so it stays before.
+pub fn area_offset(stops: AreaStops, wraps: bool, x: f32) -> u64 {
+    let last = stops.at.len() - 1
+    for i in 0..last {
+        if x < (stops.x[i] + stops.x[i + 1]) / 2.0 || (wraps && i + 1 == last) { return stops.at[i] }
+    }
+    stops.at[last]
+}
+
+pub fn text_area(s: AppState, mut v: ui.View<Action>, key: str, area: Area, hint: str, width: f32, look: AreaLook, keys: AreaKeys) {
+    let font = ui.Font.sized(look.size, FACE_REGULAR)
+    let mine = s.writing.area == area
+    let caret = area_caret(s, area)
+    let (from, to) = area_span(s, area)
+    let marked = if mine { s.writing.marked.clone() } else { "" }
+    let own = area_text(s, area)
+    let text = if marked.is_empty() { own.clone() } else { "${own[0..caret]}${marked}${own[caret..own.len()]}" }
+    let shown = caret + marked.len()
+    let room = std.num.max(20.0, width - look.pad.left - look.pad.right)
+    let rows = area_rows(text, room, |part| v.measure_text(part, font))
+    let here = area_row_of(rows, shown)
+    let most = std.num.max(1.0, ((look.max_h - look.pad.top - look.pad.bottom) / look.line).floor()).to_u64()
+    let count = std.num.min(rows.len(), most)
+    let top = std.num.min(if mine { s.writing.top } else { 0u64 }, rows.len() - count)
+    if !(mine && s.writing.loose) {
+        if here < top { top = here }
+        if here >= top + count { top = here + 1 - count }
+    }
+    let focused = mine && s.writing.focused
+    let caret_x = v.measure_text(text[rows[here].from..shown], font)
+    // Offsets that a click, a drag or an arrow can reach: a row more on each side.
+    let first = if top > 0 { top - 1 } else { 0u64 }
+    let stops: Vec<AreaStops> = []
+    for i in first..std.num.min(rows.len(), top + count + 1) { stops.push(area_stops(text, rows[i], |part| v.measure_text(part, font))) }
+    let ground = v.style(ui.Style { bg: .Some(ui.Color.clear()), pad: look.pad })
+    let tall = std.num.max(look.min_h, count.to_f32() * look.line + look.pad.top + look.pad.bottom)
+    v.col(key, ui.Box { w: .Fixed(width), h: .Fixed(tall), style: ground }) { mut v =>
+        v.describe_label(hint)
+        for i in top..top + count {
+            let row = rows[i]
+            v.stack("row-${i}", ui.Box { h: .Fixed(look.line) }) { mut v =>
+                if from != to && row.from <= to && row.to >= from {
+                    let a = v.measure_text(text[row.from..std.num.max(row.from, from)], font)
+                    let b = v.measure_text(text[row.from..std.num.min(row.to, to)], font)
+                    // A selected line break shows as a little space.
+                    if to > row.to { b += 4.0 }
+                    let fill = v.style(ui.Style { bg: .Some(look.chosen), blocks_input: false })
+                    if b > a { moved(mut v, "chosen", a, 0.0) { mut v => v.rect("fill", ui.Box { w: .Fixed(b - a), h: .Fixed(look.line), style: fill }) } }
+                }
+                if text.is_empty() { line_text(mut v, "hint", hint, .Fill, look.hint, look.size, FACE_REGULAR, look.line) }
+                else if row.to > row.from { line_text(mut v, "text", text[row.from..row.to].clone(), .Hug, look.ink, look.size, FACE_REGULAR, look.line) }
+                if i == here {
+                    let ink = v.style(ui.Style { bg: .Some(look.ink), blocks_input: false })
+                    if !marked.is_empty() {
+                        let a = v.measure_text(text[row.from..std.num.max(row.from, caret)], font)
+                        moved(mut v, "marked", a, look.line - 3.0) { mut v => v.rect("line", ui.Box { w: .Fixed(std.num.max(1.0, caret_x - a)), h: .Fixed(1.0), style: ink }) }
+                    }
+                    let bar = (look.size * 1.3).round()
+                    if focused && s.writing.lit {
+                        moved(mut v, "caret", std.num.min(caret_x, room - 1.0), ((look.line - bar) / 2.0).round()) { mut v => v.rect("bar", ui.Box { w: .Fixed(1.0), h: .Fixed(bar), style: ink }) }
+                    }
+                }
+            }
+        }
+    }
+    let mask = ui.InputMask.of(.Down).with(.Move).with(.Up).with(.Cancel).with(.Wheel).with(.Key).with(.Text).with(.Composing).with(.Focus).with(.Blur)
+    v.on_input_masked(mask, |move event| {
+        let line = ((event.y - look.pad.top) / look.line).floor()
+        // Above and below what is in sight, a drag goes on by a row.
+        let hit = if line < 0.0 { if top > 0 { top - 1 } else { 0u64 } } else { std.num.min(rows.len() - 1, top + std.num.min(line.to_u64(), count)) }
+        let x = event.x - look.pad.left
+        match event.kind {
+            .Down { button: .Left, clicks } => {
+                let at = area_offset(stops[hit - first], area_wraps(rows, hit), x)
+                if clicks >= 3 { .Send(.Area(area, .All)) }
+                else if clicks == 2 { .Send(.Area(area, .Word(at))) }
+                else { .Send(.Area(area, .Press(at, event.mods.shift, top))) }
+            }
+            .Move if mine && s.writing.held => {
+                let at = area_offset(stops[hit - first], area_wraps(rows, hit), x)
+                if at == caret { .Take } else { .Send(.Area(area, .Go(at, true, top))) }
+            }
+            .Up { .. } => .Send(.Area(area, .Release))
+            .Cancel => .Send(.Area(area, .Release))
+            .Focus => .Send(.Area(area, .Focus(true)))
+            .Blur => .Send(.Area(area, .Focus(false)))
+            .Text { text: typed } => .Send(.Area(area, .Type(typed.clone())))
+            .Composing { text: typed, .. } => .Send(.Area(area, .Compose(typed.clone())))
+            .Wheel { dy, .. } if rows.len() > count => {
+                let next = if dy > 0.0 { std.num.min(top + 1, rows.len() - count) } else if top > 0 { top - 1 } else { 0u64 }
+                .Send(.Area(area, .Scroll(next)))
+            }
+            .Key { key: pressed, .. } => {
+                let mods = event.mods
+                match pressed {
+                    // The wheel left the caret out of sight: the first arrow brings it back.
+                    .Up if here + 1 < top || here > top + count => .Send(.Area(area, .Go(caret, mods.shift, top)))
+                    .Down if here + 1 < top || here > top + count => .Send(.Area(area, .Go(caret, mods.shift, top)))
+                    .Up if here > first && here - first <= stops.len() => .Send(.Area(area, .Go(area_offset(stops[here - 1 - first], area_wraps(rows, here - 1), caret_x), mods.shift, top)))
+                    .Down if here >= first && here + 1 - first < stops.len() => .Send(.Area(area, .Go(area_offset(stops[here + 1 - first], area_wraps(rows, here + 1), caret_x), mods.shift, top)))
+                    _ => area_key(pressed, mods, area, keys, own.len(), rows, here, top, caret)
+                }
+            }
+            _ => .Pass
+        }
+    })
+}
+
+/// Keys that need no measures.
+fn area_key(key: ui.KeyIn, mods: ui.Mods, area: Area, keys: AreaKeys, len: u64, rows: Vec<AreaRow>, here: u64, top: u64, caret: u64) -> ui.Reply<Action> {
+    match key {
+        .Enter => {
+            if mods.shift || keys == .Lines { return .Send(.Area(area, .Type("\n"))) }
+            return .Send(if keys == .Edit { .Deed(.Save) } else { .Send })
+        }
+        .Escape if keys == .Edit => return .Send(.Deed(.Cancel))
+        .Space if !mods.cmd && !mods.ctrl => return .Send(.Area(area, .Type(" ")))
+        // From the first row to the start, and from the last one to the end.
+        .Up => return if caret == 0 { .Pass } else { .Send(.Area(area, .Go(0, mods.shift, top))) }
+        .Down => return if caret == len { .Pass } else { .Send(.Area(area, .Go(len, mods.shift, top))) }
+        .Home => return .Send(.Area(area, .Go(if mods.cmd { 0u64 } else { rows[here].from }, mods.shift, top)))
+        .End => {
+            let end = if mods.cmd { len } else if area_wraps(rows, here) { rows[here].to - 1 } else { rows[here].to }
+            return .Send(.Area(area, .Go(end, mods.shift, top)))
+        }
+        _ => ()
+    }
+    match ui.edit_key(key, mods) {
+        .Move { unit, right, extend } => .Send(.Area(area, .Step { unit, right, extend }))
+        .Delete { unit, right } => .Send(.Area(area, .Erase { unit, right }))
+        .SelectAll => .Send(.Area(area, .All))
+        .Copy => .Send(.AreaClip(area, false))
+        .Cut => .Send(.AreaClip(area, true))
+        .Paste => .Send(.AreaPaste(area))
+        .Undo => .Send(.Area(area, .Undo))
+        .Redo => .Send(.Area(area, .Redo))
+        .Pass => .Pass
+    }
+}

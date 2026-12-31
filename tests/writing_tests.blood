@@ -1,0 +1,55 @@
+namespace bloodycord.tests
+
+fn one(text: str) -> f32 { std.text.char_count(text).to_f32() }
+
+test "text of several lines breaks at words, at long words and at line breaks" {
+    let text = "one two three\n\nabcdefghijkl mn"
+    let rows = bloodycord.area_rows(text, 8.0, one)
+    let seen: Vec<str> = []
+    for row in rows { seen.push(text[row.from..row.to].clone()) }
+    assert std.text.join(seen, "|") == "one two |three||abcdefgh|ijkl mn"
+    // An offset where a row wraps belongs to the next one.
+    assert bloodycord.area_row_of(rows, 8) == 1 && bloodycord.area_row_of(rows, 7) == 0
+    assert bloodycord.area_row_of(rows, 13) == 1 && bloodycord.area_row_of(rows, 14) == 2
+    let stops = bloodycord.area_stops(text, rows[1], one)
+    assert bloodycord.area_offset(stops, false, 2.4) == 10 && bloodycord.area_offset(stops, false, 90.0) == 13
+    // Far to the right of a wrapped row, the caret stays in that row.
+    assert bloodycord.area_offset(bloodycord.area_stops(text, rows[0], one), true, 90.0) == 7
+    assert bloodycord.area_rows("", 8.0, one).len() == 1 && bloodycord.area_rows("a\n", 8.0, one).len() == 2
+}
+
+test "the caret, the selection and undo of a text" {
+    let s = bloodycord.AppState { servers: [], channels: [] }
+    s.draft = "héllo world"
+    // Text that something else wrote leaves the caret at its end.
+    assert bloodycord.area_caret(s, .Draft) == s.draft.len()
+    assert bloodycord.change_area(mut s, .Draft, .Type("!")) && s.draft == "héllo world!"
+    assert !bloodycord.change_area(mut s, .Draft, .Step { unit: .Word, right: false, extend: true })
+    assert bloodycord.change_area(mut s, .Draft, .Type("x")) && s.draft.starts_with("héllo ") && s.draft.ends_with("x")
+    let _ = bloodycord.change_area(mut s, .Draft, .All)
+    assert bloodycord.area_selected(s, .Draft) == s.draft
+    assert bloodycord.change_area(mut s, .Draft, .Cut) && s.draft.is_empty()
+    let _ = bloodycord.change_area(mut s, .Draft, .Undo)
+    assert s.draft.ends_with("x")
+    let _ = bloodycord.change_area(mut s, .Draft, .Redo)
+    assert s.draft.is_empty()
+    // Letters in a row go away together.
+    for letter in ["a", "b", "c"] { let _ = bloodycord.change_area(mut s, .Draft, .Type(letter.clone())) }
+    let _ = bloodycord.change_area(mut s, .Draft, .Undo)
+    assert s.draft.is_empty()
+    let _ = bloodycord.change_area(mut s, .Draft, .Type("one\r\ntwo"))
+    assert s.draft == "one\ntwo"
+    let _ = bloodycord.change_area(mut s, .Draft, .Go(4, false, 0))
+    let _ = bloodycord.change_area(mut s, .Draft, .Erase { unit: .Grapheme, right: false })
+    assert s.draft == "onetwo" && bloodycord.area_caret(s, .Draft) == 3
+    // An emoji from the picker goes where the caret is.
+    bloodycord.area_insert(mut s, .Draft, ":wave: ")
+    assert s.draft == "one:wave: two"
+    // The offset of a click inside a letter moves to its start.
+    s.draft = "é"
+    let _ = bloodycord.change_area(mut s, .Draft, .Go(1, false, 0))
+    assert bloodycord.area_caret(s, .Draft) == 0
+    // Text of the input method shows without being part of the text yet.
+    let _ = bloodycord.change_area(mut s, .Draft, .Compose("^"))
+    assert s.draft == "é" && s.writing.marked == "^"
+}

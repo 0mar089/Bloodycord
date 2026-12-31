@@ -2,17 +2,18 @@
 /// Usage: DIRECTORY [SECTION...]. GALLERY_SIZE=960x600 changes the size of the window.
 namespace bloodycord.ui_gallery
 
-const SECTIONS: [str; 90] = [
+const SECTIONS: [str; 99] = [
     "chat", "hover", "context-menu", "profile", "emoji", "gifs", "stickers", "settings", "accessibility", "themes", "friends",
     "add-friend", "pending", "direct", "search", "switcher", "voice", "composer", "browse", "delete", "unread", "media", "account", "status", "around", "around-direct",
     "status-emoji", "device", "blocked", "no-match", "person-menu", "nickname", "add-error", "full", "own-card", "long-expanded",
     "set-account", "set-discord", "set-apps", "set-games", "set-voice", "set-messages", "set-notifications", "set-sounds", "set-keybinds", "set-language",
     "set-appearance", "set-window", "set-advanced", "set-about", "set-search", "around-profile", "around-full",
     // The same people and states as the fake Discord of the reference, for side by side comparisons.
-    "ref-friends", "ref-friends-online", "ref-friends-blocked", "ref-friends-add", "ref-requests", "ref-spam", "ref-dm", "ref-account", "ref-status",
+    "ref-friends", "ref-friends-online", "ref-friends-blocked", "ref-friends-add", "ref-requests", "ref-spam", "ref-dm", "ref-write", "ref-bio", "ref-account", "ref-status",
     "ref-full", "ref-person-menu", "ref-set-account", "ref-set-discord", "ref-set-messages", "ref-set-appearance", "ref-set-notifications", "ref-set-search",
     "ref-set-accessibility", "ref-set-language", "ref-set-themes", "ref-set-theme-editor", "ref-set-theme-color", "ref-set-window", "ref-set-streamer", "ref-set-advanced", "ref-set-about", "ref-set-light",
     "ref-hover", "ref-menu", "ref-edit", "ref-delete", "ref-pins", "ref-no-pins", "ref-forward", "ref-react", "ref-general", "ref-hidden",
+    "ref-card", "ref-board", "ref-wishlist", "ref-friends-tab", "ref-tinted", "ref-tinted-light", "ref-own",
 ]
 
 fn prepare(mut s: bloodycord.AppState, section: str) needs { sql.Db, std.sys.Fs, std.sys.Env, std.sys.Process } fails { sql.Error } {
@@ -59,7 +60,7 @@ fn prepare(mut s: bloodycord.AppState, section: str) needs { sql.Db, std.sys.Fs,
         "person-menu" => [.Home, .FriendTab(0), .People(.Menu(100))]
         "nickname" => [.Home, .People(.Nickname(100))]
         "add-error" => [.Home, .FriendTab(4), .People(.Name("two words")), .People(.Invite)]
-        "full" => [.FullProfile(100, 0), .Person(.MemoOpen), .Person(.Memo("Met at the night shift"))]
+        "full" => [.FullProfile(100, .First), .Person(.MemoOpen), .Person(.Memo("Met at the night shift"))]
         "own-card" => [.Pref("bio", "Nights, coffee ☕ and small tools.\nSecond line."), .Pref("pronouns", "they/them"), .Profile(1)]
         "long-expanded" => [.Settings(.Profiles), .Editor(.Bio("Nights, coffee ☕ and small tools.\nA second line that is quite a bit longer than the box, so it has to wrap or scroll somewhere")) , .Editor(.Color("#c2410c")), .Editor(.Pronouns("they/them"))]
         "set-account" => [.Settings(.Account)]
@@ -82,10 +83,12 @@ fn prepare(mut s: bloodycord.AppState, section: str) needs { sql.Db, std.sys.Fs,
         "ref-friends-add" => [.Home, .FriendTab(4)]
         "ref-requests" => [.Home, .FriendTab(2)]
         "ref-spam" => [.Home, .FriendTab(2), .People(.Spam)]
+        "ref-write" => [.Channel(REF + 41), .Area(.Draft, .Type("First line\nA second one that is long enough to need the next row too, because the conversation is not that wide\n\nThe last")), .Area(.Draft, .Go(6, false, 0)), .Area(.Draft, .Press(30, true, 0))]
+        "ref-bio" => [.Settings(.Profiles), .Area(.Bio, .Type("Nights, coffee and small tools.\nA second line that is quite a bit longer than the box, so it has to wrap somewhere")), .Area(.Bio, .Focus(true))]
         "ref-dm" => [.Channel(REF + 41)]
         "ref-account" => [.Home, .Account, .AccountStates]
         "ref-status" => [.Home, .NoteOpen]
-        "ref-full" => [.FullProfile(REF + 2, 0)]
+        "ref-full" => [.Channel(REF + 41), .FullProfile(REF + 2, .Activity)]
         "ref-person-menu" => [.Home, .FriendTab(0), .People(.Menu(REF + 2))]
         "ref-set-account" => [.Home, .Settings(.Account)]
         "ref-set-discord" => [.Home, .Settings(.Discord)]
@@ -112,6 +115,12 @@ fn prepare(mut s: bloodycord.AppState, section: str) needs { sql.Db, std.sys.Fs,
         "ref-react" => [.Channel(REF + 41), .Deed(.AddReaction(REF_DAY + REF_MINUTE))]
         "ref-general" => [.Channel(REF + 31)]
         "ref-hidden" => [.Pref("hidden_channels", "1"), .Channel(REF + 32)]
+        "ref-card" => [.Channel(REF + 31), .Profile(REF + 2)]
+        "ref-tinted" | "ref-tinted-light" => [.Channel(REF + 41), .Profile(REF + 2)]
+        "ref-board" => [.Channel(REF + 41), .FullProfile(REF + 2, .Board)]
+        "ref-wishlist" => [.Channel(REF + 41), .FullProfile(REF + 2, .Wishlist)]
+        "ref-friends-tab" => [.Channel(REF + 41), .FullProfile(REF + 2, .Friends)]
+        "ref-own" => [.Home, .FullProfile(1, .First)]
         "set-search" => [.Settings(.Account), .Options(.Filter("play"))]
         _ => []
     }
@@ -134,7 +143,7 @@ fn prepare(mut s: bloodycord.AppState, section: str) needs { sql.Db, std.sys.Fs,
         s.around.said.insert(mara, "🌙 On the night shift")
         s.around.doing.insert(mara, [bloodycord.discord.Activity { verb: "Playing", name: "Chess", details: "Rapid 10+0", state: "In a match", since: 1 }])
         s.now_ms = 4_000_000
-        bloodycord.update(mut s, if section == "around-full" { .FullProfile(mara, 1) } else { .Profile(mara) }, mut cmds)?
+        bloodycord.update(mut s, if section == "around-full" { .FullProfile(mara, .Friends) } else { .Profile(mara) }, mut cmds)?
         bloodycord.apply_notice(mut s, .Social(.Profile(found)))?
         s.press_x = 900.0
         s.press_y = 180.0
@@ -142,7 +151,16 @@ fn prepare(mut s: bloodycord.AppState, section: str) needs { sql.Db, std.sys.Fs,
     if section == "media" { s.uploads = ["docs/capturas/chat.png", "README.md"] }
     if section == "ref-menu" { s.press_x = 560.0; s.press_y = 155.0 }
     if section == "ref-pins" || section == "ref-no-pins" { s.press_x = 914.0 }
+    if section.starts_with("ref-tinted") {
+        for (key, known) in s.profiles.found.entries() {
+            let next = known.clone()
+            next.theme = if section == "ref-tinted" { [0x5b2a86u32, 0x12406bu32] } else { [0xffd6e8u32, 0xbfe3ffu32] }
+            s.profiles.found.insert(key.clone(), next)
+        }
+    }
     for action in actions { bloodycord.update(mut s, action.clone(), mut cmds)? }
+    // The reference has read these conversations to their start.
+    if section.starts_with("ref-") { s.older_end = s.channel }
     if section == "ref-pins" { bloodycord.apply_notice(mut s, .Social(.Pins { channel: REF + 41, messages: [say(REF_DAY, REF + 41, who(2, "Bob"), "Did you see the trip notes?")] }))? }
     if section == "ref-no-pins" { bloodycord.apply_notice(mut s, .Social(.Pins { channel: REF + 41, messages: [] }))? }
 }
@@ -179,12 +197,51 @@ fn around(mut s: bloodycord.AppState) needs { sql.Db } fails { sql.Error } {
 }
 
 /// 2 October 2026, 9:02 in the reference.
-const REF_DAY: i64 = 1_555_330_000_000_000_000
+const REF_DAY: i64 = 1_555_505_117_921_280_000
 const REF_MINUTE: i64 = 251_658_240_000
 const REF: i64 = 1_000_000_000_000_000_000
 
 fn who(id: i64, name: str) -> bloodycord.discord.Person { bloodycord.discord.Person { id: REF + id, name: name.clone(), username: std.text.ascii_lower_str(name) } }
 fn say(id: i64, channel: i64, author: bloodycord.discord.Person, content: str) -> bloodycord.discord.Message { bloodycord.discord.Message { id, channel, author: author.clone(), content: content.clone() } }
+
+/// Pictures for the comparisons, when a folder has them.
+fn art(name: str) -> str needs { std.sys.Env } {
+    let folder = std.sys.Env.var("GALLERY_PICTURES") ?? ""
+    if folder.is_empty() { "" } else { "file:${folder}/${name}.png" }
+}
+
+fn badge(name: str) -> bloodycord.discord.Badge { bloodycord.discord.Badge { id: name.clone(), note: name.clone(), icon: name.clone() } }
+
+/// What Bob's profile answers in the reference, with a board and a wishlist that it does not have there.
+fn known_people(mut s: bloodycord.AppState) needs { sql.Db, std.sys.Env } fails { sql.Error } {
+    let bob = who(2, "Bob")
+    bob.avatar = art("bob")
+    bob.worn = bloodycord.discord.Worn { decoration: art("ring"), tag: "BOB", badge: art("badge"), plate: art("plate"), palette: "sky" }
+    let carol = who(3, "Carol")
+    carol.avatar = art("carol")
+    let found = bloodycord.discord.Profile {
+        who: bob, bio: "Plays bass in a **ska** band. Ask me about https://example.com/gigs", pronouns: "he/him", banner: art("banner"),
+        badges: [badge("One"), badge("Two"), badge("Three")], servers: [bloodycord.discord.Mutual { id: REF + 21 }], friends: [carol], effect: "9",
+        board: [bloodycord.discord.Widget { title: "Favorite Game", lists_games: true, games: [bloodycord.discord.Played { id: "1", said: "Best of all", tags: ["chill_vibes", "COOP"] }] },
+            bloodycord.discord.Widget { title: "Games I Like", lists_games: true, games: [bloodycord.discord.Played { id: "1" }, bloodycord.discord.Played { id: "2" }, bloodycord.discord.Played { id: "3" }, bloodycord.discord.Played { id: "4" }, bloodycord.discord.Played { id: "5" }] },
+            bloodycord.discord.Widget { title: "Clips Gallery" }],
+        wishlist: "77",
+    }
+    let games: Vec<bloodycord.discord.Game> = []
+    for name in ["Factorio", "Chess", "Night Train", "Pinball", "Go"] { games.push(bloodycord.discord.Game { id: "${games.len() + 1}", name: name.clone(), cover: if games.is_empty() { art("art") } else { "" } }) }
+    let there = found.clone()
+    bloodycord.apply_notice(mut s, .Social(.Profile(found)))?
+    there.member = bloodycord.discord.Membership { server: REF + 21, joined: "2025-08-14" }
+    bloodycord.apply_notice(mut s, .Social(.Profile(there)))?
+    bloodycord.apply_notice(mut s, .Social(.Games(games)))?
+    bloodycord.apply_notice(mut s, .Social(.Effect { id: "9", still: art("effect") }))?
+    bloodycord.apply_notice(mut s, .Social(.Wishlist { id: "77", items: [bloodycord.discord.Wish { id: "1", name: "Nitro" }, bloodycord.discord.Wish { id: "2", name: "Moon frame", image: art("ring") }, bloodycord.discord.Wish { id: "3", name: "Late shift" }, bloodycord.discord.Wish { id: "4", name: "Neon plate", image: art("plate") }] }))?
+    let alice = who(1, "Alice")
+    alice.avatar = art("alice")
+    alice.worn = bloodycord.discord.Worn { decoration: art("ringb") }
+    bloodycord.apply_notice(mut s, .Social(.Profile(bloodycord.discord.Profile { who: alice, bio: "Testing things", board: [bloodycord.discord.Widget { title: "Want to Play", lists_games: true, games: [bloodycord.discord.Played { id: "2" }] }] })))?
+    s.now_ms = 4_000_000
+}
 
 /// Alice's account, as `testing/fake_discord.ts` of Yapfast makes it up.
 fn reference(mut s: bloodycord.AppState) needs { sql.Db, std.sys.Fs, std.sys.Env, std.sys.Process } fails { sql.Error } {
@@ -197,25 +254,25 @@ fn reference(mut s: bloodycord.AppState) needs { sql.Db, std.sys.Fs, std.sys.Env
     let dave = who(4, "Dave")
     let erin = who(5, "Erin")
     let spammer = who(6, "Free Nitro")
-    let game = bloodycord.discord.Activity { verb: "Playing", name: "Factorio", details: "Launching rockets", state: "In a group", since: 1 }
+    let game = bloodycord.discord.Activity { verb: "Playing", name: "Factorio", since: 600_000, image: art("art") }
     let presences: Vec<bloodycord.discord.Presence> = [
         bloodycord.discord.Presence { id: bob.id, status: "Do not disturb", note: "Playing Factorio", doing: [game] },
         bloodycord.discord.Presence { id: carol.id, status: "Idle", note: "🌙 back later after dinner, probably", said: "🌙 back later after dinner, probably" },
         bloodycord.discord.Presence { id: dave.id, status: "Offline" },
     ]
     let directs: Vec<bloodycord.discord.Channel> = [
-        bloodycord.discord.Channel { id: REF + 41, server: direct, name: "Bob", kind: "dm", position: 1, parent: 0, people: [bob.id] },
+        bloodycord.discord.Channel { id: REF + 41, server: direct, name: "Bob", kind: "dm", position: 1, parent: 0, people: [bob.id], icon: art("bob") },
         bloodycord.discord.Channel { id: REF + 42, server: direct, name: "Weekend plans", kind: "group", position: 2, parent: 0, people: [bob.id, carol.id] },
-        bloodycord.discord.Channel { id: REF + 43, server: direct, name: "Carol", kind: "dm", position: 3, parent: 0, people: [carol.id] },
+        bloodycord.discord.Channel { id: REF + 43, server: direct, name: "Carol", kind: "dm", position: 3, parent: 0, people: [carol.id], icon: art("carol") },
         bloodycord.discord.Channel { id: REF + 45, server: direct, name: "Erin", kind: "dm", position: 4, parent: 0, people: [erin.id], waiting: 1 },
         bloodycord.discord.Channel { id: REF + 46, server: direct, name: "Free Nitro", kind: "dm", position: 5, parent: 0, people: [spammer.id], waiting: 2 },
     ]
     let friends: Vec<bloodycord.discord.Friend> = [
-        bloodycord.discord.Friend { person: bob.clone(), relation: .Friend }, bloodycord.discord.Friend { person: carol.clone(), relation: .Friend },
+        bloodycord.discord.Friend { person: bob.clone(), relation: .Friend, since: "2026-09-01T00:00:00+00:00" }, bloodycord.discord.Friend { person: carol.clone(), relation: .Friend },
         bloodycord.discord.Friend { person: dave.clone(), relation: .Blocked }, bloodycord.discord.Friend { person: erin.clone(), relation: .Incoming },
     ]
     let ready = bloodycord.discord.Ready { me: alice.clone(), friends, people: [alice.clone(), bob.clone(), carol.clone(), dave.clone(), erin.clone(), spammer.clone()], directs, presences, servers: [
-        bloodycord.discord.Server { id: server, name: "Server", channels: [bloodycord.discord.Channel { id: general, server, name: "general", kind: "text", position: 0, parent: 0, readers: "everyone" },
+        bloodycord.discord.Server { id: server, name: "Server", icon: art("server"), channels: [bloodycord.discord.Channel { id: general, server, name: "general", kind: "text", position: 0, parent: 0, readers: "everyone" },
             bloodycord.discord.Channel { id: REF + 32, server, name: "staff", kind: "text", position: 1, parent: 0, allowed: 0 }] }] }
     s.welcome = false
     bloodycord.apply_notice(mut s, .Event(.Ready(ready)))?
@@ -234,6 +291,7 @@ fn reference(mut s: bloodycord.AppState) needs { sql.Db, std.sys.Fs, std.sys.Env
     let cmds = ui.Cmds.new<bloodycord.Action>()
     bloodycord.update(mut s, .Pref("blocked_note_closed", "1"), mut cmds)?
     bloodycord.update(mut s, .Pref("recent_emoji", "🔥 💯 😆 💖"), mut cmds)?
+    known_people(mut s)?
     bloodycord.apply_notice(mut s, .Own(bloodycord.own_status.Own { status: "online", note: bloodycord.own_status.Note { text: "Testing Yapfast", emoji: "🧪" } }))?
 }
 

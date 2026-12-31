@@ -29,9 +29,18 @@ pub fn Relation.code(r: Relation) -> i64 {
 
 /// `avatar` and the other pictures are paths inside Discord's CDN, or empty.
 @derive(Eq, Show)
-pub struct Person { pub id: i64, pub name: str, pub avatar: str = "", pub username: str = "" }
+pub struct Person { pub id: i64, pub name: str, pub avatar: str = "", pub username: str = "", pub worn: Worn = Worn {} }
+/// What people wear from Discord's shop, and the tag of their server. Pictures are paths on the CDN.
 @derive(Eq, Show)
-pub struct Friend { pub person: Person, pub relation: Relation }
+pub struct Worn {
+    pub decoration: str = "", pub tag: str = "", pub badge: str = "",
+    /// The nameplate behind a row, and the name of its colors.
+    pub plate: str = "", pub palette: str = "",
+    /// Colors of a name style.
+    pub colors: Vec<u32> = [],
+}
+@derive(Eq, Show)
+pub struct Friend { pub person: Person, pub relation: Relation, pub since: str = "" }
 @derive(Eq, Show)
 pub struct Channel {
     pub id: i64, pub server: i64, pub name: str, pub kind: str, pub position: i64, pub parent: i64, pub icon: str = "",
@@ -164,7 +173,32 @@ pub fn person(c: std.json.Cursor) -> Person fails { std.json.Bad } {
     let name = c.opt_str("global_name")? ?? ""
     if name.is_empty() { name = if username.is_empty() { "Unknown user" } else { username.clone() } }
     let id = id_of(c, "id")?
-    Person { id, name, avatar: picture(c, "avatar", "avatars", id)?, username }
+    Person { id, name, avatar: picture(c, "avatar", "avatars", id)?, username, worn: worn(c)? }
+}
+
+/// A part of a path that Discord names, or an empty text when it could lead elsewhere.
+fn plain_part(text: str) -> str { if text.contains("..") || text.contains(":") || text.contains("?") || text.contains("#") { "" } else { text.clone() } }
+
+fn worn(c: std.json.Cursor) -> Worn fails { std.json.Bad } {
+    let out = Worn {}
+    if c.opt_field("avatar_decoration_data")? is .Some(found) {
+        let asset = plain_part(found.opt_str("asset")? ?? "")
+        if !asset.is_empty() { out.decoration = "avatar-decoration-presets/${asset}.png" }
+    }
+    if c.opt_field("primary_guild")? is .Some(home) {
+        let badge = plain_part(home.opt_str("badge")? ?? "")
+        let server = id_of(home, "identity_guild_id")?
+        if home.bool_or("identity_enabled", false) catch { _ => false } {
+            out.tag = home.opt_str("tag")? ?? ""
+            if !out.tag.is_empty() && !badge.is_empty() && server != 0 { out.badge = "clan-badges/${server}/${badge}.png" }
+        }
+    }
+    if c.opt_field("collectibles")? is .Some(all) { if all.opt_field("nameplate")? is .Some(plate) {
+        let asset = plain_part(plate.opt_str("asset")? ?? "")
+        if !asset.is_empty() { out.plate = "assets/collectibles/${asset}static.png"; out.palette = plate.opt_str("palette")? ?? "" }
+    } }
+    if c.opt_field("display_name_styles")? is .Some(style) { each<std.json.Bad>(style, "colors") { item => out.colors.push(item.as_u64()?.to_u32() & 0xffffff) }? }
+    out
 }
 
 fn picture(c: std.json.Cursor, key: str, folder: str, id: i64) -> str fails { std.json.Bad } {
@@ -341,12 +375,13 @@ pub fn server(guild: std.json.Cursor, me: i64) -> Option<Server> fails { std.jso
 fn friend(c: std.json.Cursor, people: Vec<Person>) -> Friend fails { std.json.Bad } {
     let relation = Relation.from_code(c.u64_or("type", 0)?)
     if relation == .Incoming && c.bool_or("is_spam_request", false)? { relation = .Spam }
-    if c.opt_field("user")? is .Some(user) { return Friend { person: person(user)?, relation } }
+    let since = c.opt_str("since")? ?? ""
+    if c.opt_field("user")? is .Some(user) { return Friend { person: person(user)?, relation, since } }
     let id = id_of(c, "user_id")?
     if id == 0 { id = id_of(c, "id")? }
     let who = Person { id, name: "Unknown user" }
     for known in people { if known.id == id { who = known.clone() } }
-    Friend { person: who, relation }
+    Friend { person: who, relation, since }
 }
 
 pub fn ready(c: std.json.Cursor) -> Ready fails { std.json.Bad } {

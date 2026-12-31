@@ -200,14 +200,6 @@ pub fn field_style(mut v: ui.View<Action>, t: Chrome, empty: bool) -> ui.FieldSp
     })
     ui.FieldSpec { style, h: .Fixed(40.0) }
 }
-pub fn composer_field(mut v: ui.View<Action>, t: Chrome, empty: bool) -> ui.FieldSpec {
-    let style = v.style(ui.Style {
-        bg: .Some(t.composer), color: .Some(if empty { t.placeholder } else { t.ink }), caret_ink: .Some(t.ink),
-        pad: ui.Insets.xy(0.0, 18.0), font: ui.Font.sized(t.size, FACE_REGULAR),
-    })
-    ui.FieldSpec { style, h: .Fixed(bloodycord.tokens.COMPOSER_H) }
-}
-
 /// The person's picture, or their initials until it loads.
 pub fn avatar(s: AppState, mut v: ui.View<Action>, key: str, name: str, size: f32, t: Chrome, id: i64) {
     let side = if size > 40.0 { PROFILE_PX } else { FACE_PX }
@@ -230,6 +222,7 @@ pub fn avatar(s: AppState, mut v: ui.View<Action>, key: str, name: str, size: f3
 pub fn status_avatar(s: AppState, mut v: ui.View<Action>, key: str, name: str, size: f32, status: str, ring: ui.Color, t: Chrome, id: i64) {
     v.stack(key, ui.Box { w: .Fixed(size), h: .Fixed(size) }) { mut v =>
         avatar(s, mut v, "face", name, size, t, id)
+        adorn(s, mut v, id, size)
         if !status.is_empty() {
             status_corner(mut v, size, status, ring)
         }

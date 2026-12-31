@@ -20,10 +20,21 @@ pub struct Mutual { pub id: i64, pub nick: str = "" }
 @derive(Eq, Show)
 pub struct Membership {
     pub server: i64 = 0, pub nick: str = "", pub avatar: str = "", pub banner: str = "", pub bio: str = "", pub pronouns: str = "",
-    pub roles: Vec<i64> = [],
+    pub roles: Vec<i64> = [], pub theme: Vec<u32> = [], pub effect: str = "",
     /// Date in ISO form, such as 2024-05-02.
     pub joined: str = "",
 }
+
+/// A card on somebody's board. `app` is the application that a card without games shows.
+@derive(Eq, Show)
+pub struct Widget { pub title: str, pub app: str = "", pub games: Vec<Played> = [], pub lists_games: bool = false }
+@derive(Eq, Show)
+pub struct Played { pub id: str, pub said: str = "", pub tags: Vec<str> = [] }
+/// A game or an application as Discord knows it.
+@derive(Eq, Show)
+pub struct Game { pub id: str, pub name: str = "", pub cover: str = "" }
+@derive(Eq, Show)
+pub struct Wish { pub id: str, pub name: str, pub image: str = "" }
 
 @derive(Eq, Show)
 pub struct Profile {
@@ -35,12 +46,143 @@ pub struct Profile {
     pub badges: Vec<Badge> = [], pub links: Vec<Linked> = [],
     pub servers: Vec<Mutual> = [], pub friends: Vec<Person> = [],
     pub nitro: bool = false,
+    /// Id of the effect that plays over the card.
+    pub effect: str = "",
+    pub board: Vec<Widget> = [],
+    /// Id of the wishlist, and whether only its owner sees it.
+    pub wishlist: str = "", pub wishlist_private: bool = false,
     pub memo: str = "",
 }
 
 pub fn Profile.shown_bio(p: Profile) -> str { if p.member.bio.is_empty() { p.bio.clone() } else { p.member.bio.clone() } }
 pub fn Profile.shown_pronouns(p: Profile) -> str { if p.member.pronouns.is_empty() { p.pronouns.clone() } else { p.member.pronouns.clone() } }
 pub fn Profile.shown_banner(p: Profile) -> str { if p.member.banner.is_empty() { p.banner.clone() } else { p.member.banner.clone() } }
+pub fn Profile.shown_theme(p: Profile) -> Vec<u32> { if p.member.theme.len() == 2 { p.member.theme.clone() } else { p.theme.clone() } }
+pub fn Profile.shown_effect(p: Profile) -> str { if p.member.effect.is_empty() { p.effect.clone() } else { p.member.effect.clone() } }
+
+fn effect_of(c: std.json.Cursor) -> str fails { std.json.Bad } {
+    let .Some(found) = c.opt_field("profile_effect")? else { return "" }
+    plain_part(found.opt_str("sku_id")? ?? found.opt_str("id")? ?? "")
+}
+
+/// Cards of a kind that Discord's own client doesn't know are left out.
+fn board(c: std.json.Cursor) -> Vec<Widget> fails { std.json.Bad } {
+    let out: Vec<Widget> = []
+    each<std.json.Bad>(c, "widgets") { item =>
+        if item.opt_field("data")? is .Some(data) {
+            let (title, lists_games) = match data.opt_str("type")? ?? "" {
+                "favorite_games" => ("Favorite Game", true), "current_games" => ("Games in Rotation", true)
+                "want_to_play_games" => ("Want to Play", true), "played_games" => ("Games I Like", true)
+                "application" => ("Application", false), "personal" => ("Personal", false), "clips_gallery" => ("Clips Gallery", false), _ => ("", false)
+            }
+            let card = Widget { title, app: data.opt_str("application_id")? ?? "", lists_games }
+            each<std.json.Bad>(data, "games") { game =>
+                let one = Played { id: game.opt_str("game_id")? ?? "", said: (game.opt_str("comment")? ?? "").trim() }
+                each<std.json.Bad>(game, "tags") { tag => one.tags.push(tag.as_str()?) }?
+                let known = one.id.is_empty()
+                for other in card.games { if other.id == one.id { known = true } }
+                if !known { card.games.push(one) }
+            }?
+            if !card.title.is_empty() { out.push(card) }
+        }
+    }?
+    out
+}
+
+/// The digits of an id that is the name of a field.
+fn plain_id(raw: [u8]) -> str {
+    let out = ""
+    for byte in raw { if byte >= 48 && byte <= 57 { out.push(std.text.from_scalar(byte.to_u32())) } }
+    out
+}
+
+/// The first wishlist of a profile: its id, and whether it is private.
+fn wishlist_place(c: std.json.Cursor) -> (str, bool) fails { std.json.Bad } {
+    let .Some(all) = c.opt_field("wishlist_settings")? else { return ("", false) }
+    let .Some(first) = all.next_field()? else { return ("", false) }
+    (plain_id(first.key_raw), (first.value.i64_or("visibility", 1) catch { _ => 1i64 }) == 0)
+}
+
+/// `GET /games`, and `GET /applications/public`, which has names and icons in other places.
+pub fn games(body: [u8]) -> Vec<Game> fails { std.json.Bad } {
+    let out: Vec<Game> = []
+    let list = std.json.Cursor.new(body)
+    loop {
+        let .Some(item) = list.next_elem()? else { break }
+        let found = Game { id: item.opt_str("id")? ?? "", name: item.opt_str("name")? ?? "" }
+        if item.opt_field("media")? is .Some(media) {
+            for kind in ["cover", "icon"] { if found.cover.is_empty() { if media.opt_field(kind)? is .Some(art) {
+                let value = art.opt_str("value")? ?? ""
+                found.cover = match art.opt_str("type")? ?? "" { "hash" => if plain_part(value).is_empty() { "" } else { "app-icons/${found.id}/${value}" }, "url" => value, _ => "" }
+            } } }
+        }
+        if !found.id.is_empty() { out.push(found) }
+    }
+    out
+}
+
+fn words_of_field(c: std.json.Cursor, key: str) -> str fails { std.json.Bad } { (c.opt_str(key) catch { _ => .None } ?? "").trim() }
+
+/// The picture of something from Discord's shop. An empty text when it has none.
+fn shop_picture(item: std.json.Cursor, sku: str) -> str fails { std.json.Bad } {
+    let id = words_of_field(item, "sku_id")?
+    let place = "media/v1/collectibles-shop/${if id.is_empty() { sku } else { id }}"
+    match item.i64_or("type", -1) catch { _ => -1i64 } {
+        0 => { let asset = plain_part(words_of_field(item, "asset")?); if asset.is_empty() { "" } else { "avatar-decoration-presets/${asset}.png" } }
+        1 => {
+            for key in ["thumbnailPreviewSrc", "reducedMotionSrc", "staticFrameSrc"] { let found = words_of_field(item, key)?; if !found.is_empty() { return found } }
+            ""
+        }
+        2 => "${place}/static"
+        3 => {
+            let layer = ""
+            each<std.json.Bad>(item, "layers") { one => if layer.is_empty() && !(one.bool_or("responsive", false) catch { _ => false }) { layer = words_of_field(one, "id")? } }?
+            if layer.is_empty() { "" } else { "${place}/${layer}/static" }
+        }
+        _ => ""
+    }
+}
+
+fn wish_picture(item: std.json.Cursor, sku: std.json.Cursor, id: str) -> str fails { std.json.Bad } {
+    let line = sku.i64_or("product_line", item.i64_or("sku_product_line", 0) catch { _ => 0i64 }) catch { _ => 0i64 }
+    // Discord draws its own picture for Nitro.
+    if line == 1 { return "" }
+    let extra = sku.opt_field("tenant_metadata")?
+    if line == 7 {
+        if extra is .Some(found) { if found.opt_field("collectibles")? is .Some(shop) { if shop.opt_field("item")? is .Some(thing) { let image = shop_picture(thing, id)?; if !image.is_empty() { return image } } } }
+        if item.opt_field("collectibles_item")? is .Some(thing) { return shop_picture(thing, id)? }
+        return ""
+    }
+    let app = plain_part(words_of_field(sku, "application_id")?)
+    let asset = ""
+    if extra is .Some(found) { if found.opt_field("social_layer")? is .Some(layer) { asset = plain_part(words_of_field(layer, "card_image_asset_id")?) } }
+    if asset.is_empty() { asset = plain_part(words_of_field(sku, "thumbnail_asset_id")?) }
+    if app.is_empty() || asset.is_empty() { "" } else { "app-assets/${app}/store/${asset}.webp" }
+}
+
+/// `GET /wishlists/{id}`.
+pub fn wishes(body: [u8]) -> Vec<Wish> fails { std.json.Bad } {
+    let out: Vec<Wish> = []
+    each<std.json.Bad>(std.json.Cursor.new(body), "wishlist_items") { item =>
+        if item.opt_field("sku")? is .Some(sku) {
+            let id = words_of_field(item, "sku_id")?
+            if id.is_empty() { id = words_of_field(sku, "id")? }
+            let name = words_of_field(sku, "name")?
+            if name.is_empty() { name = words_of_field(item, "sku_name")? }
+            if !id.is_empty() && !name.is_empty() { out.push(Wish { image: wish_picture(item, sku, id)?, id, name }) }
+        }
+    }?
+    out
+}
+
+/// The still picture of a profile effect, from `GET /collectibles-products/{sku}`.
+pub fn effect_still(body: [u8]) -> str fails { std.json.Bad } {
+    let out = ""
+    each<std.json.Bad>(std.json.Cursor.new(body), "items") { item =>
+        if out.is_empty() && item.opt_field("effects")? is .Some(_) { for key in ["staticFrameSrc", "reducedMotionSrc", "thumbnailPreviewSrc"] { if out.is_empty() { out = words_of_field(item, key)? } } }
+    }?
+    if out.starts_with("/") { out[1..out.len()].clone() } else { out }
+}
 
 fn color_of(c: std.json.Cursor, key: str) -> Option<u32> fails { std.json.Bad } {
     if c.opt_field(key)? is .None { return .None }
@@ -78,6 +220,8 @@ pub fn profile(body: [u8], server: i64) -> Profile fails { std.json.Bad } {
         if !banner.is_empty() { out.banner = banner }
         if color_of(more, "accent_color")? is .Some(color) { out.accent = .Some(color) }
         each<std.json.Bad>(more, "theme_colors") { item => out.theme.push(item.as_u64()?.to_u32() & 0xffffff) }?
+        if out.theme.len() != 2 { out.theme = [] }
+        out.effect = effect_of(more)?
     }
     if server != 0 { out.member = membership(c, server, id)? }
     each<std.json.Bad>(c, "badges") { item =>
@@ -86,6 +230,10 @@ pub fn profile(body: [u8], server: i64) -> Profile fails { std.json.Bad } {
     out.links = linked_accounts(c, "connected_accounts")?
     each<std.json.Bad>(c, "mutual_guilds") { item => out.servers.push(Mutual { id: id_of(item, "id")?, nick: item.opt_str("nick")? ?? "" }) }?
     each<std.json.Bad>(c, "mutual_friends") { item => out.friends.push(person(item)?) }?
+    out.board = board(c)?
+    let (list, private) = wishlist_place(c)?
+    out.wishlist = plain_part(list)
+    out.wishlist_private = private
     out.nitro = (c.i64_or("premium_type", 0) catch { _ => 0i64 }) > 0
     out
 }
@@ -104,6 +252,8 @@ fn membership(c: std.json.Cursor, server: i64, id: i64) -> Membership fails { st
         out.bio = more.opt_str("bio")? ?? ""
         out.pronouns = more.opt_str("pronouns")? ?? ""
         out.banner = server_picture(more, "banner", "${folder}/banners")?
+        each<std.json.Bad>(more, "theme_colors") { item => out.theme.push(item.as_u64()?.to_u32() & 0xffffff) }?
+        out.effect = effect_of(more)?
     }
     out
 }

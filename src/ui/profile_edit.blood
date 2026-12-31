@@ -27,10 +27,10 @@ fn profiles_page(s: AppState, t: Chrome, mut v: ui.View<Action>) {
     if is_dirty(e) { v.spacer("bar-room", .Fill, .Fixed(64.0)) }
 }
 
-/// The line of "About me" that takes the keyboard.
-pub fn bio_line_id(s: AppState, line: u64) -> ui.Id {
-    ui.key("root").child("overlay").child("place").child("dialog").child("settings-main").child("settings-column").child("settings-scroll-${section_name(s, .Profiles)}")
-        .child("settings-content").child("profile-columns").child("profile-fields").child("bio-part").child("bio-box").child("bio-lines").child("bio-${line}")
+/// Width of the fields, beside the preview when there is room for it.
+fn profile_fields_w(window: f32) -> f32 {
+    let page = std.num.min(960.0, std.num.min(1400.0, window - SETTINGS_MARGIN * 2.0) - NAV_W - 48.0)
+    if window >= 1100.0 { page - CARD_W - 32.0 } else { page }
 }
 
 /// Main profile, or the one for a server. The open server comes first, because that is the one people mean.
@@ -107,31 +107,20 @@ fn profile_fields(s: AppState, t: Chrome, mut v: ui.View<Action>) {
             }
         }
     }
-    edit_part(mut v, "bio-part", "About me", if rest { "Enter adds a line and Backspace removes an empty one. You can use emoji and Markdown." } else { "" }, t) { mut v =>
+    edit_part(mut v, "bio-part", "About me", if rest { "You can use emoji and Markdown." } else { "" }, t) { mut v =>
         let count = std.text.char_count(e.bio)
         let over = count > BIO_MOST
         let red = rgb(bloodycord.tokens.DO_NOT_DISTURB)
         let frame = v.style(ui.Style { bg: .Some(t.input), border: .Some(if over { red } else { t.field_line }), border_w: 1.0, radius: 6.0, opacity: if rest { 1.0 } else { 0.5 }, pad: ui.Insets { left: 12.0, right: 12.0, top: 6.0, bottom: 4.0 } })
         v.col("bio-box", ui.Box { style: frame }) { mut v =>
-            v.col("bio-lines", ui.Box { min_h: 84.0 }) { mut v =>
-                if rest { v.on_click(.Editor(.BioFocus)) }
-                let lines = bio_lines(e.bio)
-                for i in 0..lines.len() {
-                    let hint = if lines.len() == 1 { "Say something about yourself" } else { "" }
-                    if !rest { line_text(mut v, "fixed-${i}", if lines[i].is_empty() { hint } else { lines[i] }, .Fill, t.muted, 14.0, FACE_REGULAR, 20.0); continue }
-                    let empty = lines[i].is_empty()
-                    v.field("bio-${i}", hint, lines[i], bare_field(mut v, t, empty, 14.0, 20.0), |move text| .Editor(.BioText(i, move text)))
-                    v.on_input_masked(ui.InputMask.of(.Key), |move event| { match event.kind {
-                        .Key { key: .Enter, .. } => .Send(.Editor(.BioBreak(i)))
-                        .Key { key: .Backspace, .. } if empty && i > 0 => .Send(.Editor(.BioJoin(i)))
-                        _ => .Pass
-                    } })
-                }
-            }
+            if rest {
+                let look = AreaLook { size: 14.0, line: 20.0, min_h: 84.0, max_h: 200.0, ink: t.ink, hint: t.placeholder, chosen: chosen_ground(t.input, t) }
+                text_area(s, mut v, "bio-text", .Bio, "Say something about yourself", profile_fields_w(v.vp().w) - 26.0, look, .Lines)
+            } else { v.col("fixed", ui.Box { min_h: 84.0 }) { mut v => body_text(mut v, "text", if e.bio.is_empty() { "Say something about yourself" } else { e.bio }, t.muted, 14.0, 20.0) } }
             line_text(mut v, "count", "${count}/${BIO_MOST}", .Fill, if over { red } else { t.muted }, 12.0, FACE_REGULAR, 16.0)
         }
     }
-    if main { edit_part(mut v, "effects-part", "Decorations, effects and theme colors", "Discord doesn't document how to change these, and Bloodycord doesn't draw them. Use the official client.", t) { mut v => push_button(mut v, "none", "Not Available", .Plain, .Hug, 36.0, .None, false, t, .Close) } }
+    if main { edit_part(mut v, "effects-part", "Decorations, effects and theme colors", "Bloodycord shows them but can't change them, because Discord doesn't document how. Use the official client.", t) { mut v => push_button(mut v, "none", "Not Available", .Plain, .Hug, 36.0, .None, false, t, .Close) } }
 }
 
 /// Picture that the avatar will have after saving.
@@ -190,7 +179,7 @@ fn profile_sample(s: AppState, t: Chrome, mut v: ui.View<Action>) {
                 line_text(mut v, "handle", clip_text(if said.is_empty() { handle } else { "${handle} • ${said}" }, 36), .Fill, t.dim, 14.0, FACE_REGULAR, 18.0)
             }
             let bio = if e.bio.trim().is_empty() && e.server != 0 { if main is .Some(p) { p.bio.clone() } else { "" } } else { e.bio.trim() }
-            if !bio.is_empty() { rich_text(s, mut v, "bio", short_bio(bio), t.ink, 13.0, 18.0) }
+            if !bio.is_empty() { bio_view(s, bio, 1, .Card, CARD_W - 32.0, t, mut v) }
         }
     }
 }

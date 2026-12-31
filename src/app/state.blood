@@ -31,6 +31,7 @@ pub struct AppState {
     pub reactions: Map<i64, Vec<bloodycord.models.CachedReaction>> = Map.new(),
     pub pinned: Set<i64> = Set.new(),
     pub deeds: Deeds = Deeds {},
+    pub writing: Writing = Writing {},
     pub emotes: Vec<bloodycord.models.CachedEmote> = [],
     pub stickers: Vec<bloodycord.models.CachedSticker> = [],
     pub stickers_asked: bool = false,

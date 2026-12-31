@@ -1,0 +1,155 @@
+/// Ported from Yapfast (yapfast-iced: profile/look.rs, profile/cosmetic.rs, looks.rs), GPL-3.0-or-later. See THIRD-PARTY-NOTICES.md.
+/// What a profile looks like: its own colors, and what the person wears.
+namespace bloodycord
+
+@derive(Copy, Eq)
+pub enum Shape { Card, Docked, Full }
+
+fn light_of(color: u32) -> f32 {
+    let r = ((color >> 16) & 255).to_f32() / 255.0
+    let g = ((color >> 8) & 255).to_f32() / 255.0
+    let b = (color & 255).to_f32() / 255.0
+    r * r * 0.2126 + g * g * 0.7152 + b * b * 0.0722
+}
+
+/// The two ends of a profile theme, washed so that text stands out on them.
+fn theme_ends(found: Option<bloodycord.discord.Profile>) -> Option<(ui.Color, ui.Color, bool)> {
+    let .Some(p) = found else { return .None }
+    let theme = p.shown_theme()
+    if theme.len() != 2 { return .None }
+    let light = light_of(theme[0]) >= 0.5
+    let wash = rgb(if light { 0xffffff } else { 0x000000 })
+    .Some((ui.Color.mix_srgb(wash, rgb(theme[0]), 0.4), ui.Color.mix_srgb(wash, rgb(theme[1]), 0.4), light))
+}
+
+/// The colors of the program, changed to the ones of the profile. `user_panel` is the ground,
+/// `popover` the bubble of a custom status, and `raised` the tiles.
+fn profile_tone(found: Option<bloodycord.discord.Profile>, shape: Shape, t: Chrome) -> Chrome {
+    let out = t
+    out.popover = t.raised
+    let .Some((start, end, light)) = theme_ends(found) else {
+        out.user_panel = if shape == .Docked { t.panel } else { t.sidebar }
+        out.composer = t.input
+        out.button = ui.Color.mix_srgb(t.raised, t.ink, 0.06)
+        out.button_hover = ui.Color.mix_srgb(t.raised, t.ink, 0.14)
+        return out
+    }
+    let ink: u32 = if light { 0x000000 } else { 0xffffff }
+    // Opaque mixes, because light inks with little alpha come out too bright when the GPU blends them.
+    let ground = if shape == .Docked { ui.Color.mix_srgb(start, end, 0.5) } else { start }
+    let paper = rgb(0xffffff)
+    let black = rgb(0x000000)
+    out.user_panel = start
+    out.ink = rgb(ink)
+    out.ink.a = 0.96
+    out.dim = ui.Color.mix_srgb(ground, rgb(ink), 0.88)
+    out.muted = ui.Color.mix_srgb(ground, rgb(ink), 0.76)
+    out.row_hover = ui.Color.mix_srgb(ground, rgb(ink), if light { 0.08 } else { 0.06 })
+    out.raised = ui.Color.mix_srgb(ground, paper, if light { 0.24 } else { 0.08 })
+    out.button = ui.Color.mix_srgb(ground, rgb(ink), 0.12)
+    out.button_hover = ui.Color.mix_srgb(ground, rgb(ink), 0.2)
+    out.input = if light { ui.Color.mix_srgb(ground, paper, 0.3) } else { ui.Color.mix_srgb(ground, black, 0.2) }
+    out.composer = ui.Color.mix_srgb(ground, paper, if light { 0.24 } else { 0.12 })
+    out.placeholder = out.muted
+    out.edge = ui.Color.mix_srgb(ground, rgb(ink), 0.15)
+    out.popover = rgb(if light { 0xffffff } else { 0x232427 })
+    out
+}
+
+/// Ground of a card: the profile's gradient, or the plain color.
+fn tone_ground(found: Option<bloodycord.discord.Profile>, tone: Chrome) -> ui.Style {
+    match theme_ends(found) {
+        .Some((from, to, _)) => ui.Style { gradient: .Some(ui.Gradient { from, to, vertical: true }) }
+        .None => ui.Style { bg: .Some(tone.user_panel) }
+    }
+}
+
+/// Moves what it holds right and down, also out of its parent.
+fn moved(mut v: ui.View<Action>, key: str, x: f32, y: f32, body: |mut ui.View<Action>| -> ()) {
+    let style = v.style(ui.Style { blocks_input: false, pad: ui.Insets { left: x, top: y } })
+    v.col(key, ui.Box { style }) { mut v => body(mut v) }
+}
+
+pub fn decoration_key(source: str) -> str { picture_key(source, PROFILE_PX, false) }
+
+/// The frame around an avatar of `size`, a fifth wider than it. Goes inside the avatar's stack.
+pub fn adorn(s: AppState, mut v: ui.View<Action>, id: i64, size: f32) {
+    if !option_on(s, "show_decorations") { return }
+    let source = worn(s, id).decoration
+    if source.is_empty() { return }
+    let .Some(found) = picture(s, decoration_key(source)) else { return }
+    // Padding can't be negative, so it grows from the avatar's center instead.
+    let grown = v.style(ui.Style { scale: 1.2, blocks_input: false })
+    v.image_styled("decoration", ui.Size { w: size, h: size }, found.id, grown)
+}
+
+/// The color that somebody gave their name, or the usual one.
+pub fn name_color(s: AppState, id: i64, usual: ui.Color) -> ui.Color {
+    if !option_on(s, "show_name_styles") { return usual }
+    let colors = worn(s, id).colors
+    if colors.is_empty() { usual } else { rgb(colors[0]) }
+}
+
+/// The tag of someone's server beside their name.
+pub fn tag_chip(s: AppState, mut v: ui.View<Action>, id: i64, size: f32, high: f32, t: Chrome) {
+    if !option_on(s, "show_tags") { return }
+    let one = worn(s, id)
+    if one.tag.is_empty() { return }
+    let style = v.style(ui.Style { bg: .Some(t.row_hover), radius: if high > 20.0 { 8.0 } else { 4.0 }, pad: ui.Insets.xy(if high > 20.0 { 8.0 } else { 4.0 }, 0.0) })
+    v.row("tag", ui.Box { w: .Hug, h: .Fixed(high), style, align: .Center, gap: 2.0 }) { mut v =>
+        v.describe_label("Server tag ${one.tag}")
+        if !one.badge.is_empty() { picture_box(mut v, "badge", picture(s, picture_key(one.badge, GLYPH_PX, false)), size + 2.0, size + 2.0, 0.0, ui.Color.clear()) }
+        line_text(mut v, "text", clip_text(one.tag, 8), .Hug, t.ink, size, FACE_MEDIUM, high)
+    }
+}
+
+/// Dark and light shades of Discord's nameplate colors.
+const PLATE_COLORS: [(str, u32, u32); 12] = [
+    ("crimson", 0x900007, 0xe7040f), ("berry", 0x893a99, 0xb11fcf), ("sky", 0x0080b7, 0x56ccff), ("teal", 0x086460, 0x7deed7),
+    ("forest", 0x2d5401, 0x6aa624), ("bubble_gum", 0xdc3e97, 0xf957b3), ("violet", 0x730bc8, 0x972fed), ("cobalt", 0x0131c2, 0x4278ff),
+    ("clover", 0x047b20, 0x63cd5a), ("lemon", 0xf6cd12, 0xfed400), ("white", 0xffffff, 0xffffff), ("black", 0x000000, 0x000000),
+]
+
+pub fn has_plate(s: AppState, id: i64) -> bool { option_on(s, "show_nameplates") && !worn(s, id).plate.is_empty() }
+
+/// The picture behind a row of a list. Goes first in a row without padding, and takes no room in it.
+pub fn nameplate(s: AppState, mut v: ui.View<Action>, id: i64, w: f32, h: f32, t: Chrome) {
+    if !has_plate(s, id) { return }
+    let one = worn(s, id)
+    let color = ui.Color.clear()
+    for (name, dark, light) in PLATE_COLORS { if name == one.palette { color = rgb(if t.dark { dark } else { light }) } }
+    let clear = color
+    clear.a = 0.0
+    if color.a > 0.0 { color.a = 0.6 }
+    v.stack("plate-place", ui.Box { w: .Fixed(0.0), h: .Fixed(h) }) { mut v =>
+        let ground = v.style(ui.Style { gradient: .Some(ui.Gradient { from: clear, to: color }), radius: 8.0, clip_children: true, blocks_input: false })
+        v.stack("plate", ui.Box { w: .Fixed(w), h: .Fixed(h), style: ground }) { mut v =>
+            if picture(s, banner_key(one.plate)) is .Some(found) {
+                let wide = std.num.min(w, found.w * h / std.num.max(1.0, found.h))
+                moved(mut v, "art", w - wide, 0.0) { mut v => v.image("image", ui.Size { w: wide, h }, found.id) }
+            }
+        }
+    }
+}
+
+/// The still picture of a profile effect, over the whole card.
+fn effect_view(s: AppState, found: Option<bloodycord.discord.Profile>, w: f32, faint: bool, mut v: ui.View<Action>) {
+    let source = effect_source(s, found)
+    if source.is_empty() { return }
+    let .Some(art) = picture(s, banner_key(source)) else { return }
+    let style = v.style(ui.Style { blocks_input: false, opacity: if faint { 0.35 } else { 1.0 } })
+    // Without height of its own, so that it never makes the card taller.
+    v.col("effect", ui.Box { h: .Fixed(0.0), style }) { mut v => v.image("image", ui.Size { w, h: w * art.h / std.num.max(1.0, art.w) }, art.id) }
+}
+
+pub fn effect_source(s: AppState, found: Option<bloodycord.discord.Profile>) -> str {
+    if !option_on(s, "show_effects") { return "" }
+    if found is .Some(p) { s.profiles.effects.lookup(p.shown_effect()) ?? "" } else { "" }
+}
+
+/// An avatar that moves when Discord has it as a GIF and the settings allow it.
+pub fn moving_face(s: AppState, source: str) -> str {
+    if !option_on(s, "play_other") || enabled(s, "reduced_motion") || !source.contains("avatars/") || !source.contains("/a_") { return source.clone() }
+    let bare = if source.ends_with(".png") || source.ends_with(".webp") { source.split(".")[0].clone() } else { source.clone() }
+    if bare.contains(".") { source.clone() } else { "${bare}.gif" }
+}

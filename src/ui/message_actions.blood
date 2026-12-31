@@ -150,8 +150,9 @@ fn hover_bar(s: AppState, id: i64, t: Chrome, mut v: ui.View<Action>) {
     let .Some(row) = row_of(s, id) else { return }
     let layer = v.style(ui.Style { pad: ui.Insets { right: 16.0 }, blocks_input: false })
     v.row("bar-layer", ui.Box { h: .Fixed(0.0), style: layer, justify: .End, align: .Center }) { mut v =>
+        // Not an overlay: the pointer would leave the message on its way to the buttons, and they would vanish.
         let card = v.style(ui.Style {
-            overlay: true, bg: .Some(t.raised), border: .Some(t.edge), border_w: 1.0, radius: 8.0, pad: ui.Insets.all(3.0),
+            blocks_input: true, bg: .Some(t.raised), border: .Some(t.edge), border_w: 1.0, radius: 8.0, pad: ui.Insets.all(3.0),
             shadow_blur: 8.0, shadow_dy: 2.0, shadow_alpha: 0.24,
         })
         v.row("bar", ui.Box { w: .Hug, h: .Fixed(38.0), style: card, align: .Center }) { mut v =>
@@ -245,12 +246,10 @@ pub fn edit_field_id(id: i64) -> ui.Id {
 /// The message's own text in a box, in its place.
 fn edit_box(s: AppState, t: Chrome, mut v: ui.View<Action>) {
     let top = v.style(ui.Style { bg: .Some(t.composer), radius: 8.0, pad: ui.Insets { left: 16.0, right: 10.0 } })
-    v.row("edit-box", ui.Box { h: .Fixed(56.0), style: top, align: .Center, gap: 8.0 }) { mut v =>
-        let spec = composer_field(mut v, t, s.deeds.text.is_empty())
-        spec.h = .Fixed(56.0)
-        v.field("edit-text", "Edit message", s.deeds.text, spec, |move text| .Deed(.Text(move text)))
-        v.on_input_masked(ui.InputMask.of(.Key), edit_keys)
-        composer_button(mut v, "edit-emoji", .Emoji, "Open emoji picker", s.deeds.react_to == IN_EDIT, t, .Deed(.EditEmoji))
+    v.row("edit-box", ui.Box { style: top, align: .Center, gap: 8.0 }) { mut v =>
+        let look = AreaLook { size: t.size, line: 24.0, pad: ui.Insets.xy(0.0, 16.0), min_h: 56.0, max_h: v.vp().h * 0.5, ink: t.ink, hint: t.placeholder, chosen: chosen_ground(t.composer, t) }
+        text_area(s, mut v, "edit-text", .Edit, "Edit message", words_width(s, v.vp().w) - 66.0, look, .Edit)
+        composer_button(mut v, "edit-emoji", .Emoji, 22.0, "Open emoji picker", s.deeds.react_to == IN_EDIT, t, .Deed(.EditEmoji))
     }
     v.row("edit-hint", ui.Box { h: .Fixed(24.0), align: .Center }) { mut v =>
         line_text(mut v, "a", "escape to ", .Hug, t.ink, 12.0, FACE_MEDIUM, 16.0)
@@ -260,15 +259,6 @@ fn edit_box(s: AppState, t: Chrome, mut v: ui.View<Action>) {
         if s.deeds.busy.contains(s.edit) { line_text(mut v, "busy", " • saving…", .Hug, t.muted, 12.0, FACE_MEDIUM, 16.0) }
     }
     if !s.deeds.error.is_empty() { body_text(mut v, "edit-error", s.deeds.error, t.danger, 12.0, 16.0) }
-}
-
-fn edit_keys(move event: ui.InputEvent) -> ui.Reply<Action> {
-    match event.kind {
-        .Key { key: .Enter, .. } if event.mods.shift => .Pass
-        .Key { key: .Enter, .. } => .Send(.Deed(.Save))
-        .Key { key: .Escape, .. } => .Send(.Deed(.Cancel))
-        _ => .Pass
-    }
 }
 
 fn link_word(mut v: ui.View<Action>, key: str, text: str, t: Chrome, move action: Action) {

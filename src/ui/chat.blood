@@ -1,3 +1,4 @@
+/// Partly ported from Yapfast (yapfast-iced: header.rs, timeline), GPL-3.0-or-later. See THIRD-PARTY-NOTICES.md.
 namespace bloodycord
 
 pub const REACTIONS: [str; 4] = ["👍", "❤️", "😂", "🔥"]
@@ -61,20 +62,35 @@ fn unread_bar(s: AppState, t: Chrome, mut v: ui.View<Action>) {
 
 pub fn workspace_header(s: AppState, t: Chrome, mut v: ui.View<Action>) {
     let header = v.style(ui.Style { bg: .Some(t.base), pad: ui.Insets { left: 16.0, right: 16.0 } })
-    v.row("header", ui.Box { h: .Fixed(49.0), style: header, align: .Center, gap: 8.0 }) { mut v =>
+    v.row("header", ui.Box { h: .Fixed(49.0), style: header, align: .Center, gap: 10.0 }) { mut v =>
         let kind = channel_kind(s, s.channel)
-        icon(mut v, "kind", channel_icon(s, s.channel, kind), 22.0, t.channel_read)
-        line_text(mut v, "room", clip_text(channel_name(s, s.channel), 40), .Hug, t.channel_open, 16.0, FACE_SEMIBOLD, 20.0)
+        let other = if kind == "dm" { direct_person(s, s.channel) } else { Option<i64>.None }
+        if other is .Some(id) {
+            let name = channel_name(s, s.channel)
+            v.row("person", ui.Box { w: .Hug, h: .Fixed(32.0), align: .Center, gap: 10.0 }) { mut v =>
+                v.on_click(.Profile(id))
+                v.describe_label("Profile: ${name}")
+                plain_avatar(mut v, "face", name, face_picture(s, person_avatar(s, id), FACE_PX), 26.0, member_status(s, id), t.base, t, id)
+                line_text(mut v, "room", clip_text(name, 40), .Hug, t.channel_open, 16.0, FACE_SEMIBOLD, 20.0)
+            }
+        } else {
+            icon(mut v, "kind", channel_icon(s, s.channel, kind), 22.0, t.channel_read)
+            line_text(mut v, "room", clip_text(channel_name(s, s.channel), 40), .Hug, t.channel_open, 16.0, FACE_SEMIBOLD, 20.0)
+        }
         let topic = preference(s, "topic:${s.channel}", "")
-        if !topic.is_empty() {
-            let line = surface(mut v, t.edge, 0.0, 0.0)
-            v.rect("divider", ui.Box { w: .Fixed(1.0), h: .Fixed(24.0), style: line })
+        let note = if other is .Some(id) { member_note(s, id) } else { "" }
+        if !note.is_empty() {
+            let pill = v.style(ui.Style { bg: .Some(t.raised), radius: 12.0, pad: ui.Insets.xy(10.0, 0.0) })
+            v.row("doing", ui.Box { h: .Fixed(24.0), style: pill, align: .Center }) { mut v => note_line(s, mut v, "text", note, 60, t.muted, 12.0, 16.0) }
+        } else if !topic.is_empty() {
+            let dot = surface(mut v, t.muted, 0.0, 2.0)
+            v.rect("dot", ui.Box { w: .Fixed(4.0), h: .Fixed(4.0), style: dot })
             line_text(mut v, "topic", clip_text(topic, 60), .Fill, t.muted, 14.0, FACE_REGULAR, 18.0)
         } else { v.space() }
-        v.row("tools", ui.Box { w: .Hug, align: .Center }) { mut v =>
+        v.row("tools", ui.Box { w: .Hug, align: .Center, gap: 10.0 }) { mut v =>
             icon_button(mut v, "pins", .Pin, 20.0, "Pinned messages", t, s.panel == .Pins, .Open(.Pins))
             if kind != "dm" { members_button(s, t, mut v) }
-            else if direct_person(s, s.channel) is .Some(_) { icon_button(mut v, "side-profile", .IdCard, 20.0, if s.members { "Hide the profile" } else { "Show the profile" }, t, s.members, .Members) }
+            else if other is .Some(_) { icon_button(mut v, "side-profile", .User, 20.0, if s.members { "Hide the profile" } else { "Show the profile" }, t, s.members, .Members) }
         }
         search_box(s, t, mut v)
     }
@@ -136,39 +152,123 @@ fn message_window(s: AppState, t: Chrome, mut v: ui.View<Action>) {
 
 fn feed_rows(s: AppState, t: Chrome, mut v: ui.View<Action>) {
     if s.cache_start == 0 {
-        let intro = v.style(ui.Style { pad: ui.Insets { left: 16.0, top: 16.0, right: 16.0, bottom: 8.0 } })
-        v.col("history-edge", ui.Box { style: intro, gap: 8.0 }) { mut v =>
-            let round = v.style(ui.Style { bg: .Some(t.button), radius: 34.0 })
-            v.row("badge", ui.Box { w: .Fixed(68.0), h: .Fixed(68.0), style: round, align: .Center, justify: .Center }) { mut v =>
-                icon(mut v, "mark", channel_icon(s, s.channel, channel_kind(s, s.channel)), 40.0, t.ink)
-            }
-            line_text(mut v, "welcome", channel_name(s, s.channel), .Fill, t.ink, 32.0, FACE_BOLD, 40.0)
-            let complete = !linked(s) || s.older_end == s.channel
-            let text = if !can_see(s, s.channel) { "You don't have access to this channel." }
-                else if linked(s) && s.total == 0 { "No messages to show here yet." }
-                else if complete { "This is the start of ${channel_name(s, s.channel)}." }
-                else if s.older_busy == s.channel { "Loading older messages…" }
-                else { "There may be older messages." }
-            line_text(mut v, "start", text, .Fill, t.dim, 16.0, FACE_REGULAR, 22.0)
-            if !complete && can_see(s, s.channel) && s.total > 0 && s.older_busy != s.channel {
-                control(mut v, "load-older", "Load older messages", .Hug, t, false, .LoadOlder)
-            }
-            if channel_kind(s, s.channel) == "forum" && !linked(s) {
-                control(mut v, "post", "New topic", .Hug, t, true, .Create("thread"))
-            }
-        }
+        let complete = !linked(s) || s.older_end == s.channel
+        if can_see(s, s.channel) && s.total > 0 && !complete { older_pill(s, t, mut v) }
+        else { welcome(s, t, mut v) }
     }
     for i in 0..s.rows.len() {
         let row = s.rows[i]
         if enabled(s, "ignore:${row.author_id}") || (linked(s) && is_blocked(s, row.author_id) && option_on(s, "hide_blocked")) { continue }
         let new_day = i == 0 || local_day(s, s.rows[i - 1].timestamp) != local_day(s, row.timestamp)
+        let unread = s.unread == row.id
+        if (new_day || unread) && i > 0 { v.spacer("before-${row.id}", .Fill, .Fixed(12.0)) }
         if new_day { date_divider(s, mut v, t, row.id, local_day(s, row.timestamp)) }
-        if s.unread == row.id { unread_divider(mut v, t) }
+        if unread { unread_divider(mut v, t) }
         let first = new_day || s.unread == row.id || starts_group(s.rows[i - 1], row)
-        let last = i + 1 == s.rows.len() || local_day(s, s.rows[i + 1].timestamp) != local_day(s, row.timestamp) || s.unread == s.rows[i + 1].id || starts_group(row, s.rows[i + 1])
-        message_row(s, row, first, last, t, mut v)
+        // A divider or the end brings its own space.
+        let edge = i + 1 == s.rows.len() || local_day(s, s.rows[i + 1].timestamp) != local_day(s, row.timestamp) || s.unread == s.rows[i + 1].id
+        let gap = group_gap(s)
+        let above = if new_day || unread { std.num.min(gap, 4.0) } else if first { gap } else { ROW_PAD }
+        let below = if !edge && starts_group(row, s.rows[i + 1]) { gap } else { ROW_PAD }
+        message_row(s, row, first, above, below, t, mut v)
     }
-    v.spacer("end", .Fill, .Fixed(16.0))
+    v.spacer("end", .Fill, .Fixed(8.0))
+}
+
+/// Asks for older messages. Above the first one that this device keeps.
+fn older_pill(s: AppState, t: Chrome, mut v: ui.View<Action>) {
+    let busy = s.older_busy == s.channel
+    let room = v.style(ui.Style { pad: ui.Insets { top: 12.0, bottom: 4.0 } })
+    v.row("load-older-place", ui.Box { style: room, justify: .Center }) { mut v =>
+        let pill = v.style(ui.Style { bg: .Some(t.raised), hover_bg: .Some(if busy { t.raised } else { t.button }), radius: 15.0, pad: ui.Insets.xy(12.0, 0.0) })
+        v.row("load-older", ui.Box { w: .Hug, h: .Fixed(30.0), style: pill, align: .Center, gap: 6.0 }) { mut v =>
+            if !busy { v.on_click(.LoadOlder) }
+            let text = if busy { "Loading earlier messages..." } else { "Earlier messages" }
+            v.describe_label(text)
+            icon(mut v, "icon", .Clock, 16.0, t.dim)
+            line_text(mut v, "text", text, .Hug, t.ink, 14.0, FACE_MEDIUM, 18.0)
+        }
+    }
+}
+
+/// What stands above the first message of a conversation.
+fn welcome(s: AppState, t: Chrome, mut v: ui.View<Action>) {
+    let kind = channel_kind(s, s.channel)
+    let name = channel_name(s, s.channel)
+    if kind == "dm" { if direct_person(s, s.channel) is .Some(id) { direct_welcome(s, id, name, t, mut v); return } }
+    let intro = v.style(ui.Style { pad: ui.Insets { left: 16.0, top: 47.0, right: 16.0, bottom: 12.0 } })
+    v.col("history-edge", ui.Box { style: intro, gap: 8.0, align: .Center }) { mut v =>
+        let round = v.style(ui.Style { bg: .Some(t.field), radius: 34.0 })
+        v.row("badge", ui.Box { w: .Fixed(68.0), h: .Fixed(68.0), style: round, align: .Center, justify: .Center }) { mut v =>
+            icon(mut v, "mark", channel_icon(s, s.channel, kind), 40.0, t.ink)
+        }
+        let mark = if server_of(s, s.channel) < 0 { "" } else { "#" }
+        line_text(mut v, "welcome", "Welcome to ${mark}${clip_text(name, 40)}!", .Hug, t.ink, 32.0, FACE_BOLD, 40.0)
+        let text = if !can_see(s, s.channel) { "You don't have access to this channel." }
+            else if s.older_busy == s.channel { "Loading older messages…" }
+            else if server_of(s, s.channel) < 0 { "This is the start of ${name}." }
+            else { "This is the start of the #${name} channel." }
+        line_text(mut v, "start", text, .Hug, t.dim, 16.0, FACE_REGULAR, 22.0)
+        if kind == "forum" && !linked(s) { control(mut v, "post", "New topic", .Hug, t, true, .Create("thread")) }
+    }
+}
+
+fn direct_welcome(s: AppState, id: i64, name: str, t: Chrome, mut v: ui.View<Action>) {
+    let intro = v.style(ui.Style { pad: ui.Insets { left: 16.0, top: 16.0, right: 12.0, bottom: 12.0 } })
+    v.col("history-edge", ui.Box { style: intro }) { mut v =>
+        plain_avatar(mut v, "face", name, face_picture(s, person_avatar(s, id), PROFILE_PX), 80.0, "", t.base, t, id)
+        v.spacer("gap-a", .Fill, .Fixed(8.0))
+        line_text(mut v, "welcome", clip_text(name, 40), .Fill, t.ink, 32.0, FACE_BOLD, 40.0)
+        let handle = shown_handle(s, id)
+        if !handle.is_empty() {
+            v.spacer("gap-b", .Fill, .Fixed(8.0))
+            line_text(mut v, "handle", clip_text(handle, 40), .Fill, t.ink, 24.0, FACE_MEDIUM, 32.0)
+        }
+        v.spacer("gap-c", .Fill, .Fixed(18.0))
+        v.row("start", ui.Box { h: .Fixed(24.0), align: .Center }) { mut v =>
+            line_text(mut v, "words", "This is the beginning of your direct message history with ", .Hug, t.ink, 16.0, FACE_REGULAR, 24.0)
+            line_text(mut v, "name", clip_text(name, 24), .Hug, t.ink, 16.0, FACE_BOLD, 24.0)
+            line_text(mut v, "end", ".", .Hug, t.ink, 16.0, FACE_REGULAR, 24.0)
+        }
+        v.spacer("gap-d", .Fill, .Fixed(6.0))
+        v.row("welcome-actions", ui.Box { h: .Fixed(32.0), align: .Center, gap: 12.0 }) { mut v =>
+            if known_profile(s, id, 0) is .Some(p) { if !p.servers.is_empty() {
+                v.row("mutual", ui.Box { w: .Hug, h: .Fixed(24.0), align: .Center, gap: 8.0 }) { mut v =>
+                    v.on_click(.FullProfile(id, .Servers))
+                    v.describe_label(counted(p.servers.len(), "Mutual Server"))
+                    for server in s.servers { if server.id == p.servers[0].id { server_mark(s, mut v, server.name, server.icon_url, 24.0, 6.0, t) } }
+                    line_text(mut v, "count", counted(p.servers.len(), "Mutual Server"), .Hug, t.dim, 14.0, FACE_REGULAR, 18.0)
+                }
+                let dot = surface(mut v, rgb(0x47474d), 0.0, 2.0)
+                v.rect("dot", ui.Box { w: .Fixed(4.0), h: .Fixed(4.0), style: dot })
+            } }
+            let free = !s.people.busy.contains(id)
+            let relation = relation_of(s, id)
+            match relation {
+                1 => welcome_button(mut v, "remove", "Remove Friend", false, free, t, .People(.Change(id, .Remove)))
+                2 => welcome_button(mut v, "unblock", "Unblock", false, free, t, .People(.Change(id, .Remove)))
+                3 | 5 => {
+                    welcome_button(mut v, "accept", "Accept Request", true, free, t, .People(.Change(id, .Accept)))
+                    welcome_button(mut v, "ignore", "Ignore Request", false, free, t, .People(.Change(id, .Remove)))
+                }
+                4 => welcome_button(mut v, "sent", "Friend Request Sent", false, false, t, .Close)
+                _ => welcome_button(mut v, "add", "Add Friend", true, free, t, .People(.Change(id, .Request)))
+            }
+            if relation != 2 { welcome_button(mut v, "block", "Block", false, free, t, .People(.Change(id, .Block))) }
+        }
+        let problem = s.people.failed.lookup(id) ?? ""
+        if !problem.is_empty() { body_text(mut v, "problem", problem, rgb(bloodycord.tokens.DO_NOT_DISTURB), 13.0, 18.0) }
+    }
+}
+
+fn welcome_button(mut v: ui.View<Action>, key: str, text: str, primary: bool, usable: bool, t: Chrome, move action: Action) {
+    let (rest, lit, ink) = if primary { (t.accent, t.accent_hover, t.on_accent) } else { (t.raised, t.selected, t.ink) }
+    let style = v.style(ui.Style { bg: .Some(rest), hover_bg: .Some(if usable { lit } else { rest }), radius: 8.0, opacity: if usable { 1.0 } else { 0.5 }, pad: ui.Insets.xy(16.0, 0.0) })
+    v.row(key, ui.Box { w: .Hug, h: .Fixed(32.0), style, align: .Center }) { mut v =>
+        if usable { v.on_click(move action) }
+        v.describe_label(text)
+        line_text(mut v, "text", text, .Hug, ink, 14.0, FACE_SEMIBOLD, 18.0)
+    }
 }
 
 /// Messages by one author within seven minutes share an avatar and a name.
@@ -188,20 +288,24 @@ fn date_divider(s: AppState, mut v: ui.View<Action>, t: Chrome, id: i64, day: i6
 
 fn unread_divider(mut v: ui.View<Action>, t: Chrome) {
     let line = surface(mut v, t.danger, 0.0, 0.0)
-    let pad = v.style(ui.Style { pad: ui.Insets { left: 15.0, right: 14.0, bottom: 6.0 } })
+    let pad = v.style(ui.Style { pad: ui.Insets { left: 15.0, right: 30.0, bottom: 6.0 } })
     v.row("unread-line", ui.Box { h: .Fixed(26.0), style: pad, align: .Center }) { mut v =>
         v.rect("left", ui.Box { w: .Fill, h: .Fixed(1.0), style: line })
-        let pill = v.style(ui.Style { bg: .Some(t.danger), radius: 4.0, pad: ui.Insets.xy(4.0, 0.0) })
+        // The tag narrows to a point where the line meets it.
+        v.stack("notch", ui.Box { w: .Fixed(6.0), h: .Fixed(13.0) }) { mut v =>
+            for i in 0..6u64 { let tall = 1.0 + i.to_f32() * 2.4; let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(i.to_f32(), 6.5 - tall / 2.0, 1.5, tall), fill: t.danger }) }
+        }
+        let pill = v.style(ui.Style { bg: .Some(t.danger), radii: .Some(ui.CornerRadii { tl: 0.0, tr: 3.0, br: 3.0, bl: 0.0 }), pad: ui.Insets { left: 2.0, right: 4.0 } })
         v.row("pill", ui.Box { w: .Hug, h: .Fixed(13.0), style: pill, align: .Center }) { mut v =>
             line_text(mut v, "text", "NEW", .Hug, rgb(0xffffff), 10.0, FACE_BOLD, 13.0)
         }
     }
- }
+}
 
 fn divider_row(mut v: ui.View<Action>, key: str, text: str, line_color: ui.Color, color: ui.Color) {
     let line = surface(mut v, line_color, 0.0, 0.0)
-    let pad = v.style(ui.Style { pad: ui.Insets { left: 16.0, right: 16.0, top: 12.0, bottom: 6.0 } })
-    v.row(key, ui.Box { h: .Fixed(38.0), style: pad, align: .Center, gap: 10.0 }) { mut v =>
+    let pad = v.style(ui.Style { pad: ui.Insets { left: 16.0, right: 16.0, bottom: 6.0 } })
+    v.row(key, ui.Box { h: .Fixed(26.0), style: pad, align: .Center, gap: 10.0 }) { mut v =>
         v.rect("left", ui.Box { w: .Fill, h: .Fixed(1.0), style: line })
         line_text(mut v, "text", text, .Hug, color, 12.0, FACE_SEMIBOLD, 16.0)
         v.rect("right", ui.Box { w: .Fill, h: .Fixed(1.0), style: line })
@@ -212,28 +316,29 @@ fn divider_row(mut v: ui.View<Action>, key: str, text: str, line_color: ui.Color
 fn group_gap(s: AppState) -> f32 {
     if enabled(s, "compact") { return 2.0 }
     let space = std.num.parse_u64(preference(s, "group_space", "16")) catch { _ => 16u64 }
-    std.num.max(0.5, std.num.min(space, 24u64).to_f32() / 2.0)
+    ROW_PAD + std.num.min(space, 24u64).to_f32() / 2.0
 }
+
+/// Above and below every message.
+const ROW_PAD: f32 = 3.25
 
 fn no_faces(s: AppState) -> bool { enabled(s, "hide_avatars") || enabled(s, "compact") }
 
-/// Groups sit 18 px apart, and the messages inside one 1 px apart.
-pub fn message_row(s: AppState, msg: bloodycord.models.CachedMessage, first: bool, last: bool, t: Chrome, mut v: ui.View<Action>) {
+pub fn message_row(s: AppState, msg: bloodycord.models.CachedMessage, first: bool, above: f32, below: f32, t: Chrome, mut v: ui.View<Action>) {
     let id = msg.id
     let mentioned = msg.content.contains("@${person_name(s, 1)}")
     let bg = if s.highlight == id { ui.Color.mix_srgb(t.base, t.accent, 0.15) } else if mentioned { t.mention } else if s.edit == id { t.message_hover } else { ui.Color.clear() }
     let hot = s.hovered_message == id
-    let gap = group_gap(s)
     let line = v.style(ui.Style {
         bg: .Some(bg), hover_bg: .Some(if mentioned { t.mention } else { t.message_hover }),
-        pad: ui.Insets { left: 16.0, top: if first { gap } else { 0.5 }, right: 48.0, bottom: if last { gap } else { 0.5 } },
+        pad: ui.Insets { left: 16.0, top: above, right: 48.0, bottom: below },
     })
     let hide_avatars = no_faces(s)
     v.stack("message-${id}", ui.Box {}) { mut v =>
         v.row("line", ui.Box { gap: 16.0, style: line }) { mut v =>
             v.on_right_click(.Menu(id))
             if !hide_avatars {
-                if first { avatar(s, mut v, "avatar", person_name(s, msg.author_id), bloodycord.tokens.AVATAR_CHAT, t, msg.author_id) }
+                if first { status_avatar(s, mut v, "avatar", person_name(s, msg.author_id), bloodycord.tokens.AVATAR_CHAT, "", t.base, t, msg.author_id) }
                 else {
                     v.row("gutter", ui.Box { w: .Fixed(40.0), h: .Fixed(19.5), align: .Center, justify: .Center }) { mut v =>
                         if hot { line_text(mut v, "time", clock_text(s, msg.timestamp), .Hug, t.muted, 10.0, FACE_REGULAR, 19.5) }
@@ -266,10 +371,11 @@ fn message_body(s: AppState, msg: bloodycord.models.CachedMessage, first: bool, 
         }
     }
     if first {
-        v.row("byline", ui.Box { h: .Fixed(bloodycord.tokens.LINE_LIST + 2.0), align: .Center, gap: 8.0 }) { mut v =>
-            line_text(mut v, "author", person_name(s, msg.author_id), .Hug, t.ink, t.size, FACE_SEMIBOLD, 20.0)
+        v.row("byline", ui.Box { h: .Fixed(bloodycord.tokens.LINE_LIST + 2.0), gap: 8.0 }) { mut v =>
+            line_text(mut v, "author", person_name(s, msg.author_id), .Hug, name_color(s, msg.author_id, t.ink), t.size, FACE_SEMIBOLD, 20.0)
+            v.row("tag-place", ui.Box { w: .Hug, h: .Fixed(20.0), align: .Center }) { mut v => tag_chip(s, mut v, msg.author_id, 10.0, 16.0, t) }
             line_text(mut v, "timestamp", when_text(s, msg.timestamp), .Hug, t.muted, 12.0, FACE_REGULAR, 20.0)
-            if is_pinned(s, id) { icon(mut v, "pin", .Pin, 12.0, t.muted) }
+            if is_pinned(s, id) { v.row("pin-place", ui.Box { w: .Hug, h: .Fixed(20.0), align: .Center }) { mut v => icon(mut v, "pin", .Pin, 12.0, t.muted) } }
         }
     }
     if preference(s, "forward:${id}", "0") != "0" {
@@ -298,8 +404,13 @@ fn message_body(s: AppState, msg: bloodycord.models.CachedMessage, first: bool, 
 
 /// The avatar column, padding and side panels leave this width for text.
 fn words_width(s: AppState, window: f32) -> f32 {
-    let side = (if s.sidebar_folded && !s.sidebar_open { 34.0 } else { bloodycord.tokens.SIDEBAR_W }) + (if roster_open(s, window) { bloodycord.tokens.MEMBERS_W } else { 0.0 })
-    std.num.max(160.0, window - 72.0 - side - 48.0 - (if no_faces(s) { 16.0 } else { 72.0 }))
+    std.num.max(160.0, chat_w(s, window) - 48.0 - (if no_faces(s) { 16.0 } else { 72.0 }))
+}
+
+/// Width of the open conversation, between the lists and the panel on the right.
+pub fn chat_w(s: AppState, window: f32) -> f32 {
+    let side = (if s.sidebar_folded && !s.sidebar_open { 34.0 } else { bloodycord.tokens.SIDEBAR_W }) + (if roster_open(s, window) { if channel_kind(s, s.channel) == "dm" { SIDE_W } else { bloodycord.tokens.MEMBERS_W } } else { 0.0 })
+    window - bloodycord.tokens.RAIL_W - side
 }
 
 /// A longer text than this shows only its beginning.

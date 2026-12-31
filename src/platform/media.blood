@@ -130,6 +130,9 @@ pub fn address(source: str, side: u32, moving: bool, at: bloodycord.tls_ws.Endpo
     if source.starts_with("emojis/a_") {
         return .Some("${at.cdn}/emojis/${source[9..source.len()]}.webp?size=${size}${if moving { "&animated=true" } else { "" }}")
     }
+    // The shop's own pictures have one size and no extension.
+    if source.starts_with("media/v1/") { return .Some("${at.cdn}/${source}") }
+    if source.starts_with("avatar-decoration-presets/") { return .Some("${at.cdn}/${source}?size=${size}&passthrough=false") }
     let name = if source.contains(".") { source.clone() } else { "${source}.webp" }
     .Some("${at.cdn}/${name}?size=${size}")
 }

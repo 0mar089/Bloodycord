@@ -190,7 +190,7 @@ pub fn person_menu(s: AppState, t: Chrome, mut v: ui.View<Action>) {
     let copy = option_on(s, "developer") && !(me && enabled(s, "streamer"))
     let height: f32 = 48.0 + (if me { 0.0 } else { 32.0 * 3.0 + 32.0 + 18.0 }) + (if copy && !me { 41.0 } else if copy { 32.0 } else { 0.0 })
     context_menu(s, height, t, mut v) { mut v =>
-        menu_item(mut v, "profile", "Profile", .User, false, t, .FullProfile(id, 0))
+        menu_item(mut v, "profile", "Profile", .User, false, t, .FullProfile(id, .First))
         if !me {
             if relation != 2 && (linked(s) || direct_with(s, id) != 0) { menu_item(mut v, "message", "Message", .Message, false, t, message_person(id, s)) }
             menu_item(mut v, "nickname", "Change Nickname", .Edit, false, t, .People(.Nickname(id)))

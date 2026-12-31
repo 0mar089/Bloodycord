@@ -42,6 +42,10 @@ pub enum Ask {
     Pin { channel: i64, id: i64, pinned: bool },
     Pins(i64),
     Forward { server: i64, channel: i64, id: i64, to: i64 },
+    /// What the full profile shows of games, applications and wishes, and the still of an effect.
+    Games { games: Vec<str>, apps: Vec<str> },
+    Wishlist(str),
+    Effect(str),
     /// Channels read up to a message.
     Read(Vec<(i64, i64)>),
     /// Unread from the message after `id`.
@@ -54,6 +58,9 @@ pub enum Reply {
     Done(Ask),
     Failed { ask: Ask, reason: str },
     Profile(bloodycord.discord.Profile),
+    Games(Vec<bloodycord.discord.Game>),
+    Wishlist { id: str, items: Vec<bloodycord.discord.Wish> },
+    Effect { id: str, still: str },
     /// The profile as it is after saving.
     Saved(bloodycord.discord.Profile),
     Links { links: Vec<bloodycord.discord.Linked>, grants: Vec<bloodycord.discord.Grant> },
@@ -107,6 +114,29 @@ fn answer(at: bloodycord.tls_ws.Endpoints, token: str, ask: Ask) -> Reply needs 
             let _ = if accept { call(at, token, .Put, path, "{\"consent_status\":2}")? } else { call(at, token, .Delete, path, "")? }
         }
         .Profile { id, server } => return .Profile(profile(at, token, id, server)?)
+        .Games { games, apps } => {
+            let out: Vec<bloodycord.discord.Game> = []
+            // Discord takes 20 at once.
+            for (path, key, ids) in [("/games", "game_ids", games.clone()), ("/applications/public", "application_ids", apps.clone())] {
+                let from: u64 = 0
+                while from < ids.len() {
+                    let query: Vec<str> = []
+                    for i in from..std.num.min(ids.len(), from + 20) { query.push("${key}=${part(ids[i])}") }
+                    let body = call(at, token, .Get, "${path}?${std.text.join(query, "&")}", "")?
+                    for one in bloodycord.discord.games(body.view_of()) catch { _ => fail .Unavailable } { out.push(one.clone()) }
+                    from += 20
+                }
+            }
+            return .Games(out)
+        }
+        .Wishlist(id) => {
+            let body = call(at, token, .Get, "/wishlists/${part(id)}?source=user_profile", "")?
+            return .Wishlist { id: id.clone(), items: bloodycord.discord.wishes(body.view_of()) catch { _ => fail .Unavailable } }
+        }
+        .Effect(id) => {
+            let body = call(at, token, .Get, "/collectibles-products/${part(id)}", "")?
+            return .Effect { id: id.clone(), still: bloodycord.discord.effect_still(body.view_of()) catch { _ => fail .Unavailable } }
+        }
         .Memo { id, text } => { let _ = call(at, token, .Put, "/users/@me/notes/${id}", object([("note", quoted(text))]))? }
         .Save { me, edit } => { save(at, token, edit)?; return .Saved(profile(at, token, me, edit.server)?) }
         .Links => {

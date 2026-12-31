@@ -38,7 +38,9 @@ pub fn markdown_view(s: AppState, content: str, id: i64, revealed: bool, width: 
     let big = pictures && only_glyphs(plain, emotes)
     let parts = markdown(plain)
     let glyph = if big { 48.0 } else { (t.size * 1.375).round() }
-    let line_h = std.num.max(bloodycord.tokens.LINE_MESSAGE, (t.size * 1.3).round())
+    let line_h = (t.size * 1.3).round()
+    // Profiles write smaller than messages can.
+    if t.size >= 15.0 { line_h = std.num.max(bloodycord.tokens.LINE_MESSAGE, line_h) }
     if pictures { line_h = std.num.max(line_h, glyph + (if big { 4.0 } else { 1.0 })) }
     if !pictures && parts.len() == 1 && parts[0].mark == .Text {
         let font = ui.Font.sized(t.size, FACE_REGULAR)

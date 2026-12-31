@@ -41,6 +41,7 @@ fn describe(notice: bloodycord.session.Notice) -> str {
 }
 
 const MARA: i64 = 1_000_000_000_000_000_002
+const NIKO: i64 = 1_000_000_000_000_000_003
 
 /// One step of the friends, profile and settings round, and whether the previous one left the right state.
 fn people_step(mut s: bloodycord.AppState, step: u64, notice: bloodycord.session.Notice) -> bool needs { sql.Db, std.sys.Stdio, std.sys.Fs, std.sys.Env, std.sys.Process } fails { sql.Error } {
@@ -50,7 +51,7 @@ fn people_step(mut s: bloodycord.AppState, step: u64, notice: bloodycord.session
         0 => { actions = [.People(.Name("captcha")), .People(.Invite)]; true }
         1 => { let ok = s.people.error.contains("CAPTCHA"); actions = [.People(.Name("nobody")), .People(.Invite)]; ok }
         2 => { let ok = s.people.error.starts_with("No user has that username"); actions = [.People(.Name("vera")), .People(.Invite)]; ok }
-        3 => { let ok = s.people.sent == "vera"; actions = [.FullProfile(MARA, 0)]; ok }
+        3 => { let ok = s.people.sent == "vera"; actions = [.FullProfile(MARA, .First)]; ok }
         4 => {
             let found = bloodycord.known_profile(s, MARA, bloodycord.profile_server(s))
             actions = [.Person(.MemoOpen), .Person(.Memo("Owes me \"coffee\"")), .Person(.MemoSave)]
@@ -62,7 +63,7 @@ fn people_step(mut s: bloodycord.AppState, step: u64, notice: bloodycord.session
         8 => {
             let ok = s.editor.ready && s.editor.bio == "Before"
             s.editor.avatar = .File(std.sys.Env.var("BLOODYCORD_CHECK_FILE") ?? "")
-            actions = [.Editor(.Name("Omar \"O\"")), .Editor(.BioBreak(0)), .Editor(.BioText(1, "Second")), .Editor(.Save)]
+            actions = [.Editor(.Name("Omar \"O\"")), .Area(.Bio, .Type("\nSecond")), .Editor(.Save)]
             ok
         }
         9 => { let ok = !s.editor.busy && s.editor.error.is_empty() && s.editor.bio == "Before\nSecond" && bloodycord.person_name(s, 1) == "Omar \"O\""; actions = [.Settings(.ConnectedApps)]; ok }
@@ -70,7 +71,13 @@ fn people_step(mut s: bloodycord.AppState, step: u64, notice: bloodycord.session
         11 => { let ok = !s.options.links[0].on_profile; actions = [.Options(.AddLink("github"))]; ok }
         12 => { let ok = s.options.page == "https://github.example/authorize"; actions = [.Options(.DropGrant("88")), .Options(.DropGrant("88"))]; ok }
         13 => { let ok = s.options.grants.is_empty(); actions = [.Options(.DropLink("github", "77")), .Options(.DropLink("github", "77"))]; ok }
-        _ => s.options.links.is_empty()
+        14 => { let ok = s.options.links.is_empty(); actions = [.Close, .FullProfile(NIKO, .First)]; ok }
+        // Three answers follow this one: the effect, the games and the wishlist.
+        15 => if bloodycord.known_profile(s, NIKO, bloodycord.profile_server(s)) is .Some(p) { p.board.len() == 2 && p.effect == "503" && p.wishlist == "600" && p.who.worn.tag == "NITE" } else { false }
+        16 | 17 => true
+        _ => bloodycord.open_tab(s, NIKO, bloodycord.known_profile(s, NIKO, bloodycord.profile_server(s))) == .Board && s.profiles.effects.lookup("503") == .Some("assets/profile_effects/night.png")
+            && (s.profiles.games.lookup("701") ?? bloodycord.discord.Game { id: "" }).name == "Night Drive" && (s.profiles.games.lookup("801") ?? bloodycord.discord.Game { id: "" }).name == "Lamp"
+            && (s.profiles.wishes.lookup("600") ?? []).len() == 1
     }
     if !good { std.sys.Stdio.eprintln("people step ${step} is wrong after: ${describe(notice)}") }
     for action in actions { bloodycord.update(mut s, action.clone(), mut cmds)? }
@@ -127,7 +134,7 @@ fn run(mode: str, at: bloodycord.tls_ws.Endpoints) -> u8
                 if mode == "people" && ((notice is .Event(.Ready(_)) && step == 0) || notice is .Social(_)) {
                     good = people_step(mut s, step, notice)?
                     step += 1
-                    if !good || step == 15 { break }
+                    if !good || step == 19 { break }
                 }
                 if mode == "deeds" {
                     if notice is .History { .. } && last == 0 {

@@ -20,6 +20,11 @@ impl ui.App<Action> for Desktop {
                 s.pending.push(.Draft(s.state.draft.clone()))
                 s.state.draft = ""
             }
+            if msg is .Area(area, act) {
+                // The next key must find the caret where this one left it.
+                if change_area(mut s.state, area, act) { s.pending.push(area_message(s.state, area)) }
+                return
+            }
             keep_typed(mut s.state, msg)
             s.pending.push(msg.clone())
         }
@@ -42,12 +47,14 @@ fn keep_typed(mut s: AppState, msg: Action) {
         .Editor(.Name(text)) => if !s.editor.busy { s.editor.name = text.clone() }
         .Editor(.Pronouns(text)) => if !s.editor.busy { s.editor.pronouns = text.clone() }
         .Editor(.Bio(text)) => if !s.editor.busy { s.editor.bio = text.clone() }
-        .Editor(.BioText(line, text)) => if !s.editor.busy { s.editor.bio = with_line(s.editor.bio, line, text) }
         .Editor(.Color(text)) => if !s.editor.busy { s.editor.color = text.clone() }
         .Options(.Filter(text)) => s.options.filter = text.clone()
         _ => {}
     }
 }
+
+/// Half of a blink of the caret.
+const BLINK_NS: u64 = 500_000_000
 
 /// Ten minutes without input count as being away.
 const AWAY_NS: u64 = 600_000_000_000
@@ -168,6 +175,12 @@ fn run_window(commands: std.sync.Channel<bloodycord.session.Command>, notices: s
             ui.dispatch(mut scene, mut app, .FlushEffects)
         }
         let changed = settle_tip(scene, mut app.state, pointer_x, pointer_y)
+        if app.state.writing.focused {
+            let now = std.perf.now_ns()
+            if app.state.writing.moved_at == 0 { app.state.writing.moved_at = now }
+            let lit = enabled(app.state, "reduced_motion") || (now - app.state.writing.moved_at) / BLINK_NS % 2 == 0
+            if lit != app.state.writing.lit { app.state.writing.lit = lit; changed = true }
+        }
         app.state.now_ms = (std.time.wall_ns() / 1_000_000).to_u64()
         if expire_typing(mut app.state) { changed = true }
         let frame_now = bloodycord.frame.state()
@@ -213,6 +226,12 @@ fn run_window(commands: std.sync.Channel<bloodycord.session.Command>, notices: s
                 if action is .Themes(.CopyFile) {
                     let _ = win.clipboard_write(theme_file(app.state.themes.editor.name, app.state.themes.editor.base, app.state.themes.editor.skin))
                 }
+                if action is .AreaClip(area, cut) {
+                    let taken = area_selected(app.state, area)
+                    if !taken.is_empty() && win.clipboard_write(taken) && cut { ui.dispatch(mut scene, mut app, .Area(area, .Cut)) }
+                    continue
+                }
+                if action is .AreaPaste(area) { ui.dispatch(mut scene, mut app, .Area(area, .Type(win.clipboard_read() ?? ""))); continue }
                 if action is .Minimize { bloodycord.frame.minimize(); continue }
                 if action is .Maximize { bloodycord.frame.toggle_maximize(); continue }
                 if action is .OpenPage(page) {

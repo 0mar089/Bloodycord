@@ -19,6 +19,9 @@ pub struct Around {
     pub readers: Map<i64, str> = Map.new(),
     pub rosters: Map<str, Roster> = Map.new(),
     pub roles: Map<i64, bloodycord.discord.Role> = Map.new(),
+    pub worn: Map<i64, bloodycord.discord.Worn> = Map.new(),
+    /// When each friendship began, as an ISO date.
+    pub since: Map<i64, str> = Map.new(),
 }
 
 /// Someone counts as typing for this long after each notice.
@@ -33,6 +36,12 @@ pub fn note_presences(mut s: AppState, found: Vec<bloodycord.discord.Presence>) 
         s.around.said.insert(one.id, one.said.clone())
         s.around.doing.insert(one.id, one.doing.clone())
     }
+}
+
+/// Never saved, like the rest here.
+pub fn note_worn(mut s: AppState, who: bloodycord.discord.Person) {
+    let bare = bloodycord.discord.Worn {}
+    if who.worn != bare { let _ = s.around.worn.insert(who.id, who.worn.clone()) } else { let _ = s.around.worn.remove(who.id) }
 }
 
 fn note_channel(mut s: AppState, channel: bloodycord.discord.Channel) {
@@ -52,6 +61,9 @@ fn note_ready(mut s: AppState, ready: bloodycord.discord.Ready) {
     for server in ready.servers { note_server(mut s, server) }
     for channel in ready.directs { note_channel(mut s, channel) }
     note_presences(mut s, ready.presences)
+    note_worn(mut s, ready.me)
+    for who in ready.people { note_worn(mut s, who) }
+    for friend in ready.friends { note_worn(mut s, friend.person); if !friend.since.is_empty() { s.around.since.insert(friend.person.id, friend.since.clone()) } }
 }
 
 /// Without a connection nobody's state is known.

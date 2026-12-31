@@ -76,16 +76,20 @@ fn member_row(s: AppState, id: i64, name: str, t: Chrome, mut v: ui.View<Action>
     let status = member_status(s, id)
     let key = "member-${id}"
     let hot = v.hover_within(v.scope_id().child(key))
-    let style = list_row_style(mut v, t, false)
-    let faded = v.style(ui.Style { opacity: if status == "Offline" { 0.4 } else { 1.0 } })
+    let style = flush_row_style(mut v, t, false)
+    let faded = v.style(ui.Style { pad: ui.Insets.xy(8.0, 0.0), opacity: if status == "Offline" { 0.4 } else { 1.0 } })
     v.row(key, ui.Box { h: .Fixed(bloodycord.tokens.MEMBER_H), style, align: .Center }) { mut v =>
         v.on_click(.Profile(id))
         v.on_right_click(.People(.Menu(id)))
         v.describe_label(name)
+        nameplate(s, mut v, id, bloodycord.tokens.MEMBERS_W - 17.0, bloodycord.tokens.MEMBER_H, t)
         v.row("who", ui.Box { style: faded, align: .Center, gap: 12.0 }) { mut v =>
             status_avatar(s, mut v, "face", name, bloodycord.tokens.AVATAR_LIST, if linked(s) && status == "Offline" { "" } else { status }, if hot { t.row_hover } else { t.base }, t, id)
             v.col("texts", ui.Box {}) { mut v =>
-                line_text(mut v, "name", clip_text(name, 28), .Fill, if hot { t.ink } else { t.dim }, 15.0, FACE_MEDIUM, 20.0)
+                v.row("name-line", ui.Box { h: .Fixed(20.0), align: .Center, gap: 6.0 }) { mut v =>
+                    line_text(mut v, "name", clip_text(name, 28), .Hug, name_color(s, id, if hot { t.ink } else { t.dim }), 15.0, FACE_MEDIUM, 20.0)
+                    tag_chip(s, mut v, id, 10.0, 16.0, t)
+                }
                 let note = if linked(s) { member_note(s, id) } else { "" }
                 if !note.is_empty() { note_line(s, mut v, "note", note, 32, t.muted, 12.0, 15.0) }
             }

@@ -337,11 +337,28 @@ async def people(request):
         return web.json_response({"note": notes[path]}) if path in notes else web.json_response({"code": 10013, "message": "Unknown User"}, status=404)
     if path.endswith("/profile") and request.method == "GET":
         who = path.split("/")[2]
-        assert who in (ME["id"], MARA["id"]) and request.query["with_mutual_friends"] == "true"
+        assert who in (ME["id"], MARA["id"], NIKO["id"]) and request.query["with_mutual_friends"] == "true"
         if who == ME["id"]:
             return web.json_response({"user": ME | {"global_name": mine["global_name"]}, "user_profile": {"bio": mine["bio"], "pronouns": mine["pronouns"]}, "premium_type": 0})
+        if who == NIKO["id"]:
+            worn = {"avatar_decoration_data": {"asset": "a_ring", "sku_id": "501"}, "primary_guild": {"identity_guild_id": GUILD, "identity_enabled": True, "tag": "NITE", "badge": "tag0"},
+                    "collectibles": {"nameplate": {"sku_id": "502", "asset": "nameplates/night/", "palette": "cobalt"}}}
+            return web.json_response({"user": NIKO | worn, "user_profile": {"bio": "", "pronouns": "", "theme_colors": [0x101040, 0x204060], "profile_effect": {"sku_id": "503"}},
+                                      "mutual_guilds": [{"id": GUILD, "nick": None}], "mutual_friends": [], "wishlist_settings": {"600": {"visibility": 1}},
+                                      "widgets": [{"id": "1", "data": {"type": "favorite_games", "games": [{"game_id": "701", "comment": "Every night", "tags": ["chill_vibes"]}]}}, {"id": "2", "data": {"type": "application", "application_id": "801"}}]})
         return web.json_response({"user": MARA, "user_profile": {"bio": "Night shift", "pronouns": "she/her"}, "mutual_guilds": [{"id": GUILD, "nick": None}], "mutual_friends": [NIKO],
                                   "badges": [{"id": "b", "description": "Tester", "icon": "badge0"}], "connected_accounts": [{"type": "github", "id": "1", "name": "mara", "verified": True}]})
+    if path == "/games":
+        assert request.query.getall("game_ids") == ["701"]
+        return web.json_response([{"id": "701", "name": "Night Drive", "media": {"cover": {"type": "hash", "value": "cover0"}}}])
+    if path == "/applications/public":
+        assert request.query.getall("application_ids") == ["801"]
+        return web.json_response([{"id": "801", "name": "Lamp"}])
+    if path == "/wishlists/600":
+        assert request.query["source"] == "user_profile"
+        return web.json_response({"id": "600", "wishlist_items": [{"sku_id": "504", "sku": {"id": "504", "name": "Lantern", "product_line": 7}, "collectibles_item": {"type": 0, "asset": "a_lantern"}}]})
+    if path == "/collectibles-products/503":
+        return web.json_response({"sku_id": "503", "items": [{"type": 1, "effects": [], "staticFrameSrc": "/assets/profile_effects/night.png"}]})
     if path in ("/users/@me", "/users/@me/profile"):
         mine.update({k: v for k, v in sent.items() if k in mine})
         return web.json_response({})
@@ -432,5 +449,5 @@ app.add_routes([web.get("/remote-auth/", remote_auth), web.post("/api/v9/users/@
                 web.post("/api/v9/users/@me/channels", open_dm), web.get("/gateway/", gateway), web.get("/stats", stats),
                 web.get("/cdn/{path:.+}", picture), *(web.route("*", "/api/v9" + path, people) for path in (
                     "/users/@me", "/users/@me/profile", "/users/@me/relationships", "/users/@me/relationships/{id}", "/users/@me/notes/{id}", "/users/{id}/profile",
-                    "/users/@me/connections", "/users/@me/connections/{kind}/{id}", "/connections/{kind}/authorize", "/oauth2/tokens", "/oauth2/tokens/{id}", "/channels/{id}/recipients/@me")), web.get("/api/v9/sticker-packs", sticker_packs), web.get("/api/v9/gifs/{what}", gifs)])
+                    "/users/@me/connections", "/users/@me/connections/{kind}/{id}", "/connections/{kind}/authorize", "/games", "/applications/public", "/wishlists/{id}", "/collectibles-products/{id}", "/oauth2/tokens", "/oauth2/tokens/{id}", "/channels/{id}/recipients/@me")), web.get("/api/v9/sticker-packs", sticker_packs), web.get("/api/v9/gifs/{what}", gifs)])
 web.run_app(app, host="127.0.0.1", port=PORT, ssl_context=context, print=None)

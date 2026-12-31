@@ -35,6 +35,7 @@ pub fn load_people(mut s: AppState) needs { sql.Db } fails { sql.Error } {
 }
 
 fn remember(mut s: AppState, who: bloodycord.discord.Person) needs { sql.Db } fails { sql.Error } {
+    note_worn(mut s, who)
     if who.id == 0 || s.names.lookup(who.id) == .Some(who.name.clone()) && s.avatars.lookup(who.id) == .Some(who.avatar.clone()) && (who.username.is_empty() || s.handles.lookup(who.id) == .Some(who.username.clone())) { return }
     let id = who.id
     let name = who.name.clone()
@@ -477,7 +478,7 @@ fn apply_event(mut s: AppState, event: bloodycord.discord.Event) needs { sql.Db 
             s.revisions += 1
         }
         .Read(reading) => apply_reading(mut s, reading)?
-        .FriendSaved(entry) => { sql.tx_write<()>() { mut tx => store_friend(tx, entry)? }?; load_people(mut s)? }
+        .FriendSaved(entry) => { if !entry.since.is_empty() { s.around.since.insert(entry.person.id, entry.since.clone()) }; sql.tx_write<()>() { mut tx => store_friend(tx, entry)? }?; load_people(mut s)? }
         .FriendRemoved(id) => { let _ = sql"UPDATE people SET relation=0 WHERE id=$id".exec()?; load_people(mut s)? }
         .PersonSaved(who) => remember(mut s, who)?
         .PresencesSaved(found) => note_presences(mut s, found)

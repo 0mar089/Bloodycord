@@ -31,3 +31,10 @@ pub fn long_date(s: AppState, day: i64) -> str {
     let number = std.num.parse_u64(parts[2]) catch { _ => 1u64 }
     match preference(s, "date_format", "0") { "1" => "${month} ${number}, ${parts[0]}", "2" => iso.clone(), _ => "${number} ${month} ${parts[0]}" }
 }
+
+/// "Jul 30, 2025", the form of the dates on a profile.
+pub fn brief_date(day: i64) -> str {
+    let parts = std.time.format_date(std.time.civil_from_days(day)).split("-")
+    let month = MONTHS[std.num.clamp(std.num.parse_u64(parts[1]) catch { _ => 1u64 }, 1u64, 12u64) - 1]
+    "${month[0..3]} ${std.num.parse_u64(parts[2]) catch { _ => 1u64 }}, ${parts[0]}"
+}

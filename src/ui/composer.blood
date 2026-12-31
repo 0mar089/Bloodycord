@@ -152,42 +152,41 @@ fn compose_row(s: AppState, t: Chrome, square_top: bool, mut v: ui.View<Action>)
         bg: .Some(t.composer), radii: .Some(ui.CornerRadii { tl: top, tr: top, br: 10.0, bl: 10.0 }), pad: ui.Insets { left: 10.0, right: 8.0 },
         border: .Some(t.field_line), border_w: 1.0,
     })
-    v.row("compose-row", ui.Box { h: .Fixed(bloodycord.tokens.COMPOSER_H), style: bar, align: .Center, gap: 4.0 }) { mut v =>
-        composer_button(mut v, "plus", .CirclePlus, "Attach files. Right-click for formatting", s.composer_tools, t, .Attach)
-        v.on_right_click(.ComposerTools)
-        v.spacer("field-gap", .Fixed(4.0), .Fixed(1.0))
-        let spec = composer_field(mut v, t, s.draft.is_empty())
+    v.row("compose-row", ui.Box { style: bar, align: .End, gap: 4.0 }) { mut v =>
+        lifted(mut v, "plus-place") { mut v =>
+            composer_button(mut v, "plus", .Plus, 26.0, "Attach files. Right-click for formatting", s.composer_tools, t, .Attach)
+            v.on_right_click(.ComposerTools)
+        }
         let channel = channel_name(s, s.channel)
         let target = if server_of(s, s.channel) < 0 { "@${channel}" } else { "#${channel}" }
-        v.field("draft", "Message ${target}", s.draft, spec, |move text| .Draft(move text))
-        v.on_input_masked(ui.InputMask.of(.Key), compose_keys)
-        composer_button(mut v, "gif", .Gif, "Open GIF picker", s.picker == .Gif, t, .Pick(.Gif))
-        composer_button(mut v, "sticker", .Sticker, "Open sticker picker", s.picker == .Sticker, t, .Pick(.Sticker))
-        composer_button(mut v, "emoji", .Emoji, "Open emoji picker", s.picker == .Emoji, t, .Pick(.Emoji))
-        let ready = !s.draft.trim().is_empty() || !s.uploads.is_empty()
-        v.row("send", ui.Box { w: .Fixed(32.0), h: .Fixed(32.0), align: .Center, justify: .Center }) { mut v =>
-            if ready { v.on_click(.Send) }
-            v.describe_label(tr(s, .Send))
-            icon(mut v, "icon", .Send, 22.0, if ready { t.accent } else { t.faint })
+        let hint = if s.reply != 0 { "Write a reply" } else { "Message ${target}" }
+        let look = AreaLook { size: t.size, line: 24.0, pad: ui.Insets.xy(6.0, 17.0), min_h: bloodycord.tokens.COMPOSER_H, max_h: v.vp().h * 0.5, ink: t.ink, hint: t.placeholder, chosen: chosen_ground(t.composer, t) }
+        // What the four buttons, the gaps and the paddings leave of the conversation.
+        text_area(s, mut v, "draft", .Draft, hint, chat_w(s, v.vp().w) - 178.0, look, .Message)
+        lifted(mut v, "tools") { mut v =>
+        composer_button(mut v, "gif", .Gif, 22.0, "Open GIF picker", s.picker == .Gif, t, .Pick(.Gif))
+        composer_button(mut v, "sticker", .Sticker, 22.0, "Open sticker picker", s.picker == .Sticker, t, .Pick(.Sticker))
+        composer_button(mut v, "emoji", .Emoji, 22.0, "Open emoji picker", s.picker == .Emoji, t, .Pick(.Emoji))
         }
     }
 }
 
-/// A 22 px glyph in a 32 px button.
-fn composer_button(mut v: ui.View<Action>, key: str, which: Icon, hint: str, active: bool, t: Chrome, move action: Action) {
+/// Buttons that stay at the bottom while the text grows.
+fn lifted(mut v: ui.View<Action>, key: str, body: |mut ui.View<Action>| -> ()) {
+    let style = v.style(ui.Style { pad: ui.Insets { bottom: 13.0 } })
+    v.row(key, ui.Box { w: .Hug, style, gap: 4.0 }) { mut v => body(mut v) }
+}
+
+/// Ground of selected text. Opaque, because the GPU blends light inks too bright.
+pub fn chosen_ground(ground: ui.Color, t: Chrome) -> ui.Color { ui.Color.mix_srgb(ground, t.accent, 0.45) }
+
+/// A glyph in a 32 px button.
+fn composer_button(mut v: ui.View<Action>, key: str, which: Icon, glyph: f32, hint: str, active: bool, t: Chrome, move action: Action) {
     let hot = v.hover_within(v.scope_id().child(key))
     let plain = v.style(ui.Style { bg: .Some(ui.Color.clear()) })
     v.row(key, ui.Box { w: .Fixed(32.0), h: .Fixed(32.0), style: plain, align: .Center, justify: .Center }) { mut v =>
         v.on_click(move action)
         v.describe_label(hint)
-        icon(mut v, "icon", which, 22.0, if active || hot { t.ink } else { t.dim })
-    }
-}
-
-fn compose_keys(move event: ui.InputEvent) -> ui.Reply<Action> {
-    match event.kind {
-        .Key { key: .Enter, .. } if event.mods.shift => .Send(.Insert("\n"))
-        .Key { key: .Enter, .. } => .Send(.Send)
-        _ => .Pass
+        icon(mut v, "icon", which, glyph, if active || hot { t.ink } else { t.dim })
     }
 }

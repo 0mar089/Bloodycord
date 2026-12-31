@@ -1,0 +1,169 @@
+/// Text of several lines: the caret, the selection, undo and the changes that the keys ask for.
+/// Drawn by ui/components/text_area.blood. The texts themselves stay where they were: draft, edited message, biography.
+namespace bloodycord
+
+@derive(Copy, Eq)
+pub enum Area { Draft, Edit, Bio }
+
+pub enum AreaAct {
+    Type(str), Compose(str), Focus(bool), All, Cut, Undo, Redo, Release,
+    /// Offset in the text, whether the selection grows, and the first row in sight.
+    Go(u64, bool, u64), Press(u64, bool, u64), Word(u64), Scroll(u64),
+    Step { unit: ui.CaretUnit, right: bool, extend: bool },
+    Erase { unit: ui.CaretUnit, right: bool },
+}
+
+pub struct Kept { text: str, caret: u64 }
+
+/// Only one text is written at a time, so one of these is enough.
+pub struct Writing {
+    area: Area = .Draft,
+    anchor: u64 = 0,
+    caret: u64 = 0,
+    /// Text that the caret belongs to. When something else changed it, the caret goes to the end.
+    seen: str = "",
+    focused: bool = false,
+    held: bool = false,
+    /// The caret blinks: when it last moved and whether it shows now.
+    moved_at: u64 = 0,
+    lit: bool = true,
+    /// Letters that the input method hasn't finished.
+    marked: str = "",
+    /// First row in sight, and whether the wheel moved it away from the caret.
+    top: u64 = 0,
+    loose: bool = false,
+    undo: Vec<Kept> = [],
+    redo: Vec<Kept> = [],
+    /// Letters in a row are undone together.
+    run: bool = false,
+}
+
+const UNDO_MOST: u64 = 100
+
+pub fn area_text(s: AppState, area: Area) -> str {
+    match area { .Draft => s.draft.clone(), .Edit => s.deeds.text.clone(), .Bio => s.editor.bio.clone() }
+}
+
+fn set_area_text(mut s: AppState, area: Area, text: str) {
+    match area { .Draft => s.draft = text.clone(), .Edit => s.deeds.text = text.clone(), .Bio => s.editor.bio = text.clone() }
+    s.writing.seen = text.clone()
+}
+
+/// What tells the rest of the app about the new text.
+pub fn area_message(s: AppState, area: Area) -> Action {
+    match area { .Draft => .Draft(s.draft.clone()), .Edit => .Deed(.Text(s.deeds.text.clone())), .Bio => .Editor(.Bio(s.editor.bio.clone())) }
+}
+
+/// Start and end of the selection, both at the caret when nothing is selected.
+pub fn area_span(s: AppState, area: Area) -> (u64, u64) {
+    let len = area_text(s, area).len()
+    if s.writing.area != area || s.writing.seen != area_text(s, area) { return (len, len) }
+    (std.num.min(s.writing.anchor, s.writing.caret), std.num.max(s.writing.anchor, s.writing.caret))
+}
+
+pub fn area_caret(s: AppState, area: Area) -> u64 {
+    if s.writing.area != area || s.writing.seen != area_text(s, area) { area_text(s, area).len() } else { s.writing.caret }
+}
+
+pub fn area_selected(s: AppState, area: Area) -> str {
+    let (from, to) = area_span(s, area)
+    let text = area_text(s, area)
+    text[from..to].clone()
+}
+
+fn take_area(mut s: AppState, area: Area) {
+    let text = area_text(s, area)
+    if s.writing.area == area && s.writing.seen == text { return }
+    let focused = s.writing.area == area && s.writing.focused
+    s.writing = Writing { area, anchor: text.len(), caret: text.len(), seen: text.clone(), focused }
+}
+
+fn keep_step(mut s: AppState, together: bool) {
+    let joins = together && s.writing.run
+    s.writing.run = together
+    s.writing.redo = []
+    if joins { return }
+    if s.writing.undo.len() >= UNDO_MOST { let _ = s.writing.undo.remove(0) catch { _ => return } }
+    s.writing.undo.push(Kept { text: s.writing.seen.clone(), caret: s.writing.caret })
+}
+
+/// Puts `added` in place of the selection. Pasted carriage returns would show as boxes.
+pub fn area_insert(mut s: AppState, area: Area, added: str) {
+    take_area(mut s, area)
+    let clean = added.replace("\r\n", "\n").replace("\r", "\n")
+    let letter = std.text.char_count(clean) == 1 && clean != " " && clean != "\n" && s.writing.anchor == s.writing.caret
+    keep_step(mut s, letter)
+    let (from, to) = area_span(s, area)
+    let text = area_text(s, area)
+    let next = "${text[0..from]}${clean}${text[to..text.len()]}"
+    set_area_text(mut s, area, next)
+    s.writing.caret = from + clean.len()
+    s.writing.anchor = s.writing.caret
+}
+
+fn step_back(mut s: AppState, area: Area, back: bool) {
+    let kept = if back { s.writing.undo.pop() catch { _ => return } } else { s.writing.redo.pop() catch { _ => return } }
+    let now = Kept { text: s.writing.seen.clone(), caret: s.writing.caret }
+    if back { s.writing.redo.push(now) } else { s.writing.undo.push(now) }
+    set_area_text(mut s, area, kept.text)
+    s.writing.caret = kept.caret
+    s.writing.anchor = kept.caret
+    s.writing.run = false
+}
+
+/// Next place of the caret. Line breaks count as one step, also for whole words.
+fn area_step(text: str, from: u64, right: bool, unit: ui.CaretUnit) -> u64 {
+    if right && from < text.len() && text.byte(from) == '\n' { return from + 1 }
+    if !right && from > 0 && text.byte(from - 1) == '\n' { return from - 1 }
+    let start = from
+    while start > 0 && text.byte(start - 1) != '\n' { start -= 1 }
+    let end = from
+    while end < text.len() && text.byte(end) != '\n' { end += 1 }
+    ui.edit_step(text, start, end - start, from, right, unit)
+}
+
+/// Changes the text or its caret. True when the text is another one.
+pub fn change_area(mut s: AppState, area: Area, act: AreaAct) -> bool {
+    take_area(mut s, area)
+    let len = s.writing.seen.len()
+    let before = s.writing.seen.clone()
+    if !(act is .Scroll(_)) { s.writing.loose = false; s.writing.lit = true; s.writing.moved_at = 0 }
+    match act {
+        .Type(text) => { s.writing.marked = ""; if !text.is_empty() { area_insert(mut s, area, text) } }
+        .Compose(text) => s.writing.marked = text.clone()
+        .Focus(on) => { s.writing.focused = on; if !on { s.writing.marked = ""; s.writing.held = false } }
+        .All => { s.writing.anchor = 0; s.writing.caret = len }
+        .Cut => if s.writing.anchor != s.writing.caret { area_insert(mut s, area, "") }
+        .Undo => step_back(mut s, area, true)
+        .Redo => step_back(mut s, area, false)
+        .Release => s.writing.held = false
+        .Go(at, extend, top) => place(mut s, at, extend, top)
+        .Press(at, extend, top) => { place(mut s, at, extend, top); s.writing.held = true; s.writing.focused = true }
+        .Word(at) => {
+            let (from, to) = ui.edit_run(s.writing.seen, 0, len, std.num.min(at, len))
+            s.writing.anchor = from
+            s.writing.caret = to
+        }
+        .Scroll(top) => { s.writing.top = top; s.writing.loose = true }
+        .Step { unit, right, extend } => {
+            let (from, to) = area_span(s, area)
+            // Without shift, a selection closes to the side of the key.
+            let next = if !extend && from != to && unit == ui.CaretUnit.Grapheme { if right { to } else { from } }
+                else { area_step(s.writing.seen, s.writing.caret, right, unit) }
+            let top = s.writing.top
+            place(mut s, next, extend, top)
+        }
+        .Erase { unit, right } => {
+            if s.writing.anchor == s.writing.caret { s.writing.anchor = area_step(s.writing.seen, s.writing.caret, right, unit) }
+            if s.writing.anchor != s.writing.caret { area_insert(mut s, area, "") }
+        }
+    }
+    before != s.writing.seen
+}
+
+fn place(mut s: AppState, at: u64, extend: bool, top: u64) {
+    s.writing.caret = s.writing.seen.floor_char_boundary(std.num.min(at, s.writing.seen.len()))
+    if !extend { s.writing.anchor = s.writing.caret }
+    s.writing.top = top
+    s.writing.run = false
+}

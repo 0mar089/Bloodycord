@@ -12,6 +12,11 @@ pub struct Activity {
     pub verb: str = "", pub name: str = "", pub details: str = "", pub state: str = "", pub image: str = "",
     /// When it started, in Unix milliseconds, or 0.
     pub since: u64 = 0,
+    /// When it ends, for a song or a show.
+    pub until: u64 = 0,
+    pub small: str = "",
+    /// How many are in the party and how many fit, or zeros.
+    pub here: u64 = 0, pub room: u64 = 0,
 }
 
 /// Discord's word for a status, as Bloodycord shows it.
@@ -42,9 +47,9 @@ fn join_note(name: str, id: str, text: str) -> str {
 }
 
 /// Only pictures that Discord itself serves. Others would show the reader's address to somebody else.
-fn activity_image(c: std.json.Cursor) -> str fails { std.json.Bad } {
+fn activity_image(c: std.json.Cursor, key: str) -> str fails { std.json.Bad } {
     let .Some(assets) = c.opt_field("assets")? else { return "" }
-    let image = assets.opt_str("large_image")? ?? ""
+    let image = assets.opt_str(key)? ?? ""
     if image.starts_with("mp:") { return "https://media.discordapp.net/${image[3..image.len()]}" }
     let app = id_of(c, "application_id")?
     if image.is_empty() || image.contains(":") || app == 0 { "" } else { "app-assets/${app}/${image}.png" }
@@ -52,10 +57,20 @@ fn activity_image(c: std.json.Cursor) -> str fails { std.json.Bad } {
 
 fn activity(c: std.json.Cursor, kind: u64) -> Activity fails { std.json.Bad } {
     let since: u64 = 0
-    if c.opt_field("timestamps")? is .Some(times) { since = times.u64_or("start", 0) catch { _ => 0u64 } }
+    let until: u64 = 0
+    if c.opt_field("timestamps")? is .Some(times) { since = times.u64_or("start", 0) catch { _ => 0u64 }; until = times.u64_or("end", 0) catch { _ => 0u64 } }
+    let party: (u64, u64) = (0, 0)
+    if c.opt_field("party")? is .Some(found) {
+        let sizes: Vec<u64> = []
+        each<std.json.Bad>(found, "size") { item => sizes.push(item.as_u64()?) }?
+        if sizes.len() == 2 { party = (sizes[0], sizes[1]) }
+    }
+    let image = activity_image(c, "large_image")?
+    let small = activity_image(c, "small_image")?
+    if image.is_empty() { image = small; small = "" }
     Activity {
         verb: match kind { 1 => "Streaming", 2 => "Listening to", 3 => "Watching", 5 => "Competing in", _ => "Playing" },
-        name: c.opt_str("name")? ?? "", details: c.opt_str("details")? ?? "", state: c.opt_str("state")? ?? "", image: activity_image(c)?, since,
+        name: c.opt_str("name")? ?? "", details: c.opt_str("details")? ?? "", state: c.opt_str("state")? ?? "", image, since, until, small, here: party.0, room: party.1,
     }
 }
 

@@ -221,13 +221,17 @@ fn change(mut s: AppState, move msg: Action, mut cmds: ui.Cmds<Action>) needs { 
             else if !back && s.history_pos + 1 < s.history.len() { s.history_pos += 1 }
             if s.history.len() > s.history_pos { select_channel(mut s, s.history[s.history_pos])? }
         }
+        .Area(area, act) => { if change_area(mut s, area, act) { let told = area_message(s, area); update(mut s, move told, mut cmds)? } }
+        // The desktop loop holds the clipboard.
+        .AreaClip(_, _) => ()
+        .AreaPaste(_) => ()
         .Draft(text) => {
             save_pref(mut s, "draft:${s.channel}", text)?
             s.draft = move text
             tell_typing(mut s)
         }
         .Insert(text) => {
-            s.draft.push(text)
+            area_insert(mut s, .Draft, text)
             save_pref(mut s, "draft:${s.channel}", s.draft.clone())?
             tell_typing(mut s)
         }
@@ -274,7 +278,7 @@ fn change(mut s: AppState, move msg: Action, mut cmds: ui.Cmds<Action>) needs { 
             let target = std.mem.replace(mut s.deeds.react_to, 0i64)
             if target == IN_EDIT {
                 s.picker = .Closed
-                s.deeds.text = "${s.deeds.text}${if s.deeds.text.is_empty() || s.deeds.text.ends_with(" ") { "" } else { " " }}${sign_text(s, token)}"
+                area_insert(mut s, .Edit, "${sign_text(s, token)} ")
                 note_recent(mut s, token)?
                 cmds.focus(edit_field_id(s.edit))
                 return
@@ -282,7 +286,7 @@ fn change(mut s: AppState, move msg: Action, mut cmds: ui.Cmds<Action>) needs { 
             if target != 0 { s.picker = .Closed; react(mut s, target, token)?; note_recent(mut s, token)?; return }
             // The text field has no color pictures, so the draft holds the name until it is sent.
             let text = sign_text(s, token)
-            s.draft.push("${text} ")
+            area_insert(mut s, .Draft, "${text} ")
             save_pref(mut s, "draft:${s.channel}", s.draft.clone())?
             tell_typing(mut s)
             note_recent(mut s, token)?
@@ -355,12 +359,7 @@ fn change(mut s: AppState, move msg: Action, mut cmds: ui.Cmds<Action>) needs { 
         .FullProfile(id, tab) => open_profile(mut s, id, .Some(tab))
         .People(act) => change_people(mut s, move act)?
         .Person(act) => change_profile(mut s, move act)?
-        .Editor(act) => {
-            if act is .BioBreak(line) { if line + 1 < BIO_LINES { cmds.focus(bio_line_id(s, line + 1)) } }
-            if act is .BioJoin(line) { if line > 0 { cmds.focus(bio_line_id(s, line - 1)) } }
-            if act is .BioFocus { cmds.focus(bio_line_id(s, bio_lines(s.editor.bio).len() - 1)) }
-            change_editor(mut s, move act)?
-        }
+        .Editor(act) => change_editor(mut s, move act)?
         .Options(act) => change_options(mut s, move act)?
         .Device(which) => { s.device = if s.device == which { 0u64 } else { which }; s.account = false }
         .Reconnect => { if linked(s) && !s.online { s.outbox.push(.Reconnect); s.info = "Trying to reach Discord again." } }

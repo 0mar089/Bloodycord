@@ -15,7 +15,7 @@ const VIEWER_PX: u32 = 1600
 const PICTURE_W: f32 = 550.0
 const PICTURE_H: f32 = 350.0
 
-/// Faces and server icons stay still.
+/// Faces and server icons stay still, except the face of an open profile.
 pub fn picture_key(source: str, side: u32, square: bool) -> str {
     "${side}${if square { "c" } else { "" }}${if bloodycord.media.is_moving(source) { "a" } else { "" }}|${source}"
 }
@@ -77,6 +77,14 @@ pub fn sticker_key(source: str) -> str { picture_key(source, STICKER_PX, false) 
 
 pub fn is_picture(item: bloodycord.models.CachedMedia) -> bool { item.kind == "image" || item.kind == "video" || item.kind == "gif" }
 
+/// What a person wears beside their picture and name.
+fn add_worn(mut out: Vec<str>, s: AppState, id: i64, plate: bool) {
+    let one = worn(s, id)
+    if !one.decoration.is_empty() && option_on(s, "show_decorations") { out.push(decoration_key(one.decoration)) }
+    if !one.badge.is_empty() && option_on(s, "show_tags") { out.push(picture_key(one.badge, GLYPH_PX, false)) }
+    if plate && !one.plate.is_empty() && option_on(s, "show_nameplates") { out.push(banner_key(one.plate)) }
+}
+
 fn add_face(mut out: Vec<str>, source: str) { if !source.is_empty() { out.push(picture_key(source, FACE_PX, true)) } }
 
 fn add_glyphs(mut out: Vec<str>, text: str) needs { bloodycord.assets.Native } {
@@ -119,6 +127,7 @@ pub fn wanted(s: AppState) -> Vec<str> needs { bloodycord.assets.Native } {
     }
     for path in s.uploads { out.push(upload_key(path)) }
     add_face(mut out, person_avatar(s, 1))
+    add_worn(mut out, s, 1, true)
     add_note(mut out, member_note(s, 1))
     if s.note_open { add_note(mut out, s.note_emoji) }
     if (s.account || s.panel == .Settings) && !person_avatar(s, 1).is_empty() { out.push(picture_key(person_avatar(s, 1), PROFILE_PX, true)) }
@@ -126,6 +135,7 @@ pub fn wanted(s: AppState) -> Vec<str> needs { bloodycord.assets.Native } {
     if s.server == 0 { for channel in s.channels { if channel.server_id < 0 {
         add_face(mut out, channel.icon)
         add_note(mut out, direct_note(s, channel.id))
+        if direct_person(s, channel.id) is .Some(other) && channel.channel_type == "dm" { add_worn(mut out, s, other, true) }
     } } }
     if s.account { add_banner(mut out, s, 1) }
     if s.panel == .Settings && s.options.section == .Profiles {
@@ -135,19 +145,20 @@ pub fn wanted(s: AppState) -> Vec<str> needs { bloodycord.assets.Native } {
         add_note(mut out, s.editor.bio)
     }
     let home = s.panel == .Friends || (s.panel != .Chat && s.under == .Friends)
-    if home { for friend in s.friends { add_face(mut out, person_avatar(s, friend.id)); add_note(mut out, member_note(s, friend.id)) } }
+    if home { for friend in s.friends { add_face(mut out, person_avatar(s, friend.id)); add_note(mut out, member_note(s, friend.id)); add_worn(mut out, s, friend.id, false); for one in s.around.doing.lookup(friend.id) ?? [] { if !one.image.is_empty() { out.push(picture_key(one.image, FACE_PX * 2, false)) } } } }
     if s.panel == .Profile || s.panel == .FullProfile { add_profile(mut out, s, s.profile) }
     if !home {
         if s.members && direct_person(s, s.channel) is .Some(other) { add_profile(mut out, s, other) }
         if s.members {
             if open_roster(s) is .Some(roster) {
-                for row in roster.rows { if row.who.id != 0 { add_face(mut out, person_avatar(s, row.who.id)); add_note(mut out, member_note(s, row.who.id)) } }
-            } else { for id in s.around.people.lookup(s.channel) ?? [] { add_face(mut out, person_avatar(s, id)); add_note(mut out, member_note(s, id)) } }
+                for row in roster.rows { if row.who.id != 0 { add_face(mut out, person_avatar(s, row.who.id)); add_note(mut out, member_note(s, row.who.id)); add_worn(mut out, s, row.who.id, true) } }
+            } else { for id in s.around.people.lookup(s.channel) ?? [] { add_face(mut out, person_avatar(s, id)); add_note(mut out, member_note(s, id)); add_worn(mut out, s, id, true) } }
         }
         for i in 0..s.rows.len() {
             // The newest messages first, because the timeline opens at its end.
             let row = s.rows[s.rows.len() - 1 - i]
             add_face(mut out, person_avatar(s, row.author_id))
+            add_worn(mut out, s, row.author_id, false)
             add_row(mut out, s, row)
         }
         for sign in quick_signs(s, 4) { out.push(picture_key(sign_source(s, sign), GLYPH_PX, false)) }
@@ -183,19 +194,31 @@ fn add_banner(mut out: Vec<str>, s: AppState, id: i64) {
 fn add_profile(mut out: Vec<str>, s: AppState, id: i64) needs { bloodycord.assets.Native } {
     let found = known_profile(s, id, profile_server(s))
     let face = profile_face(s, id, found)
-    if !face.is_empty() { out.push(picture_key(face, PROFILE_PX, true)) }
+    if !face.is_empty() {
+        out.push(picture_key(face, PROFILE_PX, true))
+        if moving_face(s, face) != face { out.push(picture_key(moving_face(s, face), PROFILE_PX, true)) }
+    }
+    add_worn(mut out, s, id, false)
     add_banner(mut out, s, id)
+    let effect = effect_source(s, found)
+    if !effect.is_empty() { out.push(banner_key(effect)) }
     add_note(mut out, member_note(s, id))
-    for doing in s.around.doing.lookup(id) ?? [] { if !doing.image.is_empty() { out.push(picture_key(doing.image, FACE_PX * 2, false)) } }
+    for doing in s.around.doing.lookup(person_id(s, id)) ?? [] {
+        if !doing.image.is_empty() { out.push(picture_key(doing.image, FACE_PX * 2, false)) }
+        if !doing.small.is_empty() { out.push(picture_key(doing.small, FACE_PX, false)) }
+    }
     let .Some(p) = found else { return }
     add_note(mut out, p.shown_bio())
     if option_on(s, "show_badges") { for badge in p.badges { if !badge.icon.is_empty() { out.push(picture_key(badge_source(badge), GLYPH_PX, false)) } } }
-    if s.panel == .FullProfile { for friend in p.friends { add_face(mut out, person_avatar(s, friend.id)) } }
+    for i in 0..std.num.min(p.friends.len(), if s.panel == .FullProfile { p.friends.len() } else { 3u64 }) { add_face(mut out, person_avatar(s, p.friends[i].id)) }
+    if s.panel != .FullProfile { return }
+    for card in p.board { for game in card.games { if s.profiles.games.lookup(game.id) is .Some(known) { if !known.cover.is_empty() { out.push(picture_key(known.cover, TILE_PX, false)) } } } }
+    for wish in s.profiles.wishes.lookup(p.wishlist) ?? [] { if !wish.image.is_empty() { out.push(picture_key(wish.image, TILE_PX, true)) } }
 }
 
 /// Whether the settings let a moving picture move.
 fn may_play(s: AppState, key: str) -> bool {
-    option_on(s, if key.contains("|emojis/") { "play_emoji" } else if key.contains("stickers/") { "play_stickers" } else { "play_gifs" })
+    option_on(s, if key.contains("|emojis/") { "play_emoji" } else if key.contains("stickers/") { "play_stickers" } else if key.contains("avatars/") { "play_other" } else { "play_gifs" })
 }
 
 pub fn upload_key(path: str) -> str { picture_key("file:${path}", 172, true) }
@@ -247,6 +270,8 @@ fn cast(scene: ui.Scene<Action>, s: AppState, mut shelf: Shelf, x: f32, y: f32) 
                 } else { seen.push(if cell is .Gif(_) { gif_key(source) } else { picture_key(source, BIG_GLYPH_PX, false) }) }
             }
         }
+        let person = if s.panel == .Profile || s.panel == .FullProfile { s.profile } else if s.panel != .Friends && s.members { direct_person(s, s.channel) ?? 0 } else { 0i64 }
+        if person != 0 { seen.push(picture_key(moving_face(s, profile_face(s, person, known_profile(s, person, profile_server(s)))), PROFILE_PX, true)) }
         if s.panel != .Friends { for row in s.rows { if row_visible(scene, row.id) { add_row(mut seen, s, row) } } }
     }
     for key in seen {

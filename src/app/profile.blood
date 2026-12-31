@@ -7,7 +7,14 @@ pub struct Profiles {
     pub busy: Map<str, bool> = Map.new(),
     pub failed: Map<str, str> = Map.new(),
     /// The full profile's open tab and search box.
-    pub tab: u64 = 0,
+    pub tab: Tab = .First,
+    /// Cards of the board that show all their games.
+    pub wide: Map<str, bool> = Map.new(),
+    /// Games and applications by id, wishlists, and the still pictures of effects. `asked` keeps what was asked for.
+    pub games: Map<str, bloodycord.discord.Game> = Map.new(),
+    pub wishes: Map<str, Vec<bloodycord.discord.Wish>> = Map.new(),
+    pub effects: Map<str, str> = Map.new(),
+    pub asked: Map<str, bool> = Map.new(),
     pub filter: str = "",
     /// The "More actions" menu of the open card or profile.
     pub menu: bool = false,
@@ -19,7 +26,55 @@ pub struct Profiles {
     pub letter: Option<(i64, str)> = .None,
 }
 
-pub enum ProfileAct { Tab(u64), Filter(str), Menu, MemoOpen, Memo(str), MemoSave, Letter(str), SendLetter, Retry }
+/// `First` is the first tab that the person has.
+@derive(Copy, Eq, Show)
+pub enum Tab { First, Board, Activity, Wishlist, Friends, Servers }
+
+/// Tabs of a full profile, in their order.
+pub fn profile_tabs(s: AppState, id: i64, found: Option<bloodycord.discord.Profile>) -> Vec<Tab> {
+    let out: Vec<Tab> = []
+    let own = is_me(s, id)
+    if found is .Some(p) { if linked(s) && (own || !p.board.is_empty()) { out.push(.Board) } }
+    out.push(.Activity)
+    if found is .Some(p) { if linked(s) && (own || (!p.wishlist.is_empty() && !p.wishlist_private && (relation_of(s, id) == 1 || !p.servers.is_empty()))) { out.push(.Wishlist) } }
+    if !own { out.push(.Friends); out.push(.Servers) }
+    out
+}
+
+pub fn open_tab(s: AppState, id: i64, found: Option<bloodycord.discord.Profile>) -> Tab {
+    let tabs = profile_tabs(s, id, found)
+    if tabs.contains(s.profiles.tab) { s.profiles.tab } else { tabs[0] }
+}
+
+/// Asks for what the open profile shows and nobody asked for yet.
+fn ask_extras(mut s: AppState, p: bloodycord.discord.Profile) {
+    if !linked(s) || !s.online { return }
+    let effect = p.shown_effect()
+    if !effect.is_empty() && option_on(s, "show_effects") && !s.profiles.asked.contains("effect:${effect}") {
+        s.profiles.asked.insert("effect:${effect}", true)
+        s.outbox.push(.Social(.Effect(effect)))
+    }
+    if s.panel != .FullProfile || person_id(s, s.profile) != p.who.id { return }
+    let games: Vec<str> = []
+    let apps: Vec<str> = []
+    for card in p.board {
+        if !card.app.is_empty() && !s.profiles.asked.contains(card.app) { s.profiles.asked.insert(card.app.clone(), true); apps.push(card.app.clone()) }
+        for game in card.games { if !s.profiles.asked.contains(game.id) { s.profiles.asked.insert(game.id.clone(), true); games.push(game.id.clone()) } }
+    }
+    if !games.is_empty() || !apps.is_empty() { s.outbox.push(.Social(.Games { games, apps })) }
+    let tabs = profile_tabs(s, s.profile, .Some(p.clone()))
+    if tabs.contains(.Wishlist) && !p.wishlist.is_empty() && !s.profiles.asked.contains("wishlist:${p.wishlist}") {
+        s.profiles.asked.insert("wishlist:${p.wishlist}", true)
+        s.outbox.push(.Social(.Wishlist(p.wishlist.clone())))
+    }
+}
+
+/// The account's own id in place of 1.
+pub fn person_id(s: AppState, id: i64) -> i64 { if is_me(s, id) { me_id(s) } else { id } }
+
+pub fn worn(s: AppState, id: i64) -> bloodycord.discord.Worn { s.around.worn.lookup(person_id(s, id)) ?? bloodycord.discord.Worn {} }
+
+pub enum ProfileAct { Tab(Tab), Widen(str), Filter(str), Menu, MemoOpen, Memo(str), MemoSave, Letter(str), SendLetter, Retry }
 
 pub fn profile_key(s: AppState, id: i64, server: i64) -> str { "${if is_me(s, id) { me_id(s) } else { id }}:${server}" }
 
@@ -64,6 +119,7 @@ fn keep_profile(mut s: AppState, found: bloodycord.discord.Profile) needs { sql.
     s.profiles.found.insert(key, found.clone())
     if found.who.id == s.me { save_pref(mut s, "nitro", if found.nitro { "1" } else { "0" })? }
     remember(mut s, found.who)?
+    ask_extras(mut s, found)
     for friend in found.friends { remember(mut s, friend)? }
 }
 
@@ -79,7 +135,7 @@ fn note_memo(mut s: AppState, id: i64, text: str) {
 }
 
 /// Opens a card or the full profile and refreshes what is known about the person.
-pub fn open_profile(mut s: AppState, id: i64, tab: Option<u64>) {
+pub fn open_profile(mut s: AppState, id: i64, tab: Option<Tab>) {
     let server = profile_server(s)
     s.profile = id
     s.account = false
@@ -88,6 +144,12 @@ pub fn open_profile(mut s: AppState, id: i64, tab: Option<u64>) {
     s.profiles.filter = ""
     if tab is .Some(shown) { s.profiles.tab = shown; s.panel = .FullProfile }
     else { s.profiles.letter_text = ""; s.panel = .Profile }
+    // A failed wishlist is asked for again.
+    let known = known_profile(s, id, server)
+    if known is .Some(p) {
+        if s.profiles.failed.contains("wishlist:${p.wishlist}") { s.profiles.failed.remove("wishlist:${p.wishlist}"); s.profiles.asked.remove("wishlist:${p.wishlist}") }
+        ask_extras(mut s, p)
+    }
     ask_profile(mut s, id, server)
 }
 
@@ -95,6 +157,7 @@ pub fn change_profile(mut s: AppState, move act: ProfileAct) needs { sql.Db } fa
     let id = s.profile
     match move act {
         .Tab(tab) => { s.profiles.tab = tab; s.profiles.filter = "" }
+        .Widen(key) => if s.profiles.wide.contains(key) { let _ = s.profiles.wide.remove(key) } else { let _ = s.profiles.wide.insert(key.clone(), true) }
         .Filter(text) => s.profiles.filter = move text
         .Menu => s.profiles.menu = !s.profiles.menu
         .Retry => ask_profile(mut s, id, profile_server(s))
@@ -168,7 +231,7 @@ pub struct Editor {
     pub nudged: bool = false,
 }
 
-pub enum EditAct { Server(i64), Name(str), Pronouns(str), Bio(str), BioText(u64, str), BioBreak(u64), BioJoin(u64), BioFocus, Color(str), Choose(u64), Clear(u64), Undo, Save }
+pub enum EditAct { Server(i64), Name(str), Pronouns(str), Bio(str), Color(str), Choose(u64), Clear(u64), Undo, Save }
 
 pub fn hex_text(color: Option<u32>) -> str {
     let .Some(value) = color else { return "" }
@@ -200,22 +263,6 @@ pub fn is_dirty(e: Editor) -> bool {
 
 /// Discord keeps banners, moving avatars and server profiles for accounts with Nitro.
 pub fn can_style(s: AppState) -> bool { !linked(s) || enabled(s, "nitro") || enabled(s, "premium") }
-
-/// Lines that the form shows. Text that came with more keeps them.
-pub const BIO_LINES: u64 = 8
-
-pub fn bio_lines(bio: str) -> Vec<str> {
-    let out: Vec<str> = []
-    for line in bio.split("\n") { out.push(line.clone()) }
-    if out.is_empty() { out.push("") }
-    out
-}
-
-pub fn with_line(bio: str, line: u64, text: str) -> str {
-    let lines = bio_lines(bio)
-    if line < lines.len() { lines[line] = text.clone() }
-    std.text.join(lines, "\n")
-}
 
 /// Why the profile cannot be saved as it is, or an empty text.
 pub fn editor_problem(s: AppState) -> str {
@@ -249,22 +296,6 @@ pub fn change_editor(mut s: AppState, move act: EditAct) needs { sql.Db } fails 
         .Name(text) => s.editor.name = move text
         .Pronouns(text) => s.editor.pronouns = move text
         .Bio(text) => s.editor.bio = move text
-        .BioText(line, text) => s.editor.bio = with_line(s.editor.bio, line, text)
-        // Only the end of a line can start a new one, because the field doesn't tell where its caret is.
-        .BioBreak(line) => {
-            let lines = bio_lines(s.editor.bio)
-            if lines.len() >= BIO_LINES || line >= lines.len() { return }
-            lines.insert(line + 1, "") catch { _ => return }
-            s.editor.bio = std.text.join(lines, "\n")
-        }
-        // The caller moves the keyboard.
-        .BioFocus => ()
-        .BioJoin(line) => {
-            let lines = bio_lines(s.editor.bio)
-            if line == 0 || line >= lines.len() || !lines[line].is_empty() { return }
-            let _ = lines.remove(line) catch { _ => return }
-            s.editor.bio = std.text.join(lines, "\n")
-        }
         .Color(text) => s.editor.color = move text
         .Choose(which) => { s.editor.choosing = which; s.choose = true }
         .Clear(which) => { if which == 1 { s.editor.avatar = .Clear } else { s.editor.banner = .Clear } }

@@ -160,13 +160,11 @@ test "the profile editor sends only what changed and keeps it when Discord refus
         update(mut s, .Editor(.Save), mut effects)?
         apply_notice(mut s, .Social(.Saved(found.clone())))?
         assert !is_dirty(s.editor) && s.editor.bio == "After" && s.editor.error.is_empty()
-        update(mut s, .Editor(.BioBreak(0)), mut effects)?
-        update(mut s, .Editor(.BioText(1, "line two")), mut effects)?
-        assert s.editor.bio == "After\nline two"
-        update(mut s, .Editor(.BioJoin(1)), mut effects)?
-        assert s.editor.bio == "After\nline two"
-        update(mut s, .Editor(.BioText(1, "")), mut effects)?
-        update(mut s, .Editor(.BioJoin(1)), mut effects)?
+        // Enter puts a line break where the caret is.
+        update(mut s, .Area(.Bio, .Go(2, false, 0)), mut effects)?
+        update(mut s, .Area(.Bio, .Type("\n")), mut effects)?
+        assert s.editor.bio == "Af\nter" && is_dirty(s.editor)
+        update(mut s, .Area(.Bio, .Undo), mut effects)?
         assert s.editor.bio == "After"
         let long = ""
         for _i in 0..200 { long.push("a") }
@@ -220,7 +218,7 @@ test "settings change what is sent and survive a restart" {
             let s = initial_state()?
             assert !option_on(s, "send_typing") && !option_on(s, "reply_ping") && enabled(s, "streamer")
             assert day_of("2024-05-02") == 19_845 && day_of("1970-01-01") == 0 && day_of("x") == 0
-            assert long_date(s, 0) == "1970-01-01" && group_gap(s) == 2.0
+            assert long_date(s, 0) == "1970-01-01" && group_gap(s) == ROW_PAD + 2.0
             assert shown_handle(s, 1) == "Hidden by streamer mode"
         }
     }
@@ -283,7 +281,7 @@ test "closing a dialog over the friends goes back to the friends" {
         let effects = ui.Cmds.new<Action>()
         update(mut s, .Home, mut effects)?
         update(mut s, .Profile(100), mut effects)?
-        update(mut s, .FullProfile(100, 1), mut effects)?
+        update(mut s, .FullProfile(100, .Friends), mut effects)?
         update(mut s, .Close, mut effects)?
         assert s.panel == .Friends
         update(mut s, .Settings(.Voice), mut effects)?
@@ -313,4 +311,37 @@ test "every settings page and every search result can be drawn" {
             assert !entry.name.is_empty() && (!entry.off.is_empty() || !entry.key.is_empty() || entry.kind is .Press(_, _))
         } } } }
     }
+}
+
+test "what a person wears and shows on the profile becomes parts of it" {
+    let body = r#"{"user":{"id":"1000000000000000002","username":"mara","avatar_decoration_data":{"asset":"a_ring"},"primary_guild":{"identity_guild_id":"20","identity_enabled":true,"tag":"NITE","badge":"tt"},
+        "collectibles":{"nameplate":{"asset":"nameplates/night/","palette":"cobalt"}},"display_name_styles":{"font_id":1,"effect_id":2,"colors":[255,16711680]}},
+        "user_profile":{"bio":"","theme_colors":[1,2],"profile_effect":{"sku_id":"503"}},"guild_member_profile":{"theme_colors":[3,4],"profile_effect":null},"guild_member":{"roles":[]},
+        "wishlist_settings":{"600":{"visibility":0}},
+        "widgets":[{"data":{"type":"favorite_games","games":[{"game_id":"7","comment":" Good ","tags":["chill_vibes"]},{"game_id":"7"}]}},{"data":{"type":"something_new"}},{"data":{"type":"application","application_id":"8"}}]}"#
+    let p = bloodycord.discord.profile(std.bytes.of_str(body).view_of(), 7)?
+    assert p.who.worn.decoration == "avatar-decoration-presets/a_ring.png" && p.who.worn.tag == "NITE" && p.who.worn.badge == "clan-badges/20/tt.png"
+    assert p.who.worn.plate == "assets/collectibles/nameplates/night/static.png" && p.who.worn.palette == "cobalt" && p.who.worn.colors == [255u32, 16_711_680]
+    // The server's colors win, and an effect that the server profile lacks comes from the main one.
+    assert p.shown_theme() == [3u32, 4] && p.shown_effect() == "503" && p.wishlist == "600" && p.wishlist_private
+    assert p.board.len() == 2 && p.board[0].games.len() == 1 && p.board[0].games[0].said == "Good" && p.board[1].app == "8"
+    // A path in a name from outside goes nowhere.
+    let odd = bloodycord.discord.profile(std.bytes.of_str(r#"{"user":{"id":"1000000000000000002","username":"m","avatar_decoration_data":{"asset":"../../x?y"}}}"#).view_of(), 0)?
+    assert odd.who.worn.decoration.is_empty() && odd.board.is_empty() && odd.wishlist.is_empty()
+    let games = bloodycord.discord.games(std.bytes.of_str(r#"[{"id":"7","name":"Night Drive","media":{"cover":{"type":"hash","value":"cc"}}},{"id":"8","name":"Lamp"}]"#).view_of())?
+    assert games.len() == 2 && games[0].cover == "app-icons/7/cc" && games[1].cover.is_empty()
+    let wishes = bloodycord.discord.wishes(std.bytes.of_str(r#"{"wishlist_items":[{"sku_id":"5","sku":{"name":"Lantern","product_line":7},"collectibles_item":{"type":0,"asset":"a_l"}},{"sku_id":"6","sku":{}}]}"#).view_of())?
+    assert wishes.len() == 1 && wishes[0].image == "avatar-decoration-presets/a_l.png"
+    assert bloodycord.discord.effect_still(std.bytes.of_str(r#"{"items":[{"effects":[],"staticFrameSrc":"/assets/e.png"}]}"#).view_of())? == "assets/e.png"
+}
+
+test "activities, timers and tags read as Discord words them" {
+    let game = bloodycord.discord.Activity { verb: "Playing", name: "Chess", details: "Ranked", state: "In a match", here: 1, room: 2 }
+    let (heading, title, lines) = activity_words(game)
+    assert heading == "Playing" && title == "Chess" && lines == ["Ranked", "In a match (1 of 2)"]
+    let song = bloodycord.discord.Activity { verb: "Listening to", name: "Spotify", details: "A song", state: "Somebody" }
+    let (over, name, under) = activity_words(song)
+    assert over == "Listening to Spotify" && name == "A song" && under == ["Somebody"]
+    assert timer_text(65) == "1:05" && timer_text(3_725) == "1:02:05"
+    assert tag_words("CHILL_VIBES") == "Chill vibes" && tag_words("").is_empty()
 }
