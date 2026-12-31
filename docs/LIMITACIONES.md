@@ -13,7 +13,8 @@
 - La lista de miembros enseña las primeras 100 filas. Mientras Discord no la envía, el panel muestra a quienes han escrito hace poco en el canal.
 - Si cambian los permisos de un canal, su lista de miembros puede no aparecer hasta reconectar.
 - Discord solo informa del estado de amigos, de personas con conversación abierta y de los miembros visibles. De los demás no se muestra ningún estado.
-- **Amistades y perfiles, sin probar con Discord real.** Las llamadas siguen documentación no oficial y se han probado contra un servidor local. Discord puede pedir un CAPTCHA al añadir a alguien: Bloodycord no lo resuelve y remite al cliente oficial.
+- **Cuenta cerrada por Discord.** El 31/12/2026 Discord cerró la cuenta que el propietario usaba con Bloodycord. No se sabe el motivo exacto. Discord no permite clientes no oficiales, así que cualquier cuenta que se use con Bloodycord puede acabar igual.
+- **Amistades, perfiles y ajustes nuevos, sin confirmar con Discord real.** Las llamadas siguen documentación no oficial y se han probado contra un servidor local. Discord puede pedir un CAPTCHA al añadir a alguien: Bloodycord no lo resuelve y remite al cliente oficial.
 - No hay cambio de cuenta: el llavero guarda una sola sesión.
 - Banner con imagen, avatar animado y perfil por servidor necesitan Nitro. Sin él, en un servidor solo se cambia el apodo. No se dibujan ni se editan decoraciones, efectos ni colores del perfil.
 - **«About me» por líneas.** El campo de texto de Blood es de una sola línea, así que cada línea es un campo: Enter añade una y Retroceso quita una vacía. Una línea larga se desplaza en vez de ajustarse.

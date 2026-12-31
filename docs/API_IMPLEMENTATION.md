@@ -34,7 +34,9 @@ Friends, profiles and settings are in `src/platform/social.blood` (requests), `s
 - [x] A CAPTCHA answer becomes a message that sends the person to the official client.
 - [x] A setting without an effect goes in `settings_catalog.blood` as `missing(name, why)`, never as a switch that does nothing.
 
-What is left is the owner's test with a real secondary account:
+On 2026-12-31 Discord closed the account that the owner used with Bloodycord; the exact reason is not known. The new friends, profiles and settings are not confirmed on real Discord.
+
+What is left, if the owner decides to risk another account, is a test on real Discord:
 sign in, open a large server, look at its member list, change the own status, send a message and a reply, load older messages, open a DM.
 `CHECK_MODES="sign-in people sign-out" scripts/check-session.sh` runs only the friends and profile round.
 `python3 tools/fake_discord.py PORT DIR --long` serves two full pages of history to check scrolling.

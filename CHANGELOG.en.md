@@ -19,6 +19,8 @@
 
 Tested with sample data, a local server that imitates Discord, and the window on a virtual screen. **Not tested** with a real Discord account, nor the notifications and the automatic start on a real desktop.
 
+On 2026-12-31 Discord closed the account that the owner used with Bloodycord. The exact reason is not known.
+
 ## v0.0.6-alpha · 2026-12-30
 
 **Discord account (Linux only)**

@@ -4,7 +4,9 @@ Pending work only. What is already done is in the [changelog](../CHANGELOG.md), 
 
 ## Next: validate against real Discord
 
-Sign-in, chat, profile pictures, server icons, stickers and GIFs work with a real account. Still to check:
+On 2026-12-31 Discord closed the account that the owner used with Bloodycord. The exact reason is not known, so these checks are on hold until the owner decides whether to risk another account.
+
+Sign-in, chat, profile pictures, server icons, stickers and GIFs worked with a real account before that. Still to check:
 
 1. That a large server delivers live messages.
 2. Sending files, stickers, GIFs and replies, GIF search, loading older messages and opening a direct message.
