@@ -5,6 +5,8 @@ namespace bloodycord
 pub struct People {
     /// Text of the search boxes, and of the field that sends a request.
     pub filter: str = "",
+    /// Narrows the conversations of the sidebar.
+    pub find: str = "",
     pub name: str = "",
     /// Username on its way to Discord, the last one that arrived, and why the last one failed.
     pub sending: str = "",
@@ -17,7 +19,7 @@ pub struct People {
 }
 
 pub enum PeopleAct {
-    Filter(str), Name(str), Invite, Change(i64, bloodycord.social.Change), Answer(i64, bool), Spam, Menu(i64), Nickname(i64),
+    Filter(str), Find(str), Name(str), Invite, Change(i64, bloodycord.social.Change), Answer(i64, bool), Spam, Menu(i64), Nickname(i64),
 }
 
 /// Relation of a person: 0 nobody, 1 friend, 2 blocked, 3 asked us, 4 asked by us, 5 asked us as spam.
@@ -95,7 +97,41 @@ pub fn waiting_channels(s: AppState, kind: i64) -> Vec<bloodycord.models.CachedC
 }
 
 /// Requests that wait for an answer, for the count beside "Requests".
-pub fn request_count(s: AppState) -> i64 { (people_with(s, [3i64], "").len() + waiting_channels(s, 1).len()).to_i64() }
+pub fn request_count(s: AppState) -> i64 { asking(s, false).len().to_i64() }
+
+/// Somebody on the requests screen: a friend request, a conversation that they started, or both.
+pub struct Asking {
+    /// 0 for a group.
+    pub person: i64 = 0,
+    pub name: str,
+    /// 0 without a friend request, 3 and 5 when they sent it and 4 when this account did.
+    pub relation: i64 = 0,
+    pub channel: i64 = 0,
+    pub icon: str = "",
+}
+
+/// Who waits for an answer, or who Discord takes for spam. One row for each person.
+pub fn asking(s: AppState, spam: bool) -> Vec<Asking> {
+    let out: Vec<Asking> = []
+    let letters = waiting_channels(s, 1)
+    for one in waiting_channels(s, 2) { letters.push(one.clone()) }
+    let taken: Vec<i64> = []
+    for one in people_with(s, [3i64, 4, 5], "") {
+        let row = Asking { person: one.id, name: one.name.clone(), relation: one.relation }
+        let junk = one.relation == 5
+        for letter in letters {
+            if direct_person(s, letter.id) == .Some(one.id) { row.channel = letter.id; taken.push(letter.id); if letter.waiting == 2 { junk = true } }
+        }
+        // A message waits for an answer, whoever asked to be friends.
+        if one.relation == 4 && row.channel == 0 { continue }
+        if junk == spam { out.push(move row) }
+    }
+    for letter in letters {
+        if taken.contains(letter.id) || (letter.waiting == 2) != spam { continue }
+        out.push(Asking { person: direct_person(s, letter.id) ?? 0, name: letter.name.clone(), channel: letter.id, icon: letter.icon.clone() })
+    }
+    out
+}
 
 fn begin(mut s: AppState, id: i64) -> bool {
     if s.people.busy.contains(id) { return false }
@@ -108,6 +144,7 @@ fn begin(mut s: AppState, id: i64) -> bool {
 pub fn change_people(mut s: AppState, move act: PeopleAct) needs { sql.Db } fails { sql.Error } {
     match move act {
         .Filter(text) => s.people.filter = move text
+        .Find(text) => s.people.find = move text
         .Name(text) => { s.people.name = move text; s.people.error = ""; s.people.sent = "" }
         .Spam => s.people.spam_open = !s.people.spam_open
         .Menu(id) => { s.selected = id; s.panel = .PersonMenu }

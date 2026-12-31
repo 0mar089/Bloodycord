@@ -16,6 +16,6 @@ pub enum Action {
     People(PeopleAct), Person(ProfileAct), Editor(EditAct), Options(OptionAct),
     Pref(str, str), Theme(u64), TryTheme(u64), RestoreTheme, ThemeExpired(u64),
     Voice(i64), Stub(str), StartMock, Tick(u64), Refresh, Focus, Input(str), Create(str), Confirm, Vote(i64, u64), ChooseFile, FlushEffects,
-    Account, AccountStates, SetStatus(str), NoteOpen, NoteText(str), NoteClear(u64), NoteReset, NoteDrop, NoteSave,
+    Account, AccountStates, SetStatus(str), NoteOpen, NoteText(str), NoteClear(u64), NoteNoEmoji, NoteDrop, NoteSave,
     Copy(str), OpenPage(str), ReadServer(i64), RailMenu(i64), ToggleFolder, SwapServers(i64, i64), MoveToFolder(i64), ChannelSettings(i64), Peek(i64),
 }

@@ -1,3 +1,5 @@
+/// The window's layout. The home sidebar is ported from Yapfast (yapfast-iced: sidebar/{top,channels,dms}.rs),
+/// GPL-3.0-or-later. See THIRD-PARTY-NOTICES.md.
 namespace bloodycord
 
 pub fn shell(s: AppState, mut v: ui.View<Action>) {
@@ -113,12 +115,14 @@ fn sidebar(s: AppState, t: Chrome, mut v: ui.View<Action>) {
 fn sidebar_header(s: AppState, t: Chrome, mut v: ui.View<Action>) {
     let is_dm = s.server == 0
     let header = v.style(ui.Style {
-        bg: .Some(t.sidebar), hover_bg: .Some(if is_dm { t.sidebar } else { t.row_hover }), pad: ui.Insets { left: 16.0, right: 8.0 },
+        bg: .Some(t.sidebar), hover_bg: .Some(if is_dm { t.sidebar } else { t.row_hover }), pad: ui.Insets { left: if is_dm { 8.0 } else { 16.0 }, right: 8.0 },
     })
     v.row("sidebar-top", ui.Box { h: .Fixed(49.0), style: header, align: .Center, gap: 8.0 }) { mut v =>
         if is_dm {
-            line_text(mut v, "title", tr(s, .Dms), .Fill, t.ink, 16.0, FACE_BOLD, 20.0)
-            if !linked(s) { icon_button(mut v, "new-group", .Edit, 20.0, "New group", t, false, .Create("group")) }
+            let find = v.style(ui.Style { bg: .Some(t.composer), radius: 6.0, pad: ui.Insets.xy(10.0, 0.0) })
+            v.row("find-box", ui.Box { h: .Fixed(33.0), style: find, align: .Center }) { mut v =>
+                v.field("find-conversation", "Find a conversation", s.people.find, bare_field(mut v, t, s.people.find.is_empty(), 13.0, 31.0), |move text| .People(.Find(move text)))
+            }
         } else {
             v.on_click(.Open(.ServerSettings))
             v.describe_label("${server_name(s)}: server settings")
@@ -225,19 +229,20 @@ fn sidebar_item(mut v: ui.View<Action>, key: str, which: Icon, name: str, t: Chr
 }
 
 fn direct_messages(s: AppState, t: Chrome, mut v: ui.View<Action>) {
-    let find = v.style(ui.Style { bg: .Some(t.composer), radius: 6.0, pad: ui.Insets.xy(10.0, 0.0) })
-    v.row("switch", ui.Box { h: .Fixed(32.0), style: find, align: .Center }) { mut v =>
-        v.on_click(.Open(.Switcher))
-        v.describe_label("Find or start a conversation")
-        line_text(mut v, "hint", "Find or start a conversation", .Fill, t.muted, 13.0, FACE_REGULAR, 18.0)
-    }
-    v.spacer("switch-gap", .Fill, .Fixed(6.0))
     let home = s.panel == .Friends || (s.panel != .Chat && s.under == .Friends)
     nav_row(mut v, "friends", .Members, tr(s, .Friends), home && s.friend_tab != 2, 0, t, .Home)
     nav_row(mut v, "requests", .Inbox, "Requests", home && s.friend_tab == 2, request_count(s), t, .FriendTab(2))
     v.spacer("nav-gap", .Fill, .Fixed(6.0))
+    let inset = v.style(ui.Style { pad: ui.Insets { left: 8.0 } })
+    v.row("direct-heading", ui.Box { h: .Fixed(40.0), style: inset, align: .Center, gap: 4.0 }) { mut v =>
+        line_text(mut v, "name", "Direct Messages", .Fill, t.muted, 12.0, FACE_SEMIBOLD, 16.0)
+        icon_button(mut v, "add-friend", .UserPlus, 16.0, "Add a friend", t, false, .FriendTab(4))
+        icon_button(mut v, "new-message", .SquarePen, 16.0, "New message", t, false, .Open(.Switcher))
+    }
+    let wanted = std.text.ascii_lower_str(s.people.find.trim())
     for channel in s.channels {
-        if channel.server_id < 0 && channel.waiting == 0 { channel_button(s, channel, t, mut v) }
+        if channel.server_id >= 0 || channel.waiting != 0 { continue }
+        if wanted.is_empty() || std.text.ascii_lower_str(channel.name).contains(wanted) { channel_button(s, channel, t, mut v) }
     }
 }
 
@@ -248,7 +253,7 @@ fn nav_row(mut v: ui.View<Action>, key: str, which: Icon, name: str, active: boo
         v.on_click(move action)
         v.describe_label(name)
         let color = if active { t.channel_open } else { t.nav_read }
-        v.row("slot", ui.Box { w: .Fixed(32.0), h: .Fixed(24.0), align: .Center, justify: .Center }) { mut v => icon(mut v, "kind", which, 20.0, color) }
+        icon(mut v, "kind", which, 20.0, color)
         line_text(mut v, "name", name, .Fill, color, 15.0, FACE_MEDIUM, 20.0)
         if count > 0 { count_badge(mut v, "waiting", count, t) }
     }
@@ -256,7 +261,7 @@ fn nav_row(mut v: ui.View<Action>, key: str, which: Icon, name: str, active: boo
 
 fn direct_row(s: AppState, channel: bloodycord.models.CachedChannel, tone: Tone, t: Chrome, mut v: ui.View<Action>) {
     let id = channel.id
-    let person = if id == -1 { 100i64 } else if id == -2 { 101i64 } else { id }
+    let person = direct_person(s, id) ?? id
     let kind = channel.channel_type
     let key = "channel-${id}"
     let hot = v.hover_within(v.scope_id().child(key))
@@ -273,6 +278,7 @@ fn direct_row(s: AppState, channel: bloodycord.models.CachedChannel, tone: Tone,
                 plain_avatar(mut v, "face", channel.name, face_picture(s, channel.icon, FACE_PX), 32.0, if typing { "" } else { status }, ring, t, person)
             } else {
                 if face_picture(s, channel.icon, FACE_PX) is .Some(found) { picture_box(mut v, "face", .Some(found), 32.0, 32.0, 16.0, t.raised) }
+                else if (s.around.people.lookup(id) ?? []).len() > 1 { group_faces(s, s.around.people.lookup(id) ?? [], ring, t, mut v) }
                 else {
                     let round = v.style(ui.Style { bg: .Some(t.button), radius: 16.0 })
                     v.row("face", ui.Box { w: .Fixed(32.0), h: .Fixed(32.0), style: round, align: .Center, justify: .Center }) { mut v =>
@@ -285,11 +291,34 @@ fn direct_row(s: AppState, channel: bloodycord.models.CachedChannel, tone: Tone,
         }
         v.col("texts", ui.Box {}) { mut v =>
             line_text(mut v, "name", clip_text(channel.name, 28), .Fill, tone_color(tone, t), 15.0, FACE_MEDIUM, 19.0)
-            let preview = s.previews.lookup(id) ?? ""
-            if !preview.is_empty() { line_text(mut v, "preview", clip_text(plain_text(preview), 34), .Fill, t.muted, 12.0, FACE_REGULAR, 15.0) }
-            else if !direct_note(s, id).is_empty() { note_line(s, mut v, "note", direct_note(s, id), 34, t.muted, 12.0, 15.0) }
+            let people = s.around.people.lookup(id) ?? []
+            if kind != "dm" { if !people.is_empty() { line_text(mut v, "size", "${people.len() + 1} members", .Fill, t.muted, 12.0, FACE_REGULAR, 15.0) } }
+            else {
+                let note = direct_note(s, id)
+                // A game shows its mark in place of the word "Playing".
+                if note.starts_with("Playing ") && (s.around.said.lookup(person) ?? "").is_empty() {
+                    v.row("note", ui.Box { h: .Fixed(15.0), align: .Center, gap: 4.0 }) { mut v =>
+                        icon(mut v, "game", .Gamepad, 13.0, rgb(bloodycord.tokens.ONLINE))
+                        line_text(mut v, "name", clip_text(note[8..note.len()].clone(), 32), .Fill, t.muted, 12.0, FACE_REGULAR, 15.0)
+                    }
+                } else if !note.is_empty() { note_line(s, mut v, "note", note, 38, t.muted, 12.0, 15.0) }
+            }
         }
         if channel_mentions(s, id) > 0 { count_badge(mut v, "mentions", channel_mentions(s, id), t) }
+    }
+}
+
+/// Two of the people of a group that has no picture, one over the other.
+fn group_faces(s: AppState, people: [i64], ring: ui.Color, t: Chrome, mut v: ui.View<Action>) {
+    v.stack("face", ui.Box { w: .Fixed(32.0), h: .Fixed(32.0) }) { mut v =>
+        plain_avatar(mut v, "back", person_name(s, people[0]), face_picture(s, person_avatar(s, people[0]), FACE_PX), 20.0, "", ring, t, people[0])
+        let shift = v.style(ui.Style { pad: ui.Insets { left: 10.0, top: 10.0 } })
+        v.row("front-room", ui.Box { w: .Fixed(32.0), h: .Fixed(32.0), style: shift }) { mut v =>
+            let edge = v.style(ui.Style { bg: .Some(ring), radius: 11.0, pad: ui.Insets.all(1.0) })
+            v.row("edge", ui.Box { w: .Fixed(22.0), h: .Fixed(22.0), style: edge }) { mut v =>
+                plain_avatar(mut v, "front", person_name(s, people[1]), face_picture(s, person_avatar(s, people[1]), FACE_PX), 20.0, "", ring, t, people[1])
+            }
+        }
     }
 }
 

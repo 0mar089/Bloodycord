@@ -1,0 +1,99 @@
+/// Ported from Yapfast (yapfast-iced: active_now.rs), GPL-3.0-or-later. See THIRD-PARTY-NOTICES.md.
+/// What friends are doing, in a column beside the friends list. Calls are not known here, so nobody
+/// is grouped by voice channel.
+namespace bloodycord
+
+fn active_now_fits(mut v: ui.View<Action>) -> bool { v.vp().w > 1200.0 }
+
+/// Friends that do the same thing with the same details, as one card.
+pub struct ActiveCard { pub people: Vec<CachedPerson>, pub doing: Vec<bloodycord.discord.Activity> }
+
+pub fn active_cards(s: AppState) -> Vec<ActiveCard> {
+    let out: Vec<ActiveCard> = []
+    // Music goes after everything else.
+    for music in [false, true] {
+        for friend in people_with(s, [1i64], "") {
+            if !is_around(s, friend.id) { continue }
+            let doing = s.around.doing.lookup(friend.id) ?? []
+            if doing.is_empty() || (doing[0].verb == "Listening to") != music { continue }
+            out.push(ActiveCard { people: [friend.clone()], doing })
+        }
+    }
+    out
+}
+
+/// What an activity is called on one line.
+pub fn doing_words(one: bloodycord.discord.Activity) -> str {
+    if one.verb == "Playing" || one.verb.is_empty() { one.name.clone() } else { "${one.verb} ${one.name}" }
+}
+
+pub fn short_age(seconds: u64) -> str {
+    if seconds < 3600 { "${std.num.max(1u64, seconds / 60)}m" } else if seconds < 86400 { "${seconds / 3600}h" } else { "${seconds / 86400}d" }
+}
+
+fn two(n: u64) -> str { if n < 10 { "0${n}" } else { "${n}" } }
+pub fn clock_age(seconds: u64) -> str { "${two(seconds / 3600)}:${two(seconds / 60 % 60)}:${two(seconds % 60)} elapsed" }
+
+fn active_now(s: AppState, t: Chrome, mut v: ui.View<Action>) {
+    let width = std.num.clamp((v.vp().w - bloodycord.tokens.RAIL_W - bloodycord.tokens.SIDEBAR_W) * 0.3, 360.0, 420.0)
+    let line = surface(mut v, t.edge, 0.0, 0.0)
+    v.rect("active-line", ui.Box { w: .Fixed(1.0), h: .Fill, style: line })
+    let pad = v.style(ui.Style { pad: ui.Insets { left: 17.0, right: 16.0, top: 13.0, bottom: 16.0 } })
+    v.col("active-now", ui.Box { w: .Fixed(width - 1.0), h: .Fill, style: pad, gap: 10.0 }) { mut v =>
+        line_text(mut v, "title", "Active Now", .Fill, t.ink, 20.0, FACE_BOLD, 26.0)
+        let cards = active_cards(s)
+        if cards.is_empty() {
+            let top = v.style(ui.Style { pad: ui.Insets { top: 8.0 } })
+            v.col("quiet", ui.Box { style: top, gap: 6.0, align: .Center }) { mut v =>
+                line_text(mut v, "title", "It's quiet for now...", .Hug, t.ink, 16.0, FACE_BOLD, 21.0)
+                for (key, words) in [("a", "When a friend starts an activity — like playing a"), ("b", "game or listening to music — we'll show it here!")] { line_text(mut v, key, words, .Hug, t.muted, 13.0, FACE_REGULAR, 17.0) }
+            }
+            return
+        }
+        v.scroll("active-list", ui.Box { h: .Fill }) { mut v =>
+            v.col("active-cards", ui.Box { gap: 12.0 }) { mut v => for card in cards { active_card(s, card, t, mut v) } }
+        }
+    }
+}
+
+fn active_card(s: AppState, card: ActiveCard, t: Chrome, mut v: ui.View<Action>) {
+    let who = card.people[0]
+    let one = card.doing[0]
+    let known = one.since != 0 && s.now_ms > one.since
+    let style = v.style(ui.Style { bg: .Some(t.raised), border: .Some(t.edge), border_w: 1.0, radius: 16.0, clip_children: true })
+    v.col("active-${who.id}", ui.Box { style }) { mut v =>
+        let ground = ui.Color.mix_srgb(t.raised, t.ink, 0.04)
+        let head = v.style(ui.Style { bg: .Some(ground), hover_bg: .Some(t.row_hover), pad: ui.Insets { left: 17.0, right: 16.0 } })
+        let hot = v.hover_within(v.scope_id().child("head"))
+        v.row("head", ui.Box { h: .Fixed(69.0), style: head, align: .Center, gap: 12.0 }) { mut v =>
+            v.on_click(.People(.Menu(who.id)))
+            v.on_right_click(.People(.Menu(who.id)))
+            v.describe_label("${who.name}, ${doing_words(one)}")
+            status_avatar(s, mut v, "face", who.name, 32.0, member_status(s, who.id), if hot { t.row_hover } else { ground }, t, who.id)
+            v.col("texts", ui.Box {}) { mut v =>
+                line_text(mut v, "name", clip_text(who.name, 28), .Fill, t.ink, 15.0, FACE_BOLD, 19.0)
+                line_text(mut v, "doing", clip_text("${doing_words(one)}${if known { " – ${short_age((s.now_ms - one.since) / 1000)}" } else { "" }}", 38), .Fill, t.muted, 13.0, FACE_REGULAR, 17.0)
+            }
+            if !one.image.is_empty() { picture_box(mut v, "image", picture(s, picture_key(one.image, FACE_PX * 2, false)), 24.0, 24.0, 8.0, t.button) }
+        }
+        let shown: u64 = 0
+        for i in 0..card.doing.len() {
+            let each = card.doing[i]
+            if (each.details.is_empty() && each.state.is_empty()) || shown == 2 { continue }
+            shown += 1
+            let pad = v.style(ui.Style { pad: ui.Insets { left: 17.0, right: 16.0, top: 16.0, bottom: 16.0 } })
+            v.row("detail-${i}", ui.Box { style: pad, align: .Center, gap: 12.0 }) { mut v =>
+                if !each.image.is_empty() { picture_box(mut v, "image", picture(s, picture_key(each.image, FACE_PX * 2, false)), 32.0, 32.0, 8.0, t.button) }
+                else {
+                    let tile = v.style(ui.Style { bg: .Some(t.accent), radius: 8.0 })
+                    v.row("image", ui.Box { w: .Fixed(32.0), h: .Fixed(32.0), style: tile, align: .Center, justify: .Center }) { mut v => line_text(mut v, "letter", capitals(initials(each.name)), .Hug, rgb(0xffffff), 13.0, FACE_BOLD, 17.0) }
+                }
+                v.col("texts", ui.Box { min_h: 51.0, justify: .Center }) { mut v =>
+                    line_text(mut v, "title", clip_text(if each.details.is_empty() { each.name } else { each.details }, 36), .Fill, t.ink, 14.0, FACE_SEMIBOLD, 18.0)
+                    line_text(mut v, "state", clip_text(if each.state.is_empty() { "with ${each.name}" } else { each.state }, 42), .Fill, t.muted, 12.0, FACE_REGULAR, 16.0)
+                    if each.since != 0 && s.now_ms > each.since { line_text(mut v, "since", clock_age((s.now_ms - each.since) / 1000), .Fill, t.muted, 12.0, FACE_REGULAR, 16.0) }
+                }
+            }
+        }
+    }
+}

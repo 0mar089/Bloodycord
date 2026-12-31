@@ -1,41 +1,125 @@
+/// Ported from Yapfast (yapfast-iced-kit: form.rs), GPL-3.0-or-later. See THIRD-PARTY-NOTICES.md.
 /// The parts of a settings page: cards, their rows and the controls at the end of a row.
 namespace bloodycord
 
-pub fn form_card(mut v: ui.View<Action>, key: str, title: str, t: Chrome, body: |mut ui.View<Action>| -> ()) {
+/// A titled card of rows. `tail` is what sits at the title's end, such as Reset.
+pub fn form_card(mut v: ui.View<Action>, key: str, title: str, t: Chrome, body: |mut ui.View<Action>| -> ()) { form_section(mut v, key, title, t, |mut _v| (), body) }
+
+pub fn form_section(mut v: ui.View<Action>, key: str, title: str, t: Chrome, tail: |mut ui.View<Action>| -> (), body: |mut ui.View<Action>| -> ()) {
     v.col("card-${key}", ui.Box { gap: 8.0 }) { mut v =>
-        if !title.is_empty() { v.row("card-title", ui.Box { h: .Fixed(28.0), align: .Center }) { mut v => line_text(mut v, "text", title, .Fill, t.ink, 16.0, FACE_SEMIBOLD, 20.0) } }
-        let ground = v.style(ui.Style { bg: .Some(t.panel), border: .Some(t.edge), border_w: 1.0, radius: 8.0, clip_children: true })
+        if !title.is_empty() {
+            v.row("card-title", ui.Box { h: .Fixed(28.0), align: .Center, gap: 12.0 }) { mut v =>
+                line_text(mut v, "text", title, .Fill, t.ink, 16.0, FACE_SEMIBOLD, 20.0)
+                tail(mut v)
+            }
+        }
+        let ground = v.style(ui.Style { bg: .Some(t.raised), border: .Some(t.card_line), border_w: 1.0, radius: 12.0, clip_children: true })
         v.col("card-rows", ui.Box { style: ground }) { mut v => body(mut v) }
     }
 }
 
-/// One setting: its name and explanation, and a control on the right.
+fn card_rule(mut v: ui.View<Action>, key: str, t: Chrome) {
+    let style = surface(mut v, t.card_line, 0.0, 0.0)
+    v.rect(key, ui.Box { h: .Fixed(1.0), style })
+}
+
+/// One setting: its name and explanation, and a control on the right. `why` takes the place of the
+/// explanation while the setting can't change.
 pub fn form_row(mut v: ui.View<Action>, key: str, name: str, hint: str, why: str, first: bool, t: Chrome, tail: |mut ui.View<Action>| -> ()) {
-    if !first { rule(mut v, "rule-${key}", t) }
-    let style = v.style(ui.Style { pad: ui.Insets.xy(16.0, 12.0) })
-    v.row("row-${key}", ui.Box { min_h: 50.0, style, align: .Center, gap: 16.0 }) { mut v =>
-        let faded = v.style(ui.Style { opacity: if why.is_empty() { 1.0 } else { 0.6 } })
+    form_line(mut v, key, name, hint, why, first, false, .None, t, tail)
+}
+
+/// `press` makes the whole row a button. `found` marks the setting that a search led to.
+pub fn form_line(mut v: ui.View<Action>, key: str, name: str, hint: str, why: str, first: bool, found: bool, press: Option<Action>, t: Chrome, tail: |mut ui.View<Action>| -> ()) {
+    if !first { card_rule(mut v, "rule-${key}", t) }
+    let style = v.style(ui.Style { bg: .Some(if found { ui.Color.mix_srgb(t.raised, t.accent, 0.16) } else { ui.Color.clear() }), pad: ui.Insets.xy(16.0, 12.0) })
+    v.row("row-${key}", ui.Box { style, align: .Center, gap: 16.0 }) { mut v =>
+        if press is .Some(action) { v.on_click(action.clone()); v.describe_label(name) }
         v.col("texts", ui.Box { gap: 2.0 }) { mut v =>
-            v.col("name-box", ui.Box { style: faded }) { mut v => line_text(mut v, "name", name, .Fill, t.ink, 15.0, FACE_MEDIUM, 20.0) }
-            if !hint.is_empty() { body_text(mut v, "hint", hint, t.muted, 13.0, 17.0) }
-            if !why.is_empty() { body_text(mut v, "why", why, t.muted, 13.0, 17.0) }
+            line_text(mut v, "name", name, .Fill, if why.is_empty() { t.ink } else { t.muted }, 15.0, FACE_REGULAR, 20.0)
+            let words = if why.is_empty() { hint } else { why }
+            if !words.is_empty() { body_text(mut v, "hint", words, t.muted, 13.0, 17.0) }
         }
-        let dim = v.style(ui.Style { opacity: if why.is_empty() { 1.0 } else { 0.4 } })
-        v.row("tail", ui.Box { w: .Hug, style: dim, align: .Center, gap: 8.0 }) { mut v => tail(mut v) }
+        v.row("tail", ui.Box { w: .Hug, align: .Center, gap: 8.0 }) { mut v => tail(mut v) }
     }
 }
 
 /// 48 × 24 switch. Without an action it only shows its state.
 pub fn toggle(mut v: ui.View<Action>, key: str, name: str, is_on: bool, usable: bool, t: Chrome, move action: Action) {
-    let track = v.style(ui.Style { bg: .Some(if is_on { t.accent } else { t.button }), hover_bg: .Some(if !usable { if is_on { t.accent } else { t.button } } else if is_on { t.accent_hover } else { t.button_hover }), radius: 12.0 })
+    let hover = if usable && is_on { t.accent_hover } else if is_on { t.accent } else if usable { t.selected } else { t.field }
+    let edge = if is_on && usable { ui.Color.clear() } else if usable { t.control_line } else { t.card_line }
+    let track = v.style(ui.Style { bg: .Some(if is_on && usable { t.accent } else { t.field }), hover_bg: .Some(if is_on && !usable { t.field } else { hover }), border: .Some(edge), border_w: 1.0, radius: 12.0 })
     v.stack(key, ui.Box { w: .Fixed(48.0), h: .Fixed(24.0), style: track }) { mut v =>
         if usable { v.on_click(move action) }
         v.describe_label("${name}: ${if is_on { "on" } else { "off" }}${if usable { "" } else { ", not available" }}")
-        let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(if is_on { 27.0 } else { 3.0 }, 3.0, 18.0, 18.0), fill: rgb(0xffffff), radius: 9.0 })
+        let knob = if !usable { t.faint } else if is_on { t.on_accent } else { t.dim }
+        let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(if is_on { 27.0 } else { 3.0 }, 3.0, 18.0, 18.0), fill: knob, radius: 9.0 })
     }
 }
 
-const SLIDER_W: f32 = 200.0
+pub const PICK_W: f32 = 200.0
+
+/// A box with the chosen value. A press opens its list, which `pick_list` draws over the page.
+pub fn pick_box(s: AppState, mut v: ui.View<Action>, key: str, name: str, shown: str, usable: bool, t: Chrome) {
+    let open = s.options.drop.key == key && !key.is_empty()
+    let style = v.style(ui.Style { bg: .Some(t.selected), hover_bg: .Some(if usable { ui.Color.mix_srgb(t.selected, t.ink, 0.04) } else { t.selected }), border: .Some(if open { t.accent } else { ui.Color.mix_srgb(t.selected, t.ink, 0.06) }), border_w: 1.0, radius: 4.0, pad: ui.Insets.xy(12.0, 0.0) })
+    v.row("pick", ui.Box { w: .Fixed(PICK_W), h: .Fixed(32.0), style, align: .Center, gap: 8.0 }) { mut v =>
+        if usable {
+            v.on_input_masked(ui.InputMask.of(.Down).with(.Key), |move event| {
+                let at = Drop { key: key.clone(), x: event.rect.x, y: event.rect.y, w: event.rect.w, h: event.rect.h }
+                match event.kind { .Down { .. } | .Key { key: .Enter | .Space, .. } => .Send(.Options(.Drop(at))), _ => .Pass }
+            })
+        }
+        v.describe_label("${name}: ${shown}")
+        line_text(mut v, "name", clip_text(shown, 26), .Fill, if usable { t.ink } else { t.faint }, 14.0, FACE_REGULAR, 18.0)
+        icon(mut v, "caret", if open { .ChevronUp } else { .ChevronDown }, 16.0, if usable { t.dim } else { t.faint })
+    }
+}
+
+/// The list of the open box, under it, or over it where the window ends.
+pub fn pick_list(s: AppState, t: Chrome, mut v: ui.View<Action>) {
+    let at = s.options.drop
+    if at.key.is_empty() { return }
+    for card in cards(s, s.options.section) {
+        for entry in card.entries {
+            if entry.key != at.key { continue }
+            let .Choice(options) = entry.kind else { return }
+            let layer = v.style(ui.Style { overlay: true })
+            v.stack("pick-layer", ui.Box { h: .Fill, style: layer }) { mut v =>
+                backdrop(mut v, 0.0, .Options(.Drop(Drop {})))
+                let tall = std.num.min(320.0, options.len().to_f32() * 34.0 + 10.0)
+                let below = at.y + at.h + 4.0
+                let top = if below + tall > v.vp().h - 8.0 { std.num.max(8.0, at.y - 4.0 - tall) } else { below }
+                let place = v.style(ui.Style { blocks_input: false, pad: ui.Insets { left: at.x, top } })
+                v.col("pick-place", ui.Box { h: .Fill, style: place }) { mut v =>
+                    let panel = v.style(ui.Style { overlay: true, bg: .Some(t.menu), border: .Some(t.edge), border_w: 1.0, radius: 8.0, pad: ui.Insets.all(6.0), clip_children: true, shadow_blur: 24.0, shadow_dy: 8.0, shadow_alpha: 0.5 })
+                    v.scroll("pick-list", ui.Box { w: .Fixed(at.w), h: .Fixed(tall + 2.0), style: panel }) { mut v =>
+                        v.col("pick-rows", ui.Box { gap: 2.0 }) { mut v =>
+                            let value = preference(s, entry.key, entry.initial)
+                            for i in 0..options.len() { pick_row(mut v, "option-${i}", options[i].1, options[i].0 == value, t, .Pref(entry.key.clone(), options[i].0.clone())) }
+                        }
+                    }
+                }
+            }
+            return
+        }
+    }
+}
+
+fn pick_row(mut v: ui.View<Action>, key: str, name: str, chosen: bool, t: Chrome, move action: Action) {
+    let style = v.style(ui.Style { bg: .Some(ui.Color.clear()), hover_bg: .Some(t.selected), radius: 4.0, pad: ui.Insets.xy(8.0, 0.0) })
+    v.row(key, ui.Box { h: .Fixed(32.0), style, align: .Center, gap: 8.0 }) { mut v =>
+        v.on_click(move action)
+        v.describe_label("${name}${if chosen { ", chosen" } else { "" }}")
+        if chosen { icon(mut v, "mark", .Check, 18.0, t.link) }
+        line_text(mut v, "name", name, .Fill, t.ink, 14.0, if is_cjk(name) { FACE_CJK } else if chosen { FACE_BOLD } else { FACE_MEDIUM }, 18.0)
+    }
+}
+
+/// The first letter tells the script: the CJK blocks take three bytes and start at E3.
+fn is_cjk(name: str) -> bool { name.len() > 2 && name.byte(0) >= 0xE3 && name.byte(0) <= 0xED }
+
+const SLIDER_W: f32 = 180.0
 
 pub fn stepped(at: f32, low: i64, high: i64, step: i64) -> i64 {
     let share = std.num.clamp(at, 0.0, 1.0)
@@ -45,12 +129,11 @@ pub fn stepped(at: f32, low: i64, high: i64, step: i64) -> i64 {
 
 fn slider_bar(mut v: ui.View<Action>, key: str, name: str, value: i64, low: i64, high: i64, step: i64, unit: str, usable: bool, t: Chrome, send: |i64| -> Action) {
     let share = std.num.clamp((value - low).to_f32() / std.num.max(1i64, high - low).to_f32(), 0.0, 1.0)
-    line_text(mut v, "value", "${value}${unit}", .Hug, t.dim, 13.0, FACE_MEDIUM, 18.0)
     let clear = v.style(ui.Style { bg: .Some(ui.Color.clear()) })
     v.stack(key, ui.Box { w: .Fixed(SLIDER_W), h: .Fixed(24.0), style: clear }) { mut v =>
         let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(0.0, 10.0, SLIDER_W, 4.0), fill: t.button, radius: 2.0 })
-        let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(0.0, 10.0, SLIDER_W * share, 4.0), fill: t.accent, radius: 2.0 })
-        let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new((SLIDER_W - 16.0) * share, 4.0, 16.0, 16.0), fill: rgb(0xffffff), radius: 8.0 })
+        let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(0.0, 10.0, SLIDER_W * share, 4.0), fill: if usable { t.accent } else { t.button }, radius: 2.0 })
+        let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new((SLIDER_W - 14.0) * share, 5.0, 14.0, 14.0), fill: if usable { t.ink } else { t.faint }, radius: 7.0 })
         v.describe_label("${name}: ${value}${unit}")
         if usable {
             v.on_drag(|event| {
@@ -60,66 +143,37 @@ fn slider_bar(mut v: ui.View<Action>, key: str, name: str, value: i64, low: i64,
             })
         }
     }
+    line_text(mut v, "value", "${value}${unit}", .Fixed(52.0), if usable { t.ink } else { t.muted }, 13.0, FACE_MEDIUM, 18.0)
 }
 
 /// A setting of the catalog.
 pub fn entry_row(s: AppState, entry: Entry, place: str, first: bool, t: Chrome, mut v: ui.View<Action>) {
     let usable = entry.off.is_empty()
     let value = if entry.key.is_empty() { entry.initial.clone() } else { preference(s, entry.key, entry.initial) }
+    let found = !s.options.found.is_empty() && s.options.found == entry.name
     match entry.kind {
-        .Switch => form_row(mut v, place, entry.name, entry.hint, entry.off, first, t) { mut v =>
+        .Switch => {
             let is_on = value == "1"
             let action: Action = if entry.key == "autostart" { .Options(.Autostart) } else { .Pref(entry.key.clone(), if is_on { "0" } else { "1" }) }
-            toggle(mut v, "switch", entry.name, is_on, usable, t, action)
+            form_line(mut v, place, entry.name, entry.hint, entry.off, first, found, if usable { .Some(action.clone()) } else { .None }, t) { mut v => toggle(mut v, "switch", entry.name, is_on, usable, t, action.clone()) }
         }
-        .Range { low, high, step, unit } => form_row(mut v, place, entry.name, entry.hint, entry.off, first, t) { mut v =>
+        .Range { low, high, step, unit } => form_line(mut v, place, entry.name, entry.hint, entry.off, first, found, .None, t) { mut v =>
             let number = std.num.parse_i64(value) catch { _ => low }
             slider_bar(mut v, "slider", entry.name, number, low, high, step, unit, usable, t, |next| .Pref(entry.key.clone(), "${next}"))
         }
-        .Press(text, action) => form_row(mut v, place, entry.name, entry.hint, entry.off, first, t) { mut v => push_button(mut v, "press", text, .Plain, .Hug, 32.0, .None, usable, t, action.clone()) }
-        .Note => form_row(mut v, place, entry.name, entry.hint, entry.off, first, t) { mut v => v.spacer("none", .Fixed(1.0), .Fixed(1.0)) }
-        .Text(hint) => form_row(mut v, place, entry.name, entry.hint, entry.off, first, t) { mut v => small_field(mut v, "field", hint, value, 200.0, t, |move text| .Pref(entry.key.clone(), move text)) }
-        .Choice(options) => {
-            if options.len() == 1 { form_row(mut v, place, entry.name, entry.hint, entry.off, first, t) { mut v => line_text(mut v, "only", options[0].1, .Hug, t.muted, 14.0, FACE_REGULAR, 18.0) }; return }
-            if !first { rule(mut v, "rule-${place}", t) }
-            let style = v.style(ui.Style { pad: ui.Insets.xy(16.0, 12.0) })
-            v.col("row-${place}", ui.Box { style, gap: 8.0 }) { mut v =>
-                line_text(mut v, "name", entry.name, .Fill, t.ink, 15.0, FACE_MEDIUM, 20.0)
-                if !entry.hint.is_empty() { body_text(mut v, "hint", entry.hint, t.muted, 13.0, 17.0) }
-                if !usable { body_text(mut v, "why", entry.off, t.muted, 13.0, 17.0) }
-                let dim = v.style(ui.Style { opacity: if usable { 1.0 } else { 0.4 } })
-                v.col("choices", ui.Box { style: dim, gap: 2.0 }) { mut v =>
-                    let names: Vec<str> = []
-                    let chosen: u64 = 0
-                    for i in 0..options.len() { names.push(options[i].1.clone()); if options[i].0 == value { chosen = i } }
-                    if options.len() <= 3 && usable { segments(mut v, "segments", names, chosen, t, |i| .Pref(entry.key.clone(), options[i].0.clone())); return }
-                    for i in 0..options.len() {
-                        let act: Action = .Pref(entry.key.clone(), options[i].0.clone())
-                        radio_row(mut v, "option-${i}", names[i], i == chosen, usable, t, act)
-                    }
-                }
-            }
+        .Press(text, action) => form_line(mut v, place, entry.name, entry.hint, entry.off, first, found, .None, t) { mut v => push_button(mut v, "press", text, .Plain, .Hug, 28.0, .None, usable, t, action.clone()) }
+        .Note => form_line(mut v, place, entry.name, entry.hint, entry.off, first, found, .None, t) { mut v => v.spacer("none", .Fixed(1.0), .Fixed(1.0)) }
+        .Text(hint) => form_line(mut v, place, entry.name, entry.hint, entry.off, first, found, .None, t) { mut v => small_field(mut v, "field", hint, value, PICK_W, t, |move text| .Pref(entry.key.clone(), move text)) }
+        .Choice(options) => form_line(mut v, place, entry.name, entry.hint, entry.off, first, found, .None, t) { mut v =>
+            let shown = ""
+            for (id, name) in options { if id == value { shown = name.clone() } }
+            pick_box(s, mut v, entry.key, entry.name, shown, usable, t)
         }
-    }
-}
-
-fn radio_row(mut v: ui.View<Action>, key: str, name: str, chosen: bool, usable: bool, t: Chrome, move action: Action) {
-    let style = v.style(ui.Style { bg: .Some(ui.Color.clear()), hover_bg: .Some(if usable { t.row_hover } else { ui.Color.clear() }), radius: 6.0, pad: ui.Insets.xy(10.0, 0.0) })
-    v.row(key, ui.Box { h: .Fixed(36.0), style, align: .Center, gap: 10.0 }) { mut v =>
-        if usable { v.on_click(move action) }
-        v.describe_label("${name}${if chosen { ", chosen" } else { "" }}")
-        let ring = v.style(ui.Style { border: .Some(if chosen { t.accent } else { t.muted }), border_w: 2.0, radius: 10.0 })
-        v.stack("ring", ui.Box { w: .Fixed(20.0), h: .Fixed(20.0), style: ring }) { mut v =>
-            if chosen { let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(5.0, 5.0, 10.0, 10.0), fill: t.accent, radius: 5.0 }) }
-        }
-        // The first letter tells the script: the CJK blocks take three bytes and start at E3.
-        let cjk = name.len() > 2 && name.byte(0) >= 0xE3 && name.byte(0) <= 0xED
-        line_text(mut v, "name", name, .Fill, t.ink, 15.0, if cjk { FACE_CJK } else { FACE_REGULAR }, 20.0)
     }
 }
 
 pub fn small_field(mut v: ui.View<Action>, key: str, hint: str, value: str, w: f32, t: Chrome, send: |move str| -> Action) {
-    let frame = v.style(ui.Style { bg: .Some(t.input), border: .Some(t.field_line), border_w: 1.0, radius: 6.0, pad: ui.Insets.xy(10.0, 0.0) })
+    let frame = v.style(ui.Style { bg: .Some(t.input), radius: 6.0, pad: ui.Insets.xy(12.0, 0.0) })
     v.row("${key}-box", ui.Box { w: .Fixed(w), h: .Fixed(36.0), style: frame, align: .Center }) { mut v => v.field(key, hint, value, bare_field(mut v, t, value.is_empty(), 14.0, 32.0), send) }
 }
 

@@ -106,6 +106,8 @@ pub struct AppState {
     pub tip_y: f32 = 0.0,
     /// Last message of each direct conversation.
     pub previews: Map<i64, str> = Map.new(),
+    /// Id of the message in each preview, which says when it came.
+    pub previewed: Map<i64, i64> = Map.new(),
     pub total: i64 = 0,
     pub cache_start: i64 = 0,
     pub revisions: u64 = 0,

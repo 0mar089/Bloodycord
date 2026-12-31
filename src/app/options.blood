@@ -27,11 +27,19 @@ pub struct Options {
     pub page: str = "",
     /// Theme page: installed ones or the own palette.
     pub theme_tab: u64 = 0,
+    /// The setting that a search led to.
+    pub found: str = "",
+    /// The box whose list is open, and where it is in the window.
+    pub drop: Drop = Drop {},
 }
+
+pub struct Drop { pub key: str = "", pub x: f32 = 0.0, pub y: f32 = 0.0, pub w: f32 = 0.0, pub h: f32 = 0.0 }
 
 pub enum OptionAct {
     Filter(str), Record(u64), StopRecord, Pressed(ui.KeyIn, ui.Mods), ResetKey(u64), Links, ShowLink(str, str, bool), DropLink(str, str), AddLink(str), DropGrant(str),
-    ThemeTab(u64), Autostart, SignOut, TestNotice,
+    ThemeTab(u64), Autostart, SignOut, TestNotice, Drop(Drop), Jump(Section, str),
+    /// Puts a card's settings back, by the card's title.
+    ResetCard(str),
 }
 
 /// Switches that are on until somebody turns them off.
@@ -62,6 +70,8 @@ pub fn open_section(mut s: AppState, section: Section) {
     s.options.recording = .None
     s.options.record_note = ""
     s.options.sure = ""
+    s.options.found = ""
+    s.options.drop = Drop {}
     if section == .ConnectedApps { ask_links(mut s) }
 }
 
@@ -108,6 +118,14 @@ pub fn change_options(mut s: AppState, move act: OptionAct) needs { sql.Db, std.
         .AddLink(kind) => ask_change(mut s, "add:${kind}", false, .LinkPage(kind.clone()))
         .DropGrant(id) => ask_change(mut s, "grant:${id}", true, .DropGrant(id.clone()))
         .ThemeTab(tab) => s.options.theme_tab = tab
+        .Drop(at) => s.options.drop = if at.key == s.options.drop.key { Drop {} } else { at.clone() }
+        .Jump(section, name) => { open_section(mut s, section); if s.options.section == section { s.options.found = name.clone() } }
+        .ResetCard(title) => {
+            for card in cards(s, s.options.section) {
+                if card.title != title { continue }
+                for entry in card.entries { if resets(s, entry) { save_pref(mut s, entry.key, entry.initial.clone())? } }
+            }
+        }
         .SignOut => { if s.options.sure == "sign-out" { s.options.sure = ""; s.panel = .Chat; s.outbox.push(.SignOut) } else { s.options.sure = "sign-out" } }
         .TestNotice => { if !bloodycord.notify.send("Bloodycord", "Notifications work.") { s.info = "Your desktop didn't take the notification. It needs notify-send, from libnotify." } }
         .Autostart => {
@@ -117,3 +135,6 @@ pub fn change_options(mut s: AppState, move act: OptionAct) needs { sql.Db, std.
         }
     }
 }
+
+/// Whether a card's Reset would change this setting. Starting with the computer writes a file, so it stays.
+pub fn resets(s: AppState, entry: Entry) -> bool { !entry.key.is_empty() && entry.key != "autostart" && entry.off.is_empty() && preference(s, entry.key, entry.initial) != entry.initial }

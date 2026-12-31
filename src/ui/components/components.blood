@@ -41,6 +41,11 @@ pub struct Chrome {
     pub edge: ui.Color,
     pub outline: ui.Color,
     pub field_line: ui.Color,
+    /// Hairlines and the outline of an unlit switch on the raised ground of a settings card.
+    pub card_line: ui.Color,
+    pub control_line: ui.Color,
+    /// Ground of an unlit switch.
+    pub field: ui.Color,
     pub menu: ui.Color,
     pub spine: ui.Color,
     pub ink: ui.Color,
@@ -99,6 +104,9 @@ pub fn chrome(s: AppState) -> Chrome {
         edge: ui.Color.mix_srgb(base, ink, 0.13),
         outline: ui.Color.mix_srgb(panel, ink, 0.08),
         field_line: ui.Color.mix_srgb(base, ink, 0.1),
+        card_line: ui.Color.mix_srgb(raised, ink, 0.1),
+        control_line: ui.Color.mix_srgb(raised, ink, 0.36),
+        field: panel,
         menu: raised,
         spine: ui.Color.mix_srgb(base, ink, 0.3),
         ink, dim, muted, faint: ui.Color.mix_srgb(base, ink, 0.4),
@@ -143,6 +151,9 @@ fn exact_roles(mut c: Chrome, r: Roles, contrast: bool) {
     c.edge = rgb(r.edge)
     c.outline = rgb(r.outline)
     c.field_line = rgb(r.outline_field)
+    c.card_line = if r.line == r.raised { ui.Color.mix_srgb(rgb(r.raised), rgb(r.text), 0.1) } else { rgb(r.line) }
+    c.control_line = ui.Color.mix_srgb(rgb(r.raised), rgb(r.text), 0.36)
+    c.field = rgb(r.field)
     c.menu = ui.Color.mix_srgb(rgb(r.raised), white, 0.02)
     c.spine = rgb(r.reply_spine)
     c.ink = rgb(r.text)

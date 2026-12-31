@@ -11,6 +11,16 @@ Bloodycord ports parts of its interface from Rust to Blood, starting from commit
 | Bloodycord file | Yapfast files |
 | --- | --- |
 | `tools/yapfast/seat-weston13.c` | `testing/display/seat.c` |
+| `assets/icons/*.svg` | `assets/icons/ui/*.svg` |
+| `src/ui/components/controls.blood` | `crates/yapfast-iced-kit/src/{controls,form}.rs` |
+| `src/ui/settings.blood` | `crates/yapfast-iced/src/settings/mod.rs`, `crates/yapfast-iced-kit/src/sheet.rs` |
+| `src/ui/settings_form.blood` | `crates/yapfast-iced-kit/src/form.rs` |
+| `src/ui/account.blood` | `crates/yapfast-iced/src/{account,status}.rs` |
+| `src/ui/status.blood` | `crates/yapfast-iced/src/{status,dialogs}.rs` |
+| `src/ui/friends.blood` | `crates/yapfast-iced/src/friends/mod.rs` |
+| `src/ui/active_now.blood` | `crates/yapfast-iced/src/active_now.rs` |
+| `src/ui/requests.blood` | `crates/yapfast-iced/src/friends/requests.rs` |
+| `src/ui/shell.blood` (home sidebar) | `crates/yapfast-iced/src/sidebar/{top,channels,dms}.rs` |
 
 ## Other components
 
@@ -19,7 +29,8 @@ Bloodycord ports parts of its interface from Rust to Blood, starting from commit
 - The optional Linux GPU build links a system-installed `wgpu-native` v29 library. The repository does not vendor that binary or its headers. The `.deb` built by `scripts/package-deb.sh` does include the library, with its MIT license from `packaging/wgpu-native-LICENSE`. Consult the license and notices accompanying the chosen upstream distribution. [wgpu-native v29.0.1.1](https://github.com/gfx-rs/wgpu-native/tree/v29.0.1.1)
 - The portable package built by `scripts/package-portable.sh` also includes unmodified Ubuntu libraries (such as OpenSSL, HarfBuzz, FreeType, Fontconfig, GLib and libsecret) and `secret-tool`. Several are LGPL and stay as separate, replaceable files. Each license is in the package's `licenses` folder, and `licenses/packages.txt` names the exact source packages, available from [Ubuntu](https://launchpad.net/ubuntu).
 - The AppImage starts with the [AppImage type 2 runtime](https://github.com/AppImage/type2-runtime) 20251108. License: MIT, with the notices of its own components, in `packaging/portable/type2-runtime-LICENSE`.
-- The outlined icons in `assets/fonts/BloodycordIcons.ttf` come from [Lucide](https://lucide.dev) 1.97.0. The license is below. The filled ones were drawn for Bloodycord.
+- The icons in `assets/icons`, drawn into `assets/fonts/BloodycordIcons.ttf`, come from Yapfast's repository. Most are from [Solar](https://www.figma.com/community/file/1166831539721848736) by 480 Design, some of them adapted, under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The arrows, check, chevrons, `x`, `forward` and `reply` are from [Lucide](https://lucide.dev), with the license below. Bold, italic and strikethrough are Google's Material Symbols, under the [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0). The rest were drawn for Yapfast, under its GPL. Yapfast's own list is in its `docs/third-party/icons.md`. The font's conversion to outlines is the only change made here.
+- The outlined icons listed in `scripts/build-fonts.py` come from Lucide 1.97.0 too. The filled ones there were drawn for Bloodycord.
 - [DM Sans](https://github.com/googlefonts/dm-fonts) is embedded in the program, cut into one file per weight. License: OFL 1.1, in `packaging/licenses/DM-Sans-OFL.txt`.
 - The emoji pictures in `assets/emoji/twemoji.pack` are the 72 px images of [Twemoji](https://github.com/jdecked/twemoji), copyright Twitter, Inc. and other contributors, unmodified and packed into one file. License: [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), in `packaging/licenses/Twemoji-CC-BY-4.0.txt`.
 - The emoji names in `src/ui/emoji_data.blood` come from [Emojibase](https://github.com/milesj/emojibase), as shipped with GTK. License: MIT, in `packaging/licenses/Emojibase-MIT.txt`.

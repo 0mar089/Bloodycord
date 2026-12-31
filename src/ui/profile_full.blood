@@ -57,15 +57,15 @@ fn full_person(s: AppState, id: i64, found: Option<bloodycord.discord.Profile>, 
     v.col("full-body", ui.Box { style: inner, gap: 16.0 }) { mut v =>
         profile_names(s, id, name, found, 22.0, w - 48.0, t, mut v)
         v.row("full-actions", ui.Box { h: .Fixed(32.0), gap: 8.0, align: .Center }) { mut v =>
-            if own { push_button(mut v, "edit", "Edit Profile", .Primary, .Hug, 32.0, .Some(.Edit), true, t, .Settings(.Profiles)) }
+            if own { push_button(mut v, "edit", "Edit Profile", .Primary, .Hug, 36.0, .Some(.Edit), true, t, .Settings(.Profiles)) }
             else {
                 let relation = relation_of(s, id)
                 let busy = s.people.busy.contains(id)
                 match relation {
-                    1 => push_button(mut v, "friends", "Friends", .Plain, .Hug, 32.0, .Some(.UserCheck), !busy, t, .Person(.Menu))
-                    2 => push_button(mut v, "unblock", if busy { "Unblocking…" } else { "Unblock" }, .Plain, .Hug, 32.0, .None, !busy, t, .People(.Change(id, .Remove)))
+                    1 => push_button(mut v, "friends", "Friends", .Plain, .Hug, 36.0, .Some(.UserCheck), !busy, t, .Person(.Menu))
+                    2 => push_button(mut v, "unblock", if busy { "Unblocking…" } else { "Unblock" }, .Plain, .Hug, 36.0, .None, !busy, t, .People(.Change(id, .Remove)))
                     _ => if friend_offer(relation) is .Some((which, text, act)) {
-                        push_button(mut v, "offer", text, if act is .Some(_) { .Primary } else { .Plain }, .Hug, 32.0, .Some(which), !busy && act is .Some(_), t, .People(.Change(id, act ?? .Request)))
+                        push_button(mut v, "offer", text, if act is .Some(_) { .Primary } else { .Plain }, .Hug, 36.0, .Some(which), !busy && act is .Some(_), t, .People(.Change(id, act ?? .Request)))
                     }
                 }
                 if relation != 2 && (linked(s) || direct_with(s, id) != 0) { round_button(mut v, "message", .Message, 32.0, 18.0, "Message", t.button, t.button_hover, t.ink, true, message_person(id, s)) }

@@ -373,6 +373,7 @@ fn change(mut s: AppState, move msg: Action, mut cmds: ui.Cmds<Action>) needs { 
             if section == .Advanced { sample_metrics(mut s); cmds.after(std.time.millis(1100), .Refresh) }
         }
         .Pref(key, value) => {
+            s.options.drop = Drop {}
             if key == "dismiss_notice" { s.info = ""; return }
             if key == "folder-name" && value.is_empty() {
                 let ids: Vec<i64> = []
@@ -483,7 +484,7 @@ fn change(mut s: AppState, move msg: Action, mut cmds: ui.Cmds<Action>) needs { 
             open_note(mut s)
             cmds.focus(ui.key("root").child("note-layer").child("place").child("dialog").child("note-box").child("note-text"))
         }
-        .NoteReset => { s.note_text = ""; s.note_emoji = "" }
+        .NoteNoEmoji => s.note_emoji = ""
         .NoteDrop => save_note(mut s, "")?
         .NoteText(text) => s.note_text = move text
         .NoteClear(minutes) => s.note_clear = minutes

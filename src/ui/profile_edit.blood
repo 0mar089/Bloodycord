@@ -10,7 +10,7 @@ fn profiles_page(s: AppState, t: Chrome, mut v: ui.View<Action>) {
     }
     if !e.ready {
         let failed = s.profiles.failed.lookup(profile_key(s, 1, e.server)) ?? ""
-        if !failed.is_empty() { warning_line(mut v, "failed", "Couldn't load your profile. ${failed}", t); push_button(mut v, "retry", "Try Again", .Plain, .Hug, 32.0, .Some(.Refresh), true, t, .Editor(.Server(e.server))) }
+        if !failed.is_empty() { warning_line(mut v, "failed", "Couldn't load your profile. ${failed}", t); push_button(mut v, "retry", "Try Again", .Plain, .Hug, 36.0, .Some(.Refresh), true, t, .Editor(.Server(e.server))) }
         else if !s.online { warning_line(mut v, "offline", "Offline. Your profile can be edited when Discord answers again.", t) }
         else { line_text(mut v, "wait", "Loading your profile…", .Fill, t.muted, 14.0, FACE_REGULAR, 18.0) }
         return
@@ -36,8 +36,8 @@ pub fn bio_line_id(s: AppState, line: u64) -> ui.Id {
 /// Main profile, or the one for a server. The open server comes first, because that is the one people mean.
 fn server_choice(s: AppState, t: Chrome, mut v: ui.View<Action>) {
     v.row("profile-kinds", ui.Box { gap: 8.0, align: .Center }) { mut v =>
-        push_button(mut v, "main", "Main Profile", if s.editor.server == 0 { .Primary } else { .Plain }, .Hug, 32.0, .None, !s.editor.busy, t, .Editor(.Server(0)))
-        push_button(mut v, "servers", "Server Profiles", if s.editor.server != 0 { .Primary } else { .Plain }, .Hug, 32.0, .None, !s.editor.busy && !s.servers.is_empty(), t, .Editor(.Server(if s.editor.server != 0 { s.editor.server } else if s.server > 0 { s.server } else { first_server(s) })))
+        push_button(mut v, "main", "Main Profile", if s.editor.server == 0 { .Primary } else { .Plain }, .Hug, 36.0, .None, !s.editor.busy, t, .Editor(.Server(0)))
+        push_button(mut v, "servers", "Server Profiles", if s.editor.server != 0 { .Primary } else { .Plain }, .Hug, 36.0, .None, !s.editor.busy && !s.servers.is_empty(), t, .Editor(.Server(if s.editor.server != 0 { s.editor.server } else if s.server > 0 { s.server } else { first_server(s) })))
     }
     if s.editor.server == 0 { return }
     let ground = v.style(ui.Style { bg: .Some(t.panel), border: .Some(t.edge), border_w: 1.0, radius: 8.0, pad: ui.Insets.all(6.0) })
@@ -92,14 +92,14 @@ fn profile_fields(s: AppState, t: Chrome, mut v: ui.View<Action>) {
     }
     edit_part(mut v, "avatar-part", "Avatar", if styled { "PNG, JPEG, WebP or GIF, up to 10 MB." } else { "PNG, JPEG or WebP, up to 10 MB. Moving avatars need Nitro." }, t) { mut v =>
         v.row("avatar-buttons", ui.Box { gap: 8.0, align: .Center }) { mut v =>
-            push_button(mut v, "change", "Change Avatar", .Primary, .Hug, 32.0, .None, rest && !e.busy, t, .Editor(.Choose(1)))
-            if !edited_avatar(s).is_empty() { push_button(mut v, "remove", "Remove", .Ghost, .Hug, 32.0, .None, rest && !e.busy, t, .Editor(.Clear(1))) }
+            push_button(mut v, "change", "Change Avatar", .Primary, .Hug, 36.0, .None, rest && !e.busy, t, .Editor(.Choose(1)))
+            if !edited_avatar(s).is_empty() { push_button(mut v, "remove", "Remove", .Ghost, .Hug, 36.0, .None, rest && !e.busy, t, .Editor(.Clear(1))) }
         }
     }
     edit_part(mut v, "banner-part", "Banner", if styled { "" } else { "Discord keeps banner pictures for accounts with Nitro." }, t) { mut v =>
         v.row("banner-buttons", ui.Box { gap: 8.0, align: .Center }) { mut v =>
-            push_button(mut v, "change", "Change Banner", .Primary, .Hug, 32.0, .None, styled && !e.busy, t, .Editor(.Choose(2)))
-            if !edited_banner(s).is_empty() { push_button(mut v, "remove", "Remove", .Ghost, .Hug, 32.0, .None, styled && !e.busy, t, .Editor(.Clear(2))) }
+            push_button(mut v, "change", "Change Banner", .Primary, .Hug, 36.0, .None, styled && !e.busy, t, .Editor(.Choose(2)))
+            if !edited_banner(s).is_empty() { push_button(mut v, "remove", "Remove", .Ghost, .Hug, 36.0, .None, styled && !e.busy, t, .Editor(.Clear(2))) }
             if main {
                 let dot = v.style(ui.Style { bg: .Some(if parse_hex(e.color) is .Some(color) { rgb(color) } else { t.button }), border: .Some(t.edge), border_w: 1.0, radius: 8.0 })
                 v.rect("color-sample", ui.Box { w: .Fixed(28.0), h: .Fixed(28.0), style: dot })
@@ -131,7 +131,7 @@ fn profile_fields(s: AppState, t: Chrome, mut v: ui.View<Action>) {
             line_text(mut v, "count", "${count}/${BIO_MOST}", .Fill, if over { red } else { t.muted }, 12.0, FACE_REGULAR, 16.0)
         }
     }
-    if main { edit_part(mut v, "effects-part", "Decorations, effects and theme colors", "Discord doesn't document how to change these, and Bloodycord doesn't draw them. Use the official client.", t) { mut v => push_button(mut v, "none", "Not Available", .Plain, .Hug, 32.0, .None, false, t, .Close) } }
+    if main { edit_part(mut v, "effects-part", "Decorations, effects and theme colors", "Discord doesn't document how to change these, and Bloodycord doesn't draw them. Use the official client.", t) { mut v => push_button(mut v, "none", "Not Available", .Plain, .Hug, 36.0, .None, false, t, .Close) } }
 }
 
 /// Picture that the avatar will have after saving.
@@ -205,8 +205,8 @@ fn unsaved_bar(s: AppState, t: Chrome, mut v: ui.View<Action>) {
         v.row("unsaved", ui.Box { max_w: 700.0, h: .Fixed(60.0), style: card, align: .Center, gap: 8.0 }) { mut v =>
             let text = if !e.error.is_empty() { e.error.clone() } else if e.nudged { "Save or undo your changes first. Close again to leave them." } else { "You have changes that aren't saved." }
             line_text(mut v, "text", clip_text(text, 84), .Fill, if e.error.is_empty() { t.ink } else { red }, 14.0, FACE_MEDIUM, 18.0)
-            push_button(mut v, "undo", "Undo", .Ghost, .Hug, 32.0, .None, !e.busy, t, .Editor(.Undo))
-            push_button(mut v, "save", if e.busy { "Saving…" } else { "Save Changes" }, .Primary, .Hug, 32.0, .None, !e.busy, t, .Editor(.Save))
+            push_button(mut v, "undo", "Undo", .Ghost, .Hug, 36.0, .None, !e.busy, t, .Editor(.Undo))
+            push_button(mut v, "save", if e.busy { "Saving…" } else { "Save Changes" }, .Primary, .Hug, 36.0, .None, !e.busy, t, .Editor(.Save))
         }
     }
 }

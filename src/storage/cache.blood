@@ -91,12 +91,14 @@ pub fn mark_read(mut s: AppState, id: i64) needs { sql.Db } fails { sql.Error } 
 }
 
 @derive(sql.Row)
-priv struct Preview { id: i64, content: str }
+priv struct Preview { id: i64, message: i64, content: str }
 
 fn load_previews(mut s: AppState) needs { sql.Db } fails { sql.Error } {
     s.previews = Map.new()
-    for row in sql"SELECT c.id AS id, m.content AS content FROM channels c JOIN messages m ON m.id=(SELECT max(id) FROM messages WHERE channel_id=c.id) WHERE c.server_id=-1".query_as<Preview>()? {
+    s.previewed = Map.new()
+    for row in sql"SELECT c.id AS id, m.id AS message, m.content AS content FROM channels c JOIN messages m ON m.id=(SELECT max(id) FROM messages WHERE channel_id=c.id) WHERE c.server_id=-1".query_as<Preview>()? {
         s.previews.insert(row.id, row.content.clone())
+        s.previewed.insert(row.id, row.message)
     }
 }
 
@@ -155,6 +157,7 @@ pub fn read_window(mut s: AppState, position: i64, invalidate: bool) needs { sql
     }
     if channel_is_direct(s, channel) && s.cache_start + s.rows.len().to_i64() >= s.total && !s.rows.is_empty() {
         s.previews.insert(channel, s.rows[s.rows.len() - 1].content.clone())
+        s.previewed.insert(channel, s.rows[s.rows.len() - 1].id)
     }
     s.revisions += 1
 }

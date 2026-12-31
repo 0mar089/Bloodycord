@@ -20,6 +20,7 @@
 - Linked accounts and authorized apps: list, show on the profile, unlink and remove access.
 - What needs something Bloodycord doesn't have (audio, plugins, updates, tray) is disabled and explains what is missing.
 - Discord may ask for a CAPTCHA when adding somebody. Bloodycord doesn't solve it: it says to do it in the official client.
+- The settings window, the account menu, the custom status dialog, the friends and requests screens and the home sidebar are now ported from Yapfast, with its icons, and were compared side by side with it at 1280×800. New with them: friends' activity in an "Active Now" column, a box that filters conversations, one row for a person's friend request and message, and settings that can be reset card by card. Tested with made-up accounts only.
 
 Tested with sample data, a local server that imitates Discord, and the window on a virtual screen. **Not tested** with a real Discord account, nor the notifications and the automatic start on a real desktop.
 

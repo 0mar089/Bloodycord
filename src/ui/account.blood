@@ -1,3 +1,4 @@
+/// Ported from Yapfast (yapfast-iced: account.rs, status.rs), GPL-3.0-or-later. See THIRD-PARTY-NOTICES.md.
 /// The bar at the bottom of the rail and sidebar, and what opens from it: the account's card and
 /// the microphone and headphones menus.
 namespace bloodycord
@@ -183,24 +184,18 @@ fn account_view(s: AppState, t: Chrome, mut v: ui.View<Action>) {
                 }
             }
         }
-        let inner = v.style(ui.Style { pad: ui.Insets { left: 16.0, right: 16.0, top: 4.0, bottom: 16.0 } })
+        let inner = v.style(ui.Style { pad: ui.Insets { left: 16.0, right: 16.0, top: 8.0, bottom: 16.0 } })
         v.col("account-body", ui.Box { style: inner, gap: 12.0 }) { mut v =>
-            let handle = shown_handle(s, 1)
             let note = member_note(s, 1)
-            if !handle.is_empty() || !note.is_empty() {
-                v.col("names", ui.Box { gap: 4.0 }) { mut v =>
-                    if !handle.is_empty() { line_text(mut v, "handle", handle, .Fill, t.dim, 14.0, FACE_REGULAR, 18.0) }
-                    if !note.is_empty() { note_line(s, mut v, "note", note, 60, t.dim, 13.0, 18.0) }
-                }
-            }
+            if !note.is_empty() { note_line(s, mut v, "note", note, 60, t.dim, 13.0, 18.0) }
             account_group(mut v, "mine", t) { mut v =>
-                account_row(mut v, "edit-profile", .Edit, "Edit Profile", .None, t, .Settings(.Profiles))
-                rule(mut v, "mine-rule", t)
+                account_row(mut v, "edit-profile", .UserPen, "Edit Profile", .None, t, .Settings(.Profiles))
+                card_rule(mut v, "mine-rule", t)
                 status_choices(s, status, t, mut v)
-                account_row(mut v, "note", .React, if note.is_empty() { "Set a custom status" } else { "Change custom status" }, .None, t, .NoteOpen)
+                account_row(mut v, "note", .Emoji, if note.is_empty() { "Set a custom status" } else { "Change custom status" }, .None, t, .NoteOpen)
             }
             account_group(mut v, "more", t) { mut v =>
-                if linked(s) && !enabled(s, "streamer") { account_row(mut v, "copy-id", .IdCard, "Copy User ID", .None, t, .Copy("${s.me}")) }
+                if linked(s) && !enabled(s, "streamer") { account_row(mut v, "copy-id", .Copy, "Copy User ID", .None, t, .Copy("${s.me}")) }
                 account_row(mut v, "settings", .Settings, "User Settings", .None, t, .Settings(.Account))
             }
         }

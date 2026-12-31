@@ -26,22 +26,22 @@ pub struct Place { pub section: Section, pub name: str, pub mark: Icon }
 pub fn nav_groups() -> Vec<(str, Vec<Place>)> {
     [
         ("Account", [
-            Place { section: .Account, name: "Account", mark: .User }, Place { section: .Profiles, name: "Profiles", mark: .IdCard },
-            Place { section: .Discord, name: "Discord", mark: .Message }, Place { section: .ConnectedApps, name: "Connected Apps", mark: .Link },
-            Place { section: .Games, name: "Games", mark: .Gamepad },
+            Place { section: .Account, name: "My Account", mark: .User }, Place { section: .Profiles, name: "Profiles", mark: .UserPen },
+            Place { section: .Discord, name: "Discord", mark: .Members }, Place { section: .ConnectedApps, name: "Connected Apps", mark: .Link },
+            Place { section: .Games, name: "Game Activity", mark: .Play },
         ]),
         ("Experience", [
-            Place { section: .Voice, name: "Voice & Video", mark: .Mic }, Place { section: .Messages, name: "Messages", mark: .Thread },
+            Place { section: .Voice, name: "Voice & Video", mark: .Mic }, Place { section: .Messages, name: "Messages", mark: .Message },
             Place { section: .Notifications, name: "Notifications", mark: .Bell }, Place { section: .Sounds, name: "Sounds", mark: .Volume },
             Place { section: .Keybinds, name: "Keybinds", mark: .Keyboard }, Place { section: .Accessibility, name: "Accessibility", mark: .Accessibility },
-            Place { section: .LanguageTime, name: "Language & Time", mark: .Globe },
+            Place { section: .LanguageTime, name: "Language & Time", mark: .Clock },
         ]),
         ("Look and feel", [
-            Place { section: .Appearance, name: "Appearance", mark: .Sliders }, Place { section: .Themes, name: "Themes", mark: .Palette },
-            Place { section: .Window, name: "Window", mark: .Monitor }, Place { section: .Streamer, name: "Streamer Mode", mark: .ScreenShare },
+            Place { section: .Appearance, name: "Appearance", mark: .Palette }, Place { section: .Themes, name: "Themes", mark: .Brush },
+            Place { section: .Window, name: "Window", mark: .Monitor }, Place { section: .Streamer, name: "Streamer Mode", mark: .EyeOff },
             Place { section: .Plugins, name: "Plugins", mark: .Puzzle },
         ]),
-        ("System", [Place { section: .Advanced, name: "Advanced", mark: .Settings }, Place { section: .About, name: "About", mark: .Info }]),
+        ("System", [Place { section: .Advanced, name: "Advanced", mark: .Settings }, Place { section: .About, name: "About", mark: .Help }]),
     ]
 }
 
@@ -181,7 +181,7 @@ const PLACES: [(Section, str, str); 12] = [
     (.Keybinds, "Keybinds", "Keyboard shortcuts"), (.Themes, "Themes", "Installed themes"), (.Themes, "Themes", "Own colors"),
 ]
 
-pub struct Hit { pub section: Section, pub card: str, pub name: str }
+pub struct Hit { pub section: Section, pub card: str, pub name: str, pub hint: str = "" }
 
 /// Settings whose name, card, hint or page contains the text.
 pub fn find_settings(s: AppState, text: str) -> Vec<Hit> {
@@ -195,7 +195,7 @@ pub fn find_settings(s: AppState, text: str) -> Vec<Hit> {
             }
             for card in cards(s, place.section) {
                 for entry in card.entries {
-                    if std.text.ascii_lower_str("${place.name} ${card.title} ${entry.name} ${entry.hint}").contains(wanted) { out.push(Hit { section: place.section, card: card.title.clone(), name: entry.name.clone() }) }
+                    if std.text.ascii_lower_str("${place.name} ${card.title} ${entry.name} ${entry.hint}").contains(wanted) { out.push(Hit { section: place.section, card: card.title.clone(), name: entry.name.clone(), hint: if entry.off.is_empty() { entry.hint.clone() } else { entry.off.clone() } }) }
                 }
             }
         }

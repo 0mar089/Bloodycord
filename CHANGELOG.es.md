@@ -20,6 +20,7 @@
 - Cuentas enlazadas y aplicaciones autorizadas: ver, mostrar en el perfil, desvincular y retirar el acceso.
 - Lo que necesita algo que Bloodycord no tiene (audio, plugins, actualizaciones, bandeja) sale desactivado y explica qué falta.
 - Discord puede pedir un CAPTCHA al añadir a alguien. Bloodycord no lo resuelve: indica que se haga en el cliente oficial.
+- La ventana de ajustes, el menú de cuenta, el diálogo de estado, las pantallas de amigos y solicitudes y la barra de inicio están ahora portadas de Yapfast, con sus iconos, y comparadas lado a lado con él a 1280×800. Con ellas llegan la columna «Active Now» con lo que hacen tus amigos, un campo que filtra conversaciones, una sola fila para la solicitud y el mensaje de una persona, y restablecer los ajustes tarjeta a tarjeta. Probado solo con cuentas inventadas.
 
 Probado con datos de prueba, un servidor local que imita a Discord y la ventana en una pantalla virtual. **Sin probar** con una cuenta real de Discord, ni las notificaciones y el inicio automático en un escritorio real.
 

@@ -1,107 +1,130 @@
-/// Friend requests and message requests that wait for an answer.
+/// Ported from Yapfast (yapfast-iced: friends/requests.rs), GPL-3.0-or-later. See THIRD-PARTY-NOTICES.md.
+/// Friend requests and message requests that wait for an answer, a person's on one row, then those
+/// sent, and spam folded away.
 namespace bloodycord
 
 pub fn requests(s: AppState, t: Chrome, mut v: ui.View<Action>) {
     let header = v.style(ui.Style { bg: .Some(t.base), pad: ui.Insets { left: 16.0, right: 16.0 } })
-    v.row("requests-header", ui.Box { h: .Fixed(49.0), style: header, align: .Center, gap: 8.0 }) { mut v =>
+    v.row("requests-header", ui.Box { h: .Fixed(49.0), style: header, align: .Center, gap: 10.0 }) { mut v =>
         icon(mut v, "mark", .Inbox, 22.0, t.channel_read)
         line_text(mut v, "title", "Requests", .Fill, t.ink, 16.0, FACE_SEMIBOLD, 20.0)
-        push_button(mut v, "add", "Add Friend", .Primary, .Hug, 32.0, .None, true, t, .FriendTab(4))
     }
     rule(mut v, "requests-rule", t)
-    let received = people_with(s, [3i64], "")
-    let sent = people_with(s, [4i64], "")
-    let spam = people_with(s, [5i64], "")
-    let letters = waiting_channels(s, 1)
-    let junk = waiting_channels(s, 2)
-    if received.is_empty() && sent.is_empty() && spam.is_empty() && letters.is_empty() && junk.is_empty() {
-        v.col("no-requests", ui.Box { h: .Fill, align: .Center, justify: .Center, gap: 12.0 }) { mut v =>
-            icon(mut v, "mark", .Inbox, 48.0, t.faint)
-            line_text(mut v, "text", "No requests", .Hug, t.muted, 16.0, FACE_SEMIBOLD, 20.0)
-        }
+    let incoming = asking(s, false)
+    let spam = asking(s, true)
+    let sent: Vec<Asking> = []
+    for one in people_with(s, [4i64], "") {
+        let answered = false
+        for row in incoming { if row.person == one.id { answered = true } }
+        for row in spam { if row.person == one.id { answered = true } }
+        if !answered { sent.push(Asking { person: one.id, name: one.name.clone(), relation: 4 }) }
+    }
+    if incoming.is_empty() && sent.is_empty() && spam.is_empty() {
+        empty_screen(mut v, .Inbox, "No requests", "Friend requests and messages from people you don't know show up here.", t) { mut v => () }
         return
     }
     let body = v.style(ui.Style { pad: ui.Insets { left: 16.0, right: 16.0, top: 8.0, bottom: 16.0 } })
     v.scroll("request-list", ui.Box { h: .Fill, style: body }) { mut v =>
         v.col("request-rows", ui.Box { gap: 2.0 }) { mut v =>
-            if !received.is_empty() || !letters.is_empty() {
-                request_title(mut v, "received", "Requests — ${received.len() + letters.len()}", t)
-                for one in received { person_request(s, one, t, mut v) }
-                for one in letters { letter_request(s, one, t, mut v) }
+            if !incoming.is_empty() {
+                request_title(mut v, "received", "REQUESTS — ${incoming.len()}", t)
+                for one in incoming { request_item(s, one, false, t, mut v) }
             }
             if !sent.is_empty() {
-                request_title(mut v, "sent", "Sent — ${sent.len()}", t)
-                for one in sent { person_request(s, one, t, mut v) }
+                request_title(mut v, "sent", "SENT — ${sent.len()}", t)
+                for one in sent { request_item(s, one, false, t, mut v) }
             }
-            if !spam.is_empty() || !junk.is_empty() {
-                let style = list_row_style(mut v, t, false)
-                v.row("spam-title", ui.Box { h: .Fixed(36.0), style, align: .Center, gap: 6.0 }) { mut v =>
+            if !spam.is_empty() {
+                let inset = v.style(ui.Style { pad: ui.Insets.xy(8.0, 0.0) })
+                let hot = v.hover_within(v.scope_id().child("spam-title"))
+                v.row("spam-title", ui.Box { w: .Hug, h: .Fixed(36.0), style: inset, align: .Center, gap: 4.0 }) { mut v =>
                     v.on_click(.People(.Spam))
                     v.describe_label("${if s.people.spam_open { "Hide" } else { "Show" }} likely spam")
+                    line_text(mut v, "name", "SPAM — ${spam.len()}", .Hug, if hot { t.dim } else { t.muted }, 12.0, FACE_BOLD, 16.0)
                     icon(mut v, "mark", if s.people.spam_open { .ChevronDown } else { .ChevronRight }, 14.0, t.muted)
-                    eyebrow(mut v, "name", "Spam — ${spam.len() + junk.len()}", t)
                 }
-                if s.people.spam_open {
-                    for one in spam { person_request(s, one, t, mut v) }
-                    for one in junk { letter_request(s, one, t, mut v) }
-                }
+                if s.people.spam_open { for one in spam { request_item(s, one, true, t, mut v) } }
             }
         }
     }
 }
 
 fn request_title(mut v: ui.View<Action>, key: str, text: str, t: Chrome) {
-    let inset = v.style(ui.Style { pad: ui.Insets { left: 10.0 } })
-    v.row("title-${key}", ui.Box { h: .Fixed(36.0), style: inset, align: .Center }) { mut v => eyebrow(mut v, "text", text, t) }
+    let inset = v.style(ui.Style { pad: ui.Insets { left: 8.0 } })
+    v.row("title-${key}", ui.Box { h: .Fixed(36.0), style: inset, align: .Center }) { mut v => line_text(mut v, "text", text, .Fill, t.muted, 12.0, FACE_BOLD, 16.0) }
 }
 
-fn request_style(mut v: ui.View<Action>, t: Chrome) -> ui.StyleId {
-    v.style(ui.Style { bg: .Some(ui.Color.clear()), hover_bg: .Some(t.row_hover), radius: 10.0, pad: ui.Insets.all(10.0) })
-}
-
-/// The second line: what failed, or what the request is.
-fn request_detail(s: AppState, mut v: ui.View<Action>, id: i64, text: str, t: Chrome) {
-    let problem = s.people.failed.lookup(id) ?? ""
-    if problem.is_empty() { line_text(mut v, "detail", clip_text(text, 110), .Fill, t.muted, 13.0, FACE_REGULAR, 18.0) }
-    else { line_text(mut v, "problem", problem, .Fill, rgb(bloodycord.tokens.DO_NOT_DISTURB), 13.0, FACE_REGULAR, 18.0) }
-}
-
-fn person_request(s: AppState, one: CachedPerson, t: Chrome, mut v: ui.View<Action>) {
-    let id = one.id
-    let busy = s.people.busy.contains(id)
-    let style = request_style(mut v, t)
-    v.row("request-${id}", ui.Box { h: .Fixed(60.0), style, align: .Center, gap: 12.0 }) { mut v =>
-        if id > 2 { v.on_click(.Profile(id)); v.on_right_click(.People(.Menu(id))) }
-        v.describe_label(one.name)
-        plain_avatar(mut v, "face", one.name, face_picture(s, person_avatar(s, id), FACE_PX), 40.0, "", t.base, t, id)
-        v.col("texts", ui.Box {}) { mut v =>
-            line_text(mut v, "name", clip_text(one.name, 40), .Fill, t.ink, 16.0, FACE_SEMIBOLD, 20.0)
-            let what = if one.relation == 4 { "Waiting for an answer" } else { "Wants to be your friend" }
-            request_detail(s, mut v, id, if one.username.is_empty() { what } else { "${one.username} · ${what}" }, t)
+/// A friend request is answered in the first line. A conversation opens from the strip below it.
+fn request_item(s: AppState, one: Asking, spam: bool, t: Chrome, mut v: ui.View<Action>) {
+    let friend = one.relation == 3 || one.relation == 5
+    let id = if one.person != 0 { one.person } else { one.channel }
+    let subject = if one.relation == 0 { one.channel } else { one.person }
+    let busy = s.people.busy.contains(subject)
+    let about = if spam { "Maybe spam" } else if friend && one.channel != 0 { "Sent you a friend request and a message" } else if friend { "Sent you a friend request" }
+        else if one.relation == 4 { "You sent a friend request" } else { "Wants to message you" }
+    let style = v.style(ui.Style { bg: .Some(ui.Color.clear()), hover_bg: .Some(t.row_hover), radius: 10.0, pad: ui.Insets.all(10.0) })
+    v.row("request-${id}", ui.Box { style, align: .Start, gap: 12.0 }) { mut v =>
+        if one.person > 2 { v.on_right_click(.People(.Menu(one.person))) }
+        v.row("face-room", ui.Box { w: .Fixed(40.0), h: .Fixed(40.0) }) { mut v =>
+            if one.person > 2 { v.on_click(.Profile(one.person)) }
+            plain_avatar(mut v, "face", one.name, face_picture(s, if one.icon.is_empty() { person_avatar(s, one.person) } else { one.icon }, FACE_PX), 40.0, "", t.base, t, id)
         }
-        if one.relation == 4 { push_button(mut v, "cancel", if busy { "Canceling…" } else { "Cancel" }, .Plain, .Hug, 28.0, .Some(.Close), !busy, t, .People(.Change(id, .Remove))) }
-        else {
-            push_button(mut v, "accept", if busy { "Wait…" } else { "Accept" }, .Primary, .Hug, 28.0, .Some(.Check), !busy, t, .People(.Change(id, .Accept)))
-            push_button(mut v, "ignore", "Ignore", .Plain, .Hug, 28.0, .Some(.Close), !busy, t, .People(.Change(id, .Remove)))
+        v.col("body", ui.Box { gap: 8.0 }) { mut v =>
+            v.row("top", ui.Box { align: .Center, gap: 8.0 }) { mut v =>
+                let pad = v.style(ui.Style { pad: ui.Insets.xy(0.0, 2.0) })
+                v.col("texts", ui.Box { style: pad, gap: 1.0 }) { mut v =>
+                    if one.person > 2 { v.on_click(.Profile(one.person)) }
+                    v.describe_label("${one.name}: ${about}")
+                    let bold = friend || (one.channel != 0 && channel_unread(s, one.channel))
+                    line_text(mut v, "name", clip_text(one.name, 40), .Fill, t.ink, 16.0, if bold { FACE_BOLD } else { FACE_MEDIUM }, 20.0)
+                    let problem = s.people.failed.lookup(subject) ?? ""
+                    line_text(mut v, "about", if problem.is_empty() { about } else { problem }, .Fill, if !problem.is_empty() { rgb(bloodycord.tokens.DO_NOT_DISTURB) } else if spam { rgb(bloodycord.tokens.IDLE) } else { t.muted }, 13.0, FACE_REGULAR, 17.0)
+                }
+                if friend { push_button(mut v, "accept", if busy { "Wait…" } else { "Accept" }, .Primary, .Hug, 28.0, .Some(.Check), !busy, t, .People(.Change(one.person, .Accept))) }
+                if one.relation != 0 { push_button(mut v, "ignore", if friend { "Ignore" } else if busy { "Canceling…" } else { "Cancel" }, .Plain, .Hug, 28.0, .Some(.Close), !busy, t, .People(.Change(one.person, .Remove))) }
+                else {
+                    push_button(mut v, "accept", if busy { "Wait…" } else { "Accept" }, .Primary, .Hug, 28.0, .Some(.Check), !busy, t, .People(.Answer(one.channel, true)))
+                    push_button(mut v, "ignore", "Ignore", .Plain, .Hug, 28.0, .Some(.Close), !busy, t, .People(.Answer(one.channel, false)))
+                }
+            }
+            if one.channel != 0 { request_message(s, one.channel, one.name, t, mut v) }
         }
     }
 }
 
-/// A conversation that somebody unknown started.
-fn letter_request(s: AppState, channel: bloodycord.models.CachedChannel, t: Chrome, mut v: ui.View<Action>) {
-    let id = channel.id
-    let busy = s.people.busy.contains(id)
-    let style = request_style(mut v, t)
-    v.row("letter-${id}", ui.Box { h: .Fixed(60.0), style, align: .Center, gap: 12.0 }) { mut v =>
-        v.on_click(.Channel(id))
-        v.describe_label("Read the message from ${channel.name}")
-        plain_avatar(mut v, "face", channel.name, face_picture(s, channel.icon, FACE_PX), 40.0, "", t.base, t, id)
-        v.col("texts", ui.Box {}) { mut v =>
-            line_text(mut v, "name", clip_text(channel.name, 40), .Fill, t.ink, 16.0, FACE_SEMIBOLD, 20.0)
-            let said = plain_text(s.previews.lookup(id) ?? "")
-            request_detail(s, mut v, id, if said.is_empty() { "Message request" } else { said }, t)
+/// The latest message of a conversation that waits. A click opens it.
+fn request_message(s: AppState, channel: i64, name: str, t: Chrome, mut v: ui.View<Action>) {
+    let fresh = channel_unread(s, channel)
+    let style = v.style(ui.Style { bg: .Some(t.raised), hover_bg: .Some(t.selected), radius: 8.0, clip_children: true })
+    v.row("message", ui.Box { h: .Fixed(40.0), style }) { mut v =>
+        v.on_click(.Channel(channel))
+        v.describe_label("Read the message from ${name}")
+        if fresh {
+            let bar = surface(mut v, t.accent, 0.0, 0.0)
+            v.rect("bar", ui.Box { w: .Fixed(3.0), h: .Fill, style: bar })
         }
-        push_button(mut v, "accept", if busy { "Wait…" } else { "Accept" }, .Primary, .Hug, 28.0, .Some(.Check), !busy, t, .People(.Answer(id, true)))
-        push_button(mut v, "ignore", "Ignore", .Plain, .Hug, 28.0, .Some(.Close), !busy, t, .People(.Answer(id, false)))
+        let pad = v.style(ui.Style { pad: ui.Insets { left: 12.0, right: 10.0 } })
+        v.row("line", ui.Box { h: .Fill, style: pad, align: .Center, gap: 10.0 }) { mut v =>
+            icon(mut v, "mark", .Message, 16.0, if fresh { t.accent } else { t.muted })
+            let said = plain_text(s.previews.lookup(channel) ?? "")
+            line_text(mut v, "text", if said.is_empty() { "Open to read their message" } else { clip_text(said, 110) }, .Fill, if said.is_empty() { t.muted } else if fresh { t.ink } else { t.dim }, 14.0, FACE_REGULAR, 18.0)
+            v.row("end", ui.Box { w: .Hug, align: .Center, gap: 6.0 }) { mut v =>
+                if fresh {
+                    let badge = v.style(ui.Style { bg: .Some(t.accent), radius: 4.0, pad: ui.Insets.xy(5.0, 0.0) })
+                    v.row("new", ui.Box { w: .Hug, h: .Fixed(16.0), style: badge, align: .Center }) { mut v => line_text(mut v, "text", "New", .Hug, t.on_accent, 11.0, FACE_BOLD, 14.0) }
+                }
+                let when = message_when(s, s.previewed.lookup(channel) ?? 0)
+                if !when.is_empty() { line_text(mut v, "when", when, .Hug, t.muted, 12.0, FACE_REGULAR, 16.0) }
+                icon(mut v, "open", .ChevronRight, 16.0, t.muted)
+            }
+        }
     }
+}
+
+/// The hour of a message from today, or its date.
+fn message_when(s: AppState, id: i64) -> str {
+    if id < bloodycord.discord.FIRST_SNOWFLAKE { return "" }
+    let at = bloodycord.discord.created_at(id)
+    let day = local_day(s, at)
+    if day == local_day(s, (s.now_ms / 1000).to_i64()) { clock_text(s, at) } else { long_date(s, day) }
 }

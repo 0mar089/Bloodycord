@@ -393,7 +393,7 @@ fn apply_event(mut s: AppState, event: bloodycord.discord.Event) needs { sql.Db 
             if channel == s.channel { read_window(mut s, if at_end { std.i64.MAX } else { s.page }, true)? }
             else if message.author.id != s.me {
                 if server > 0 { save_pref(mut s, "unread_server:${server}", "1")? }
-                else { s.previews.insert(channel, message.content.clone()) }
+                else { s.previews.insert(channel, message.content.clone()); s.previewed.insert(channel, message.id) }
                 save_pref(mut s, "unread_channel:${channel}", "1")?
                 if server < 0 || message.content.contains("@${person_name(s, 1)}") {
                     notify(mut s, server, channel, message)
