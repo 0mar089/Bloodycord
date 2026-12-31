@@ -136,6 +136,6 @@ blood test --show-output
 
 ## 许可证
 
-这个 pre-alpha 仓库尚未选择许可证。请不要把它当作已经授权的软件复制或再分发。
+Bloodycord 是自由软件，采用 [GNU 通用公共许可证](LICENSE)第 3 版或更高版本。部分界面移植自采用相同许可证的 [Yapfast](https://github.com/yapfast/yapfast)。具体部分和其他组件见[第三方声明](THIRD-PARTY-NOTICES.md)。
 
 Bloodycord 是独立软件，与 Discord 没有关联。

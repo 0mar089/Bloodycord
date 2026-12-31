@@ -1,11 +1,24 @@
 # Third-party notices
 
+Bloodycord is distributed under the [GNU General Public License](LICENSE), version 3 or later. The components below keep their own licenses, all of which allow this combination.
+
+## Yapfast
+
+Copyright (C) wiredtenshi and the Yapfast contributors. [Yapfast](https://github.com/yapfast/yapfast) is free software under the GPL, version 3 or later.
+
+Bloodycord ports parts of its interface from Rust to Blood, starting from commit `98f12cab8900c511b83dca69e79a438a44d301a8`. The ported code was changed in 2026 to work with Blood's interface library. Bloodycord is a separate project: it does not use Yapfast's name or logo as its own, and its authors do not endorse it.
+
+| Bloodycord file | Yapfast files |
+| --- | --- |
+| `tools/yapfast/seat-weston13.c` | `testing/display/seat.c` |
+
+## Other components
+
 - Bloodycord uses the Blood compiler and first-party packages pinned in `package.lock`. Blood's upstream license is MIT. [Blood 0.0.28 license](https://github.com/anomalyco/blood/blob/v0.0.28/LICENSE)
 - The program includes [AWS-LC](https://github.com/aws/aws-lc) 5.19.0, linked by Blood's `tls.awslc`. Licenses in `packaging/licenses/AWS-LC.txt`.
 - The optional Linux GPU build links a system-installed `wgpu-native` v29 library. The repository does not vendor that binary or its headers. The `.deb` built by `scripts/package-deb.sh` does include the library, with its MIT license from `packaging/wgpu-native-LICENSE`. Consult the license and notices accompanying the chosen upstream distribution. [wgpu-native v29.0.1.1](https://github.com/gfx-rs/wgpu-native/tree/v29.0.1.1)
 - The portable package built by `scripts/package-portable.sh` also includes unmodified Ubuntu libraries (such as OpenSSL, HarfBuzz, FreeType, Fontconfig, GLib and libsecret) and `secret-tool`. Several are LGPL and stay as separate, replaceable files. Each license is in the package's `licenses` folder, and `licenses/packages.txt` names the exact source packages, available from [Ubuntu](https://launchpad.net/ubuntu).
 - The AppImage starts with the [AppImage type 2 runtime](https://github.com/AppImage/type2-runtime) 20251108. License: MIT, with the notices of its own components, in `packaging/portable/type2-runtime-LICENSE`.
-- Yapfast served as a visual and organizational reference. Bloodycord does not include Yapfast source code or its own artwork. [Yapfast project and license](https://github.com/yapfast/yapfast)
 - The outlined icons in `assets/fonts/BloodycordIcons.ttf` come from [Lucide](https://lucide.dev) 1.97.0. The license is below. The filled ones were drawn for Bloodycord.
 - [DM Sans](https://github.com/googlefonts/dm-fonts) is embedded in the program, cut into one file per weight. License: OFL 1.1, in `packaging/licenses/DM-Sans-OFL.txt`.
 - The emoji pictures in `assets/emoji/twemoji.pack` are the 72 px images of [Twemoji](https://github.com/jdecked/twemoji), copyright Twitter, Inc. and other contributors, unmodified and packed into one file. License: [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), in `packaging/licenses/Twemoji-CC-BY-4.0.txt`.

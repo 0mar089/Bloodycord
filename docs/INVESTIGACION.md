@@ -17,7 +17,7 @@
 
 ## Yapfast
 
-Se inspeccionó su repositorio y las notas de las releases 0.5.x y 0.6.0-nightly. La arquitectura observable separa escritorio, UI iced, audio/voz, plugins y cachés. Conceptos adaptables sin copiar código GPL-3.0: rail de servidores separado del listado de canales, paneles independientes, renderizado bajo demanda, caché acotada, listas virtualizadas y módulos de integración aislados.
+Se inspeccionó su repositorio y las notas de las releases 0.5.x y 0.6.0-nightly. La arquitectura observable separa escritorio, UI iced, audio/voz, plugins y cachés. Desde el 31-12-2026 Bloodycord usa la misma licencia (GPL-3.0 o posterior) y puede portar su código. Conceptos adaptables: rail de servidores separado del listado de canales, paneles independientes, renderizado bajo demanda, caché acotada, listas virtualizadas y módulos de integración aislados.
 
 La referencia de UI de Bloodycord conserva esa jerarquía, pero esta fase solo implementa la carcasa local.
 

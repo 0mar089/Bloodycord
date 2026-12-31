@@ -4,6 +4,10 @@
 
 ## Sin publicar
 
+**Licencia**
+
+- Bloodycord pasa a ser software libre con la GPL, versión 3 o posterior, la licencia de Yapfast. Así se pueden portar partes de su interfaz, que los avisos enumeran archivo por archivo.
+
 **Perfiles, estados, amigos y ajustes**
 
 - Barra inferior nueva: avatar con estado, segunda línea con el estado personalizado, y micrófono, auriculares y ajustes. Al lado del micrófono y de los auriculares se abre un menú que explica que todavía no hay audio.

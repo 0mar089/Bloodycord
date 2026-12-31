@@ -136,6 +136,6 @@ What each version contains: [changelog](CHANGELOG.en.md). Pending work: [detaile
 
 ## License
 
-No license has been selected for this pre-alpha repository yet. Do not copy or redistribute it as if a license had already been granted.
+Bloodycord is free software under the [GNU General Public License](LICENSE), version 3 or later. Parts of the interface are ported from [Yapfast](https://github.com/yapfast/yapfast), under the same license. [Third-party notices](THIRD-PARTY-NOTICES.md) say which parts and list the other components.
 
 Bloodycord is independent software and is not affiliated with Discord.

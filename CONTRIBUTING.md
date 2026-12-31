@@ -1,5 +1,7 @@
 # Contributing
 
+Contributions are under the project's license, [GPL-3.0-or-later](LICENSE). Code ported from another project keeps its notice in the file and in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
+
 Use Blood 0.0.28. Keep changes scoped to an area and run `blood check` and `blood test` before committing.
 
 | Path | What goes there |

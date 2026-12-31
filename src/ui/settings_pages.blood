@@ -195,7 +195,7 @@ fn about_page(s: AppState, t: Chrome, mut v: ui.View<Action>) {
         form_row(mut v, "issues", "Report a problem", "", "", false, t) { mut v => push_button(mut v, "open", "Open", .Plain, .Hug, 32.0, .Some(.External), true, t, .OpenPage("${HOME_PAGE}/issues")) }
     }
     form_card(mut v, "thanks", "Credits", t) { mut v =>
-        form_row(mut v, "yapfast", "Yapfast", "The interface follows its design. Bloodycord's code is its own.", "", true, t) { mut v => v.spacer("none", .Fixed(1.0), .Fixed(1.0)) }
+        form_row(mut v, "yapfast", "Yapfast", "The interface follows its design and is partly ported from its code (GPL-3.0-or-later).", "", true, t) { mut v => v.spacer("none", .Fixed(1.0), .Fixed(1.0)) }
         form_row(mut v, "notices", "Other work", "Fonts, emoji and libraries are listed in THIRD-PARTY-NOTICES.md.", "", false, t) { mut v => v.spacer("none", .Fixed(1.0), .Fixed(1.0)) }
     }
 }

@@ -47,7 +47,7 @@ sign in, open a large server, look at its member list, change the own status, se
 - Token only in `src/platform/session.blood`; never in SQLite, logs or arguments.
 - No `tls.Unaudited`. No automatic CAPTCHA solving: only the person completes it.
 - Identify as Bloodycord. Do not imitate the official client to avoid detection.
-- Yapfast is GPL-3.0: use it for protocol facts, do not copy its code.
+- Bloodycord is GPL-3.0-or-later, like Yapfast, so interface code can be ported from it. Put a `Ported from Yapfast` note at the top of the file and add it to the table in [THIRD-PARTY-NOTICES.md](../THIRD-PARTY-NOTICES.md). Do not take its name, its logo, or anything that identifies the program as another client.
 - On 2026-12-30 the owner reported that sign-in, chat, profile pictures, server icons, stickers and GIFs work against real Discord. Sending files, stickers and GIFs, GIF search, live messages in large servers, typing, statuses and the member list are not confirmed there yet.
 
 ## Environment

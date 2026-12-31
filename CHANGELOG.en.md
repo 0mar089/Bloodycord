@@ -4,6 +4,10 @@
 
 ## Unreleased
 
+**License**
+
+- Bloodycord is now free software under the GPL, version 3 or later, the license of Yapfast. That allows porting parts of its interface, which the notices list file by file.
+
 **Profiles, statuses, friends and settings**
 
 - New bottom bar: avatar with status, a second line with the custom status, and microphone, headphones and settings. The menus beside the microphone and the headphones explain that there is no audio yet.

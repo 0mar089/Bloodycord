@@ -136,6 +136,6 @@ Qué incluye cada versión: [historial de cambios](CHANGELOG.es.md). Trabajo pen
 
 ## Licencia
 
-Este repositorio pre-alpha todavía no tiene una licencia seleccionada. No lo copies ni redistribuyas como si tuviera una licencia concedida.
+Bloodycord es software libre con la [Licencia Pública General de GNU](LICENSE), versión 3 o posterior. Parte de la interfaz es un port de [Yapfast](https://github.com/yapfast/yapfast), que usa la misma licencia. En los [avisos de terceros](THIRD-PARTY-NOTICES.md) se indica qué partes, junto con los demás componentes.
 
 Bloodycord es software independiente y no está afiliado con Discord.

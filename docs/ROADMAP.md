@@ -45,5 +45,4 @@ Sign-in, chat, profile pictures, server icons, stickers and GIFs worked with a r
 
 ## Decisions pending
 
-- Project license.
 - Voice, video and calls are outside the current scope. They need a reviewed native library for WebRTC and audio.
