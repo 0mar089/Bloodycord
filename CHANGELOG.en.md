@@ -22,6 +22,11 @@
 
 **Profiles, statuses, friends and settings**
 
+- Animated avatars, avatar decorations, nameplates and profile effects move. They used to stay on their first frame. As in Yapfast, they start when the pointer is on the card, the row or the message group, and stay still otherwise. Animated banners always move. Settings, Accessibility and Appearance turn them off. Compared in a real window with Yapfast and the fake server, not with real Discord.
+- Frames around the profile card, the fonts of name styles, and nameplates with Yapfast's colors.
+- In a server, people show the nickname, avatar, role color and cosmetics they have there. The member list adds the role icon, the owner's crown, the boost gem, the timeout clock, the app tag and the icon of what each person does.
+- The activity on a profile uses the game's icon when it has no picture, and its buttons ask before opening a page and say where it goes.
+- The profile card opens beside the list or the avatar and no longer moves when pressed. Its banner is centered. A right click on the avatar shows it large.
 - New bottom bar: avatar with status, a second line with the custom status, and microphone, headphones and settings. The menus beside the microphone and the headphones explain that there is no audio yet.
 - Account card with edit profile, status, custom status, copy ID and settings.
 - Custom status with an emoji picker, expiry and removal. The dialog stays open until Discord answers and shows the error if it refuses.

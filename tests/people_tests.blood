@@ -327,16 +327,16 @@ test "every settings page and every search result can be drawn" {
 }
 
 test "what a person wears and shows on the profile becomes parts of it" {
-    let body = r#"{"user":{"id":"1000000000000000002","username":"mara","avatar_decoration_data":{"asset":"a_ring"},"primary_guild":{"identity_guild_id":"20","identity_enabled":true,"tag":"NITE","badge":"tt"},
+    let body = r#"{"user":{"id":"1000000000000000002","username":"mara","avatar_decoration_data":{"asset":"a_ring","sku_id":"501"},"primary_guild":{"identity_guild_id":"20","identity_enabled":true,"tag":"NITE","badge":"tt"},
         "collectibles":{"nameplate":{"asset":"nameplates/night/","palette":"cobalt"}},"display_name_styles":{"font_id":1,"effect_id":2,"colors":[255,16711680]}},
-        "user_profile":{"bio":"","theme_colors":[1,2],"profile_effect":{"sku_id":"503"}},"guild_member_profile":{"theme_colors":[3,4],"profile_effect":null},"guild_member":{"roles":[]},
+        "user_profile":{"bio":"","theme_colors":[1,2],"profile_effect":{"sku_id":"503"},"collectibles":[{"type":3,"sku_id":"505"}]},"guild_member_profile":{"theme_colors":[3,4],"profile_effect":null},"guild_member":{"roles":[]},
         "wishlist_settings":{"600":{"visibility":0}},
         "widgets":[{"data":{"type":"favorite_games","games":[{"game_id":"7","comment":" Good ","tags":["chill_vibes"]},{"game_id":"7"}]}},{"data":{"type":"something_new"}},{"data":{"type":"application","application_id":"8"}}]}"#
     let p = bloodycord.discord.profile(std.bytes.of_str(body).view_of(), 7)?
-    assert p.who.worn.decoration == "avatar-decoration-presets/a_ring.png" && p.who.worn.tag == "NITE" && p.who.worn.badge == "clan-badges/20/tt.png"
+    assert p.who.worn.decoration == "media/v1/collectibles-shop/501/static" && p.who.worn.tag == "NITE" && p.who.worn.badge == "clan-badges/20/tt.png"
     assert p.who.worn.plate == "assets/collectibles/nameplates/night/static.png" && p.who.worn.palette == "cobalt" && p.who.worn.colors == [255u32, 16_711_680]
     // The server's colors win, and an effect that the server profile lacks comes from the main one.
-    assert p.shown_theme() == [3u32, 4] && p.shown_effect() == "503" && p.wishlist == "600" && p.wishlist_private
+    assert p.shown_theme() == [3u32, 4] && p.shown_effect() == "503" && p.shown_frame() == "505" && p.wishlist == "600" && p.wishlist_private
     assert p.board.len() == 2 && p.board[0].games.len() == 1 && p.board[0].games[0].said == "Good" && p.board[1].app == "8"
     // A path in a name from outside goes nowhere.
     let odd = bloodycord.discord.profile(std.bytes.of_str(r#"{"user":{"id":"1000000000000000002","username":"m","avatar_decoration_data":{"asset":"../../x?y"}}}"#).view_of(), 0)?
@@ -345,7 +345,6 @@ test "what a person wears and shows on the profile becomes parts of it" {
     assert games.len() == 2 && games[0].cover == "app-icons/7/cc" && games[1].cover.is_empty()
     let wishes = bloodycord.discord.wishes(std.bytes.of_str(r#"{"wishlist_items":[{"sku_id":"5","sku":{"name":"Lantern","product_line":7},"collectibles_item":{"type":0,"asset":"a_l"}},{"sku_id":"6","sku":{}}]}"#).view_of())?
     assert wishes.len() == 1 && wishes[0].image == "avatar-decoration-presets/a_l.png"
-    assert bloodycord.discord.effect_still(std.bytes.of_str(r#"{"items":[{"effects":[],"staticFrameSrc":"/assets/e.png"}]}"#).view_of())? == "assets/e.png"
 }
 
 test "activities, timers and tags read as Discord words them" {
@@ -386,4 +385,61 @@ test "streamer mode covers what the person chose and nothing else" {
         update(mut s, .Streamer, mut effects)?
         assert streaming(s) && !s.desk.kept_off
     }
+}
+
+test "an effect plays its layers under the pointer and rests as a still picture" {
+    let body = r#"{"sku_id":"503","items":[{"type":1,"asset":"x"},{"type":1,"staticFrameSrc":"/assets/still.png","reducedMotionSrc":"/assets/reduced.png","effects":[
+        {"src":"https://cdn.discordapp.com/assets/loop.png","loop":true,"start":1200,"duration":5000,"loopDelay":800,"position":{"x":0,"y":12},"zIndex":102},
+        {"src":"/assets/intro.png","randomizedSources":[{"src":"/assets/one.png"},{"src":"/assets/two.png"}],"start":0,"duration":1500,"zIndex":101}]}]}"#
+    let effect = bloodycord.discord.cosmetic(std.bytes.of_str(body).view_of(), "503", 3)?
+    assert effect.still == "assets/still.png" && effect.layers.len() == 2 && effect.layers[0].source == "assets/two.png"
+    let looping = effect.layers[1]
+    assert looping.y == 12.0 && !looping.shows(1199) && looping.shows(1200) && looping.shows(6200) && !looping.shows(6500) && looping.shows(7000)
+    assert effect.next_change(0) == .Some(1200) && effect.next_change(1200) == .Some(1501) && effect.next_change(1501) == .Some(6201) && !effect.finished(1_000_000)
+    let once = bloodycord.discord.Cosmetic { layers: [effect.layers[0].clone()] }
+    assert once.next_change(0) == .Some(1501) && !once.finished(1500) && once.finished(1501) && once.next_change(1501) is .None
+    assert bloodycord.discord.effect_opacity(true, 0) == 1.0 && (bloodycord.discord.effect_opacity(true, 300) - 0.675).abs() < 0.01 && (bloodycord.discord.effect_opacity(true, 600) - 0.35).abs() < 0.001 && bloodycord.discord.effect_opacity(false, 900) == 1.0
+    let frame = bloodycord.discord.cosmetic(std.bytes.of_str(r#"{"items":[{"type":3,"sku_id":"505","layers":[{"id":"1","type":"staple","anchor":"top","order":"front"},{"id":"2","type":"rail","order":"back"},{"id":"3","type":"new"}]}]}"#).view_of(), "505", 0)?
+    assert frame.frame.len() == 2 && frame.frame[0].front && frame.frame[0].end == .Top && !frame.frame[1].front && frame.frame[1].source == "media/v1/collectibles-shop/505/2/static"
+}
+
+test "the pictures of a profile move while the pointer is on it" {
+    provide { std.sys.Host, sql.sqlite.Memory } {
+        prepare_local()?
+        let s = initial_state()?
+        let effects = ui.Cmds.new<Action>()
+        update(mut s, .Profile(100), mut effects)?
+        let who = bloodycord.discord.Person { id: 100, name: "Nora" }
+        // The local demo has no effects, so this one stands for the answer of the shop.
+        s.profiles.cosmetics.insert("", bloodycord.discord.Cosmetic { still: "assets/still.png", layers: [bloodycord.discord.EffectLayer { source: "assets/a.png", duration: 1000 }] })
+        assert who.id == s.profile && !settle_stage(mut s, 1_000_000_000)
+        update(mut s, .Point("card", true), mut effects)?
+        // The layer has not come, so the effect waits for it, and it rests until three seconds went by.
+        assert settle_stage(mut s, 2_000_000_000)
+        assert stage_pictures(s, true).contains(layer_key("assets/a.png"))
+        s.pictures.insert(layer_key("assets/a.png"), Picture { id: ui.ImageId.none(), w: 0.0, h: 0.0 })
+        let _ = settle_stage(mut s, 2_100_000_000)
+        let playing = s.stage.clocks.lookup("card") ?? Clock {}
+        assert playing.playing && playing.shown == 1 && playing.opacity < 1.0 && stage_pictures(s, false).contains(layer_key("assets/a.png"))
+        assert settle_stage(mut s, 3_500_000_000)
+        let ended = s.stage.clocks.lookup("card") ?? Clock {}
+        assert !ended.playing && s.stage.next == 0
+        update(mut s, .Point("card", false), mut effects)?
+        let _ = settle_stage(mut s, 4_000_000_000)
+        assert stage_pictures(s, true).is_empty() && s.stage.next != 0
+        assert settle_stage(mut s, 4_700_000_000) && s.stage.next == 0
+        update(mut s, .Close, mut effects)?
+        let _ = settle_stage(mut s, 5_000_000_000)
+        assert s.stage.clocks.is_empty()
+    }
+}
+
+test "an activity without a picture takes its application's icon, and a button asks before it opens a page" {
+    let one = bloodycord.discord.presence(std.json.Cursor.new(std.bytes.of_str(r#"{"user":{"id":"7"},"status":"dnd","activities":[{"type":0,"name":"Night Drive","application_id":"801","session_id":"s1","buttons":["Join","Mods","Third"]}]}"#).view_of()))?
+    assert one.doing[0].app == 801 && one.doing[0].session == "s1" && one.doing[0].buttons == ["Join", "Mods"] && one.doing[0].image.is_empty()
+    let games = bloodycord.discord.games(std.bytes.of_str(r#"[{"id":"801","name":"Night Drive","icon":"abc"},{"id":"802","name":"Odd","icon":"../x"}]"#).view_of())?
+    assert games[0].cover == "app-icons/801/abc" && games[1].cover.is_empty()
+    assert bloodycord.discord.button_pages(std.bytes.of_str(r#"{"button_urls":["https://a.example/x"]}"#).view_of())? == ["https://a.example/x"]
+    assert page_host("https://discord.com@evil.example:8443/discord.com") == "evil.example"
+    assert page_host("https://evil.example\\@discord.com/") == "evil.example" && page_host("https://a.example?x=@b") == "a.example"
 }

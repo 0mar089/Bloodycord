@@ -209,3 +209,32 @@ test "text typed in the window sends the typing notice and keeps every key" {
         assert app.state.outbox.len() == 1 && app.state.outbox[0] is .Typing(_)
     }
 }
+
+test "a server gives its people a name, a face, a role color and things to wear, and the rest of the app keeps theirs" {
+    provide { std.sys.Host, sql.sqlite.Memory } {
+        prepare_local()?
+        let s = initial_state()?
+        apply_text(mut s, bloodycord.discord_tests.READY)?
+        apply_notice(mut s, .Online)?
+        let who: i64 = 1_000_000_000_000_000_007
+        let home: i64 = 2_000_000_000_000_000_001
+        apply_text(mut s, r#"{"op":0,"s":5,"t":"GUILD_ROLE_CREATE","d":{"guild_id":"2000000000000000001","role":{"id":"31","name":"Low","color":255,"position":1}}}"#)?
+        apply_text(mut s, r#"{"op":0,"s":6,"t":"GUILD_ROLE_CREATE","d":{"guild_id":"2000000000000000001","role":{"id":"32","name":"High","color":65280,"position":4,"icon":"mark"}}}"#)?
+        apply_text(mut s, r#"{"op":0,"s":7,"t":"GUILD_ROLE_CREATE","d":{"guild_id":"2000000000000000001","role":{"id":"33","name":"Plain","position":9}}}"#)?
+        apply_text(mut s, r#"{"op":0,"s":8,"t":"GUILD_MEMBERS_CHUNK","d":{"guild_id":"2000000000000000001","members":[{"user":{"id":"1000000000000000007","username":"vera","avatar":"own","bot":true,"display_name_styles":{"font_id":3,"effect_id":1,"colors":[1]}},"nick":"V","avatar":"there","roles":["31","32","33"],"premium_since":"2026-01-01T00:00:00+00:00","avatar_decoration_data":{"asset":"a_x","sku_id":"9"},"display_name_styles":{"font_id":14,"effect_id":1,"colors":[2]}}]}}"#)?
+        s.panel = .Chat
+        s.server = home
+        let there = member_here(s, who)
+        assert person_name(s, who) == "V" && person_avatar(s, who) == "guilds/2000000000000000001/users/1000000000000000007/avatars/there" && there.boosts
+        assert match bloodycord.discord.color_role(s.around.roles, there) { .Some(role) => role.name == "High" && role.icon == "role-icons/32/mark", .None => false }
+        assert worn(s, who).decoration == "media/v1/collectibles-shop/9/static" && worn(s, who).font == 14 && worn(s, who).bot
+        s.server = 0
+        assert person_name(s, who) == "vera" && person_avatar(s, who) == "avatars/1000000000000000007/own" && worn(s, who).decoration.is_empty() && worn(s, who).font == 3
+        // Nobody is asked about twice.
+        s.outbox = []
+        ask_members(mut s, home, [who, 1_000_000_000_000_000_099, 1_000_000_000_000_000_099])
+        assert s.outbox.len() == 1 && match s.outbox[0] { .Members { people, .. } => people == [1_000_000_000_000_000_099], _ => false }
+        assert bloodycord.gateway.members(5, [6, 7]) == "{\"op\":8,\"d\":{\"guild_id\":[\"5\"],\"user_ids\":[\"6\",\"7\"],\"presences\":false}}"
+        assert iso_time("2026-01-01T01:02:03.5+00:00") == 1_767_229_323
+    }
+}

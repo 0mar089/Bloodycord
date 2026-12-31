@@ -27,6 +27,8 @@ pub enum Command {
     OpenDm(i64),
     /// The server and channel on screen.
     Watch { server: i64, channel: i64 },
+    /// Asks what these people are in a server.
+    Members { server: i64, people: Vec<i64> },
     /// The user is writing in this channel.
     Typing(i64),
     /// Discord's word for the new status.
@@ -121,7 +123,7 @@ pub fn work(commands: std.sync.Channel<Command>, notices: std.sync.Channel<Notic
                 .Switch(id) => { if !switch_to(mut token, mut held, id, commands, notices) { return } }
                 .Forget(id) => forget(id, notices)
                 .SignOut => { forget(held, notices); tell(notices, .SignedOut) }
-                .Cancel | .Entered(_) | .History(_) | .Send(_) | .Stickers | .Gifs(_) | .Watch { .. } | .Older { .. } | .OpenDm(_)
+                .Cancel | .Entered(_) | .History(_) | .Send(_) | .Stickers | .Gifs(_) | .Watch { .. } | .Members { .. } | .Older { .. } | .OpenDm(_)
                 | .Typing(_) | .SetStatus(_) | .SetNote(_) | .Social(_) | .Reconnect | .Away(_) => ()
             }
             continue
@@ -431,6 +433,9 @@ fn converse(token: str, mut held: i64, mut conn: http.WsConn, commands: std.sync
             }
             .Ok(.Watch { server, channel }) => {
                 if !bloodycord.tls_ws.send(mut conn, bloodycord.gateway.watch(server, channel)) { return .Dropped }
+            }
+            .Ok(.Members { server, people }) => {
+                if !bloodycord.tls_ws.send(mut conn, bloodycord.gateway.members(server, people)) { return .Dropped }
             }
             .Ok(.Typing(channel)) => bloodycord.api.typing(at, token, channel)
             .Ok(.SetStatus(word)) => {

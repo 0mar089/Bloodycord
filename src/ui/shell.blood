@@ -30,6 +30,7 @@ pub fn shell(s: AppState, mut v: ui.View<Action>) {
         }
         title_bar(s, t, mut v)
         if s.viewing is .Some(_) { picture_viewer(s, t, mut v) }
+        if !s.leaving.is_empty() { leaving_dialog(s, t, mut v) }
         if !s.info.is_empty() { toast(s, t, mut v) }
         if !s.tip.is_empty() { rail_tip(s, t, mut v) }
     }
@@ -274,13 +275,13 @@ fn direct_row(s: AppState, channel: bloodycord.models.CachedChannel, tone: Tone,
         let ring = if tone == .Open { t.selected } else if hot { t.row_hover } else { t.sidebar }
         let status = direct_status(s, id)
         let typing = !typing_names(s, id).is_empty()
-        if kind == "dm" && (hot || tone == .Open) { nameplate(s, mut v, person, bloodycord.tokens.SIDEBAR_W - 16.0, bloodycord.tokens.DM_ROW_H, t) }
+        if kind == "dm" && (hot || tone == .Open) { nameplate(s, mut v, person, bloodycord.tokens.SIDEBAR_W - 16.0, bloodycord.tokens.DM_ROW_H, row_plate(t, t.sidebar, hot, tone == .Open, false), lively(s, "dm-${id}"), t) }
         let inner = v.style(ui.Style { pad: ui.Insets.xy(8.0, 0.0) })
         v.row("inner", ui.Box { h: .Fixed(bloodycord.tokens.DM_ROW_H), style: inner, align: .Center, gap: 12.0 }) { mut v =>
             v.stack("face-box", ui.Box { w: .Fixed(32.0), h: .Fixed(32.0) }) { mut v =>
                 if kind == "dm" {
-                    plain_avatar(s, mut v, "face", channel.name, face_picture(s, channel.icon, FACE_PX), 32.0, "", ring, t, person)
-                    adorn(s, mut v, person, 32.0)
+                    plain_avatar(s, mut v, "face", channel.name, stage_face(s, channel.icon, FACE_PX, "dm-${id}"), 32.0, "", ring, t, person)
+                    adorn(s, mut v, person, 32.0, lively(s, "dm-${id}"))
                     if !typing && !status.is_empty() { status_corner(mut v, 32.0, status, ring) }
                 } else {
                     if veiled_face(s, mut v, "face", "avatars", 32.0, 32.0, 16.0, t) { }
@@ -298,25 +299,21 @@ fn direct_row(s: AppState, channel: bloodycord.models.CachedChannel, tone: Tone,
             }
             v.col("texts", ui.Box {}) { mut v =>
                 v.row("name-line", ui.Box { h: .Fixed(19.0), align: .Center, gap: 6.0 }) { mut v =>
-                    line_text(mut v, "name", clip_text(hide_row(s, "names", channel.name, hot), 28), .Hug, if kind == "dm" { name_color(s, person, tone_color(tone, t)) } else { tone_color(tone, t) }, 15.0, FACE_MEDIUM, 19.0)
-                    if kind == "dm" { tag_chip(s, mut v, person, 10.0, 16.0, t) }
+                    line_text(mut v, "name", clip_text(hide_row(s, "names", channel.name, hot), 28), .Hug, if kind == "dm" && (hot || tone == .Open) { style_color(s, person, tone_color(tone, t)) } else { tone_color(tone, t) }, 15.0, if kind == "dm" { name_face(s, person, channel.name, FACE_MEDIUM) } else { FACE_MEDIUM }, 19.0)
+                    if kind == "dm" { tag_chip(s, mut v, person, 12.0, 16.0, t) }
                 }
                 let people = s.around.people.lookup(id) ?? []
                 if kind != "dm" { if !people.is_empty() { line_text(mut v, "size", "${people.len() + 1} members", .Fill, t.muted, 12.0, FACE_REGULAR, 15.0) } }
                 else {
-                    let note = hide_row(s, if covered(s, "previews") { "previews" } else { "statuses" }, direct_note(s, id), hot)
-                    // A game shows its mark in place of the word "Playing".
-                    if note.starts_with("Playing ") && (s.around.said.lookup(person) ?? "").is_empty() {
-                        v.row("note", ui.Box { h: .Fixed(15.0), align: .Center, gap: 4.0 }) { mut v =>
-                            icon(mut v, "game", .Gamepad, 13.0, rgb(bloodycord.tokens.ONLINE))
-                            line_text(mut v, "name", clip_text(note[8..note.len()].clone(), 32), .Fill, t.muted, 12.0, FACE_REGULAR, 15.0)
-                        }
-                    } else if !note.is_empty() { note_line(s, mut v, "note", note, 38, t.muted, 12.0, 15.0) }
+                    let cover = if covered(s, "previews") { "previews" } else { "statuses" }
+                    if linked(s) { status_line(s, person, cover, hot, 38, t, mut v) }
+                    else { let note = hide_row(s, cover, direct_note(s, id), hot); if !note.is_empty() { note_line(s, mut v, "note", note, 38, t.muted, 12.0, 15.0) } }
                 }
             }
             if channel_mentions(s, id) > 0 { count_badge(mut v, "mentions", channel_mentions(s, id), t) }
         }
     }
+    if kind == "dm" { pointed(mut v, "dm-${id}") }
 }
 
 /// Two of the people of a group that has no picture, one over the other.

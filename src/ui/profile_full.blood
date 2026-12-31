@@ -18,6 +18,7 @@ pub fn full_profile(s: AppState, t: Chrome, mut v: ui.View<Action>) {
             v.stack("full-card", ui.Box { w: .Fixed(w), h: .Fixed(h), style: card }) { mut v =>
                 let side = std.num.min(w * 0.035, 32.0)
                 let gap = std.num.min(w * 0.025, 24.0)
+                frame_view(s, found, "full", false, mut v, (v.vp().w - w) / 2.0, (v.vp().h + TITLE_BAR_H - h) / 2.0)
                 let inner = v.style(ui.Style { pad: ui.Insets { left: side, right: side, top: 46.0, bottom: 16.0 } })
                 v.row("full-columns", ui.Box { h: .Fill, style: inner, gap }) { mut v =>
                     let left = ((w - side * 2.0 - gap) * 0.47).round()
@@ -32,6 +33,7 @@ pub fn full_profile(s: AppState, t: Chrome, mut v: ui.View<Action>) {
                 v.row("full-close", ui.Box { style: corner, justify: .End }) { mut v => icon_button(mut v, "close", .Close, 20.0, "Close", t, false, .Close) }
             }
         }
+        frame_view(s, found, "full", true, mut v)
         if s.profiles.menu { more_menu(s, (v.vp().w - w) / 2.0 + 190.0, (v.vp().h + TITLE_BAR_H - h) / 2.0 + 330.0, t, mut v) }
     }
 }
@@ -127,7 +129,7 @@ fn activity_tab(s: AppState, id: i64, own: bool, t: Chrome, mut v: ui.View<Actio
     let doing = s.around.doing.lookup(person_id(s, id)) ?? []
     for i in 0..doing.len() {
         let tile = v.style(ui.Style { bg: .Some(t.raised), radius: 8.0, pad: ui.Insets.all(12.0) })
-        v.col("tile-${i}", ui.Box { style: tile }) { mut v => activity_card(s, doing[i], true, t, mut v) }
+        v.col("tile-${i}", ui.Box { style: tile }) { mut v => activity_card(s, id, i, doing[i], true, t, mut v) }
     }
     if !doing.is_empty() { return }
     if own { empty_tab(mut v, "You don't have any activity here", "Connect your accounts to share your in-game status and activity. You're in control of what you share.", t); return }

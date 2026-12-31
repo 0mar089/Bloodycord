@@ -22,6 +22,11 @@
 
 **Perfiles, estados, amigos y ajustes**
 
+- Los avatares animados, los marcos de avatar, las placas y los efectos de perfil se mueven. Antes se quedaban en el primer fotograma. Como en Yapfast, empiezan al poner el puntero sobre la tarjeta, la fila o el grupo de mensajes, y el resto del tiempo están quietos. Los banners animados se mueven siempre. Se apagan en Ajustes, Accesibilidad y Apariencia. Comparado en ventana real con Yapfast y el servidor falso, no con el Discord real.
+- Marcos alrededor de la tarjeta de perfil, letras propias de los nombres, y placas con los colores de Yapfast.
+- En un servidor cada persona sale con su apodo, avatar, color de rol y adornos de ese servidor. La lista de miembros añade el icono de rol, la corona, la gema de mejora, el reloj de silenciado, la etiqueta de aplicación y el icono de lo que hace cada uno.
+- La actividad del perfil usa el icono del juego si no trae imagen, y sus botones preguntan antes de abrir la página, con el sitio al que van.
+- La tarjeta de perfil se abre junto a la lista o al avatar y ya no se mueve al pulsar dentro. El banner sale centrado. El clic derecho sobre el avatar lo muestra en grande.
 - Barra inferior nueva: avatar con estado, segunda línea con el estado personalizado, y micrófono, auriculares y ajustes. Al lado del micrófono y de los auriculares se abre un menú que explica que todavía no hay audio.
 - Tarjeta de cuenta con editar perfil, estado, estado personalizado, copiar ID y ajustes.
 - Estado personalizado con selector de emoji, caducidad y borrado. La ventana sigue abierta hasta que Discord contesta y enseña el error si lo rechaza.

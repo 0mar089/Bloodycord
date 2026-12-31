@@ -164,7 +164,7 @@ fn feed_rows(s: AppState, t: Chrome, mut v: ui.View<Action>) {
         if (new_day || unread) && i > 0 { v.spacer("before-${row.id}", .Fill, .Fixed(12.0)) }
         if new_day { date_divider(s, mut v, t, row.id, local_day(s, row.timestamp)) }
         if unread { unread_divider(mut v, t) }
-        let first = new_day || s.unread == row.id || starts_group(s.rows[i - 1], row)
+        let first = begins_group(s, i)
         // A divider or the end brings its own space.
         let edge = i + 1 == s.rows.len() || local_day(s, s.rows[i + 1].timestamp) != local_day(s, row.timestamp) || s.unread == s.rows[i + 1].id
         let gap = group_gap(s)
@@ -274,6 +274,11 @@ fn welcome_button(mut v: ui.View<Action>, key: str, text: str, primary: bool, us
 }
 
 /// Messages by one author within seven minutes share an avatar and a name.
+/// Whether a loaded message shows its author.
+pub fn begins_group(s: AppState, i: u64) -> bool {
+    i == 0 || s.unread == s.rows[i].id || local_day(s, s.rows[i - 1].timestamp) != local_day(s, s.rows[i].timestamp) || starts_group(s.rows[i - 1], s.rows[i])
+}
+
 fn starts_group(before: bloodycord.models.CachedMessage, row: bloodycord.models.CachedMessage) -> bool {
     before.author_id != row.author_id || row.timestamp - before.timestamp > 420 || row.timestamp < before.timestamp
 }
@@ -340,7 +345,7 @@ pub fn message_row(s: AppState, msg: bloodycord.models.CachedMessage, first: boo
         v.row("line", ui.Box { gap: 16.0, style: line }) { mut v =>
             v.on_right_click(.Menu(id))
             if !hide_avatars {
-                if first { status_avatar(s, mut v, "avatar", person_name(s, msg.author_id), bloodycord.tokens.AVATAR_CHAT, "", t.base, t, msg.author_id) }
+                if first { status_avatar(s, mut v, "avatar", person_name(s, msg.author_id), bloodycord.tokens.AVATAR_CHAT, "", t.base, t, msg.author_id, "group-${id}") }
                 else {
                     v.row("gutter", ui.Box { w: .Fixed(40.0), h: .Fixed(19.5), align: .Center, justify: .Center }) { mut v =>
                         if hot { line_text(mut v, "time", clock_text(s, msg.timestamp), .Hug, t.muted, 10.0, FACE_REGULAR, 19.5) }
@@ -374,8 +379,8 @@ fn message_body(s: AppState, msg: bloodycord.models.CachedMessage, first: bool, 
     }
     if first {
         v.row("byline", ui.Box { h: .Fixed(bloodycord.tokens.LINE_LIST + 2.0), gap: 8.0 }) { mut v =>
-            line_text(mut v, "author", hide_row(s, "names", person_name(s, msg.author_id), s.hovered_message == id), .Hug, name_color(s, msg.author_id, t.ink), t.size, FACE_SEMIBOLD, 20.0)
-            v.row("tag-place", ui.Box { w: .Hug, h: .Fixed(20.0), align: .Center }) { mut v => tag_chip(s, mut v, msg.author_id, 10.0, 16.0, t) }
+            line_text(mut v, "author", hide_row(s, "names", person_name(s, msg.author_id), s.hovered_message == id), .Hug, name_color(s, msg.author_id, t.ink), t.size, name_face(s, msg.author_id, person_name(s, msg.author_id), FACE_MEDIUM), 20.0)
+            v.row("tag-place", ui.Box { w: .Hug, h: .Fixed(20.0), align: .Center, gap: 8.0 }) { mut v => tag_chip(s, mut v, msg.author_id, 11.5, 16.0, t); if worn(s, msg.author_id).bot { app_tag(mut v) } }
             line_text(mut v, "timestamp", when_text(s, msg.timestamp), .Hug, t.muted, 12.0, FACE_REGULAR, 20.0)
             if is_pinned(s, id) { v.row("pin-place", ui.Box { w: .Hug, h: .Fixed(20.0), align: .Center }) { mut v => icon(mut v, "pin", .Pin, 12.0, t.muted) } }
         }

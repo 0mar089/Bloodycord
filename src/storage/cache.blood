@@ -156,6 +156,7 @@ pub fn select_channel(mut s: AppState, id: i64) needs { sql.Db } fails { sql.Err
             save_pref(mut s, if bloodycord.discord.is_synced(id) { "synced_channel" } else { "channel" }, "${id}")?
             read_window(mut s, std.i64.MAX, true)?
             request_history(mut s, id)
+            ask_side(mut s)
             read_channel(mut s, id)?
             return
         }

@@ -1,0 +1,49 @@
+/// What people are in one server: their name, picture and roles there, and what they wear there.
+namespace bloodycord.discord
+
+/// Empty parts are the same as everywhere else.
+@derive(Eq, Show)
+pub struct Member {
+    pub nick: str = "", pub avatar: str = "", pub roles: Vec<i64> = [], pub worn: Worn = Worn {},
+    /// Boosts the server, and may not write until this ISO time.
+    pub boosts: bool = false, pub silent_until: str = "",
+}
+
+@derive(Eq, Show)
+pub struct Known { pub who: Person, pub member: Member }
+
+fn member_of(c: std.json.Cursor, server: i64, id: i64) -> Member fails { std.json.Bad } {
+    let out = Member { nick: c.opt_str("nick")? ?? "", worn: worn(c)?, silent_until: c.opt_str("communication_disabled_until")? ?? "" }
+    out.avatar = server_picture(c, "avatar", "guilds/${server}/users/${id}/avatars")?
+    out.boosts = !(c.opt_str("premium_since")? ?? "").is_empty()
+    each<std.json.Bad>(c, "roles") { item => out.roles.push(std.num.parse_i64(item.as_str()?) catch { _ => 0i64 }) }?
+    out
+}
+
+fn known(c: std.json.Cursor, server: i64) -> Known fails { std.json.Bad } {
+    let who = person(c.field("user")?)?
+    Known { who: who.clone(), member: member_of(c, server, who.id)? }
+}
+
+fn members_of(c: std.json.Cursor, server: i64) -> Vec<Known> fails { std.json.Bad } {
+    let out: Vec<Known> = []
+    each<std.json.Bad>(c, "members") { item => out.push(known(item, server)?) }?
+    out
+}
+
+/// The role that gives a name its color: the highest one that has any.
+pub fn color_role(roles: Map<i64, Role>, member: Member) -> Option<Role> { top_role(roles, member) { role => role.color != 0 } }
+
+/// The role whose picture goes beside a name.
+pub fn icon_role(roles: Map<i64, Role>, member: Member) -> Option<Role> { top_role(roles, member) { role => !role.icon.is_empty() } }
+
+fn top_role(roles: Map<i64, Role>, member: Member, fits: |Role| -> bool) -> Option<Role> {
+    let best: Option<Role> = .None
+    for id in member.roles {
+        let .Some(role) = roles.lookup(id) else { continue }
+        if !fits(role) { continue }
+        if best is .Some(other) { if other.position >= role.position { continue } }
+        best = .Some(role)
+    }
+    best
+}

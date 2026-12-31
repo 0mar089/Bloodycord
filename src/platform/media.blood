@@ -4,7 +4,8 @@ namespace bloodycord.media
 
 pub enum Job {
     /// "SIDE|SOURCE". A "c" after the side cuts the picture to a square, and an "a" lets it move.
-    /// SOURCE is `emoji:TEXT`, `file:PATH`, a path in the CDN or an address on a Discord host.
+    /// SOURCE is `emoji:TEXT`, `file:PATH`, a path in the CDN or an address on a Discord host. `apng:` before
+    /// the last two says that the picture moves, which its name does not.
     Picture(str),
     /// Asks the person for files to send.
     Choose,
@@ -79,7 +80,7 @@ fn is_clip(source: str) -> bool { path_of(source).ends_with(".mp4") && !source.c
 
 /// Whether a source can hold more than one frame.
 pub fn is_moving(source: str) -> bool {
-    source.starts_with("emojis/a_") || source.starts_with("stickers/") || source.contains("/stickers/") || source.contains("animated=true")
+    source.starts_with("apng:") || source.starts_with("emojis/a_") || source.starts_with("stickers/") || source.contains("/stickers/") || source.contains("animated=true")
         || (!source.contains("format=") && (is_clip(source) || path_of(source).ends_with(".gif"))) || is_provider(source)
 }
 
@@ -115,7 +116,9 @@ pub fn split_key(key: str) -> Option<(u32, bool, bool, str)> {
 }
 
 /// The full address, or `None` when the source is not on a Discord host or a GIF provider.
-pub fn address(source: str, side: u32, moving: bool, at: bloodycord.tls_ws.Endpoints) -> Option<str> {
+pub fn address(name: str, side: u32, moving: bool, at: bloodycord.tls_ws.Endpoints) -> Option<str> {
+    let whole = name.starts_with("apng:")
+    let source = if whole { name[5..name.len()].clone() } else { name.clone() }
     if source.starts_with("https://") {
         for host in ["https://cdn.discordapp.com/", "https://media.discordapp.net/", "https://images-ext-1.discordapp.net/", "https://images-ext-2.discordapp.net/"] {
             if source.starts_with(host) { return .Some(source.clone()) }
@@ -132,9 +135,10 @@ pub fn address(source: str, side: u32, moving: bool, at: bloodycord.tls_ws.Endpo
     }
     // The shop's own pictures have one size and no extension.
     if source.starts_with("media/v1/") { return .Some("${at.cdn}/${source}") }
-    if source.starts_with("avatar-decoration-presets/") { return .Some("${at.cdn}/${source}?size=${size}&passthrough=false") }
-    let name = if source.contains(".") { source.clone() } else { "${source}.webp" }
-    .Some("${at.cdn}/${name}?size=${size}")
+    if source.starts_with("avatar-decoration-presets/") { return .Some("${at.cdn}/${source}?size=${size}&passthrough=${whole}") }
+    if whole { return .Some("${at.cdn}/${source}") }
+    let file = if source.contains(".") { source.clone() } else { "${source}.webp" }
+    .Some("${at.cdn}/${file}?size=${size}")
 }
 
 fn decoded(bytes: [u8], side: u32, square: bool, moving: bool) -> Option<bloodycord.assets.Pixels> needs { bloodycord.assets.Native } {

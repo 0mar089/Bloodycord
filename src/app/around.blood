@@ -19,6 +19,9 @@ pub struct Around {
     pub readers: Map<i64, str> = Map.new(),
     pub rosters: Map<str, Roster> = Map.new(),
     pub roles: Map<i64, bloodycord.discord.Role> = Map.new(),
+    /// What people are in each server, by server and person, and the servers' owners.
+    pub members: Map<str, bloodycord.discord.Member> = Map.new(),
+    pub owners: Map<i64, i64> = Map.new(),
     pub worn: Map<i64, bloodycord.discord.Worn> = Map.new(),
     /// When each friendship began, as an ISO date.
     pub since: Map<i64, str> = Map.new(),
@@ -36,6 +39,7 @@ pub fn note_presences(mut s: AppState, found: Vec<bloodycord.discord.Presence>) 
         s.around.said.insert(one.id, one.said.clone())
         s.around.doing.insert(one.id, one.doing.clone())
     }
+    ask_icons(mut s)
 }
 
 /// Never saved, like the rest here.
@@ -53,6 +57,7 @@ fn note_channel(mut s: AppState, channel: bloodycord.discord.Channel) {
 fn note_server(mut s: AppState, server: bloodycord.discord.Server) {
     for role in server.roles { s.around.roles.insert(role.id, role.clone()) }
     for channel in server.channels { note_channel(mut s, channel) }
+    if server.owner != 0 { s.around.owners.insert(server.id, server.owner) }
     note_presences(mut s, server.presences)
 }
 
@@ -154,19 +159,36 @@ fn note_members(mut s: AppState, update: bloodycord.discord.ListUpdate) needs { 
     }
     for change in update.changes {
         match change {
-            .Sync { rows, .. } => for row in rows { note_row(mut s, row) }
-            .Insert { row, .. } | .Update { row, .. } => note_row(mut s, row)
+            .Sync { rows, .. } => for row in rows { note_row(mut s, update.server, row) }
+            .Insert { row, .. } | .Update { row, .. } => note_row(mut s, update.server, row)
             _ => ()
         }
     }
     s.around.rosters.insert(key, roster)
+    ask_icons(mut s)
     if fresh.is_empty() { return }
     sql.tx_write<()>() { mut tx => for who in fresh { store_person(tx, who)? } }?
     for who in fresh { s.names.insert(who.id, who.name.clone()); s.avatars.insert(who.id, who.avatar.clone()) }
 }
 
-fn note_row(mut s: AppState, row: bloodycord.discord.ListRow) {
+/// What a person is in the open server, or nothing special.
+pub fn member_here(s: AppState, id: i64) -> bloodycord.discord.Member {
+    if s.server <= 0 || s.panel == .Friends { return bloodycord.discord.Member {} }
+    s.around.members.lookup("${s.server}:${id}") ?? bloodycord.discord.Member {}
+}
+
+/// Asks what these people are in a server, for those that nobody told yet.
+fn ask_members(mut s: AppState, server: i64, people: Vec<i64>) {
+    if !bloodycord.discord.is_synced(server) { return }
+    let list: Vec<i64> = []
+    for id in people { if id != 0 && !list.contains(id) && list.len() < 100 && s.around.members.lookup("${server}:${id}") is .None { list.push(id) } }
+    if !list.is_empty() { s.outbox.push(.Members { server, people: list }) }
+}
+
+fn note_row(mut s: AppState, server: i64, row: bloodycord.discord.ListRow) {
     if row.who.id == 0 { return }
+    s.around.members.insert("${server}:${row.who.id}", row.member.clone())
+    note_worn(mut s, row.who)
     s.around.statuses.insert(row.who.id, row.status.clone())
     s.around.notes.insert(row.who.id, row.note.clone())
     s.around.said.insert(row.who.id, row.said.clone())

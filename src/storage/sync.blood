@@ -339,7 +339,7 @@ pub fn apply_notice(mut s: AppState, notice: bloodycord.session.Notice) needs { 
                 leave_account(mut s, old)
             }
         }
-        .Online => s.online = true
+        .Online => { s.online = true; ask_side(mut s); ask_icons(mut s) }
         .Offline => {
             s.online = false
             forget_presence(mut s)
@@ -355,6 +355,9 @@ pub fn apply_notice(mut s: AppState, notice: bloodycord.session.Notice) needs { 
                 for message in messages { store_message(tx, message)? }
             }?
             for message in messages { remember(mut s, message.author)? }
+            let authors: Vec<i64> = []
+            for message in messages { authors.push(message.author.id) }
+            ask_members(mut s, server_of(s, channel), authors)
             s.prefs = sql"SELECT key,value FROM ui_preferences ORDER BY key".query_as<Preference>()?
             s.older_end = if messages.len() < bloodycord.api.PAGE_SIZE { channel } else { 0i64 }
             if channel == s.channel { read_window(mut s, if s.follow { std.i64.MAX } else { s.page }, true)?; note_read(mut s)? }
@@ -363,6 +366,9 @@ pub fn apply_notice(mut s: AppState, notice: bloodycord.session.Notice) needs { 
             let before = s.total
             sql.tx_write<()>() { mut tx => for message in messages { store_message(tx, message)? } }?
             for message in messages { remember(mut s, message.author)? }
+            let authors: Vec<i64> = []
+            for message in messages { authors.push(message.author.id) }
+            ask_members(mut s, server_of(s, channel), authors)
             s.prefs = sql"SELECT key,value FROM ui_preferences ORDER BY key".query_as<Preference>()?
             s.older_busy = 0
             if messages.len() < bloodycord.api.PAGE_SIZE { s.older_end = channel }
@@ -462,6 +468,7 @@ fn apply_event(mut s: AppState, event: bloodycord.discord.Event) needs { sql.Db 
             remember(mut s, message.author)?
             let channel = message.channel
             stop_typing(mut s, channel, message.author.id)
+            if message.member is .Some(there) { s.around.members.insert("${server_of(s, channel)}:${message.author.id}", there.clone()) }
             if channel_kind(s, channel) == "" { return }
             let at_end = s.follow
             sql.tx_write<()>() { mut tx => store_message(tx, message)? }?
@@ -506,6 +513,10 @@ fn apply_event(mut s: AppState, event: bloodycord.discord.Event) needs { sql.Db 
         .FriendSaved(entry) => { if !entry.since.is_empty() { s.around.since.insert(entry.person.id, entry.since.clone()) }; sql.tx_write<()>() { mut tx => store_friend(tx, entry)? }?; load_people(mut s)? }
         .FriendRemoved(id) => { let _ = sql"UPDATE people SET relation=0 WHERE id=$id".exec()?; load_people(mut s)? }
         .PersonSaved(who) => remember(mut s, who)?
+        .MembersKnown { server, list } => for one in list {
+            remember(mut s, one.who)?
+            s.around.members.insert("${server}:${one.who.id}", one.member.clone())
+        }
         .PresencesSaved(found) => note_presences(mut s, found)
         .TypingStarted(found) => note_typing(mut s, found)
         .MembersListed(update) => note_members(mut s, update)?

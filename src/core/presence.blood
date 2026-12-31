@@ -17,6 +17,18 @@ pub struct Activity {
     pub small: str = "",
     /// How many are in the party and how many fit, or zeros.
     pub here: u64 = 0, pub room: u64 = 0,
+    /// The application, whose icon stands in for a missing picture, and the session that its buttons belong to.
+    pub app: i64 = 0, pub session: str = "",
+    pub buttons: Vec<str> = [],
+}
+
+/// What goes under a name: a stream's title, a song's artists, or the name of the rest.
+pub fn Activity.short(a: Activity) -> str {
+    match a.verb {
+        "Streaming" if !a.details.is_empty() => a.details.clone()
+        "Listening to" if !a.state.is_empty() => a.state.replace("; ", ", ")
+        _ => a.name.clone()
+    }
 }
 
 /// Discord's word for a status, as Bloodycord shows it.
@@ -67,11 +79,21 @@ fn activity(c: std.json.Cursor, kind: u64) -> Activity fails { std.json.Bad } {
     }
     let image = activity_image(c, "large_image")?
     let small = activity_image(c, "small_image")?
+    let buttons: Vec<str> = []
+    each<std.json.Bad>(c, "buttons") { item => if buttons.len() < 2 { buttons.push(item.as_str() catch { _ => "" }) } }?
     if image.is_empty() { image = small; small = "" }
     Activity {
         verb: match kind { 1 => "Streaming", 2 => "Listening to", 3 => "Watching", 5 => "Competing in", _ => "Playing" },
         name: c.opt_str("name")? ?? "", details: c.opt_str("details")? ?? "", state: c.opt_str("state")? ?? "", image, since, until, small, here: party.0, room: party.1,
+        app: id_of(c, "application_id")?, session: c.opt_str("session_id")? ?? "", buttons,
     }
+}
+
+/// The addresses behind the buttons of an activity.
+pub fn button_pages(body: [u8]) -> Vec<str> fails { std.json.Bad } {
+    let out: Vec<str> = []
+    each<std.json.Bad>(std.json.Cursor.new(body), "button_urls") { item => out.push(item.as_str()?) }?
+    out
 }
 
 /// The custom status and what the person does.
@@ -147,6 +169,7 @@ pub struct ListRow {
     pub note: str = "",
     pub said: str = "",
     pub doing: Vec<Activity> = [],
+    pub member: Member = Member {},
 }
 
 @derive(Eq, Show)
@@ -162,12 +185,12 @@ pub struct ListUpdate { pub server: i64, pub readers: str, pub sizes: Vec<GroupS
 /// Rows asked for and kept: Discord sends lists in ranges of 100.
 pub const LIST_ROWS: u64 = 100
 
-fn list_row(c: std.json.Cursor) -> ListRow fails { std.json.Bad } {
+fn list_row(c: std.json.Cursor, server: i64) -> ListRow fails { std.json.Bad } {
     if c.opt_field("group")? is .Some(group) { return ListRow { group: group.str_or("id", "online")? } }
     let .Some(member) = c.opt_field("member")? else { return ListRow {} }
     let who = person(member.field("user")?)?
     let nick = member.opt_str("nick")? ?? ""
-    let row = ListRow { who: who.clone(), shown: if nick.is_empty() { who.name.clone() } else { nick }, status: "Offline" }
+    let row = ListRow { who: who.clone(), shown: if nick.is_empty() { who.name.clone() } else { nick }, status: "Offline", member: member_of(member, server, who.id)? }
     if member.opt_field("presence")? is .Some(found) {
         row.status = status_of(found)?
         let (said, doing) = note_of(found)?
@@ -186,16 +209,17 @@ fn range_of(c: std.json.Cursor) -> (u64, u64) fails { std.json.Bad } {
 
 fn list_update(c: std.json.Cursor) -> ListUpdate fails { std.json.Bad } {
     let changes: Vec<ListChange> = []
+    let server = id_of(c, "guild_id")?
     each<std.json.Bad>(c, "ops") { op =>
         let at = op.u64_or("index", 0)?
         match op.opt_str("op")? ?? "" {
             "SYNC" => {
                 let rows: Vec<ListRow> = []
-                each<std.json.Bad>(op, "items") { item => rows.push(list_row(item)?) }?
+                each<std.json.Bad>(op, "items") { item => rows.push(list_row(item, server)?) }?
                 changes.push(.Sync { at: range_of(op)?.0, rows })
             }
-            "INSERT" => changes.push(.Insert { at, row: list_row(op.field("item")?)? })
-            "UPDATE" => changes.push(.Update { at, row: list_row(op.field("item")?)? })
+            "INSERT" => changes.push(.Insert { at, row: list_row(op.field("item")?, server)? })
+            "UPDATE" => changes.push(.Update { at, row: list_row(op.field("item")?, server)? })
             "DELETE" => changes.push(.Delete(at))
             "INVALIDATE" => { let (from, to) = range_of(op)?; changes.push(.Forget { from, to }) }
             _ => ()
@@ -203,7 +227,7 @@ fn list_update(c: std.json.Cursor) -> ListUpdate fails { std.json.Bad } {
     }?
     let sizes: Vec<GroupSize> = []
     each<std.json.Bad>(c, "groups") { item => sizes.push(GroupSize { group: item.str_or("id", "")?, count: item.i64_or("count", 0)? }) }?
-    ListUpdate { server: id_of(c, "guild_id")?, readers: c.opt_str("id")? ?? "", sizes, changes }
+    ListUpdate { server, readers: c.opt_str("id")? ?? "", sizes, changes }
 }
 
 /// Applies the changes in order. Changes to rows that never arrived mean nothing.

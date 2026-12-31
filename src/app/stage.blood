@@ -1,0 +1,209 @@
+/// Ported from Yapfast (yapfast-iced: profile/cosmetic.rs, looks.rs), GPL-3.0-or-later. See THIRD-PARTY-NOTICES.md.
+/// What the pointer is on. Avatars, decorations, nameplates and effects only move there.
+namespace bloodycord
+
+/// The effect of one place that shows a profile.
+pub struct Clock {
+    person: i64 = 0,
+    on: bool = false,
+    /// When the pointer came or left, when it came, and when the effect began to play.
+    turned: u64 = 0, pointed: u64 = 0, since: u64 = 0,
+    pub playing: bool = false,
+    pub opacity: f32 = 1.0,
+    /// One bit for each layer that shows now.
+    pub shown: u64 = 0,
+}
+
+pub struct Stage {
+    /// `dm-ID`, `member-ID`, `friend-ID`, `account`, `group-ID` with the first message of a group,
+    /// or one of `PROFILE_PLACES`.
+    pub on: str = "",
+    pub clocks: Map<str, Clock> = Map.new(),
+    /// Where the cards that show now are on the window. A frame goes around them.
+    pub cards: Map<str, ui.Rect> = Map.new(),
+    /// When an effect changes next, or 0.
+    pub next: u64 = 0,
+}
+
+/// The card, the full profile, the panel beside a conversation, and the account's menu.
+const PROFILE_PLACES: [str; 4] = ["card", "full", "side", "popover"]
+const LAYER_WAIT_NS: u64 = 3_000_000_000
+const FADE_MS: u64 = 600
+
+/// Whether pictures of any kind may move now.
+pub fn pictures_move(s: AppState) -> bool {
+    if enabled(s, "reduced_motion") { return false }
+    match preference(s, "animate", "0") { "1" => true, "2" => false, _ => !s.frame.behind }
+}
+
+pub fn others_move(s: AppState) -> bool { option_on(s, "play_other") && pictures_move(s) }
+
+pub fn worn_moves(s: AppState) -> bool { option_on(s, "moving_worn") && others_move(s) }
+
+/// Whether the pictures of a place move because the pointer is on it.
+pub fn lively(s: AppState, place: str) -> bool { s.stage.on == place && others_move(s) }
+
+/// The person that a place shows, or 0.
+fn placed_person(s: AppState, place: str) -> i64 {
+    match place {
+        "card" => if s.panel == .Profile { s.profile } else { 0 }
+        "full" => if s.panel == .FullProfile { s.profile } else { 0 }
+        "side" => if s.members && s.panel != .Friends && s.panel != .Settings { direct_person(s, s.channel) ?? 0 } else { 0 }
+        "popover" => if s.account { 1 } else { 0 }
+        _ => 0
+    }
+}
+
+/// Where the card of a place is on the window.
+fn placed_at(scene: ui.Scene<Action>, place: str) -> Option<ui.Rect> {
+    let root = ui.key("root")
+    scene.rect_of(match place {
+        "card" => root.child("profile-layer").child("profile-place").child("profile-card")
+        "full" => root.child("full-layer").child("full-place").child("full-card").child("full-columns").child("full-left")
+        "popover" => root.child("account-layer").child("account-popover-place").child("account-popover")
+        _ => root.child("body").child("chat").child("main").child("side-place").child("profile-side")
+    })
+}
+
+/// A card scrolls, and what scrolls gets no input of its own, so its place on the window says whether the pointer is on it.
+/// Returns whether a card moved.
+pub fn point_profile(scene: ui.Scene<Action>, mut s: AppState, x: f32, y: f32) -> bool {
+    let on = ""
+    let moved = false
+    for place in PROFILE_PLACES {
+        let at: Option<ui.Rect> = if placed_person(s, place) == 0 { .None } else { placed_at(scene, place) }
+        if at != s.stage.cards.lookup(place) {
+            moved = true
+            match at { .Some(card) => { s.stage.cards.insert(place.clone(), card) }, .None => { let _ = s.stage.cards.remove(place) } }
+        }
+        if place == "side" && (s.panel != .Chat || s.account) { continue }
+        if holds(at, x, y) { on = place.clone() }
+    }
+    let was = false
+    for place in PROFILE_PLACES { if s.stage.on == place { was = true } }
+    if !on.is_empty() || was { s.stage.on = on }
+    moved
+}
+
+/// Moves the clocks of the effects. Returns whether the window must be drawn again.
+pub fn settle_stage(mut s: AppState, now: u64) -> bool {
+    let changed = false
+    s.stage.next = 0
+    for place in PROFILE_PLACES {
+        let person = placed_person(s, place)
+        if person == 0 { let _ = s.stage.clocks.remove(place); continue }
+        let clock = s.stage.clocks.lookup(place) ?? Clock { person }
+        if clock.person != person { clock = Clock { person } }
+        let on = s.stage.on == place
+        if on != clock.on {
+            clock.on = on
+            clock.turned = now
+            if on { clock.pointed = now; clock.since = now }
+        }
+        let playing = false
+        let shown: u64 = 0
+        let opacity: f32 = 1.0
+        let next: u64 = 0
+        if worn_effect(s, known_profile(s, person, profile_server(s))) is .Some(effect) {
+            if on && others_move(s) {
+                // The effect waits for all its pictures, but not for long.
+                let waiting = false
+                for layer in effect.layers { if s.pictures.lookup(layer_key(layer.source)) is .None { waiting = true } }
+                if waiting && now - clock.pointed < LAYER_WAIT_NS { clock.since = now; next = clock.pointed + LAYER_WAIT_NS }
+                let time = (now - clock.since) / 1_000_000
+                playing = !effect.layers.is_empty() && !effect.finished(time)
+                if playing {
+                    for i in 0..std.num.min(effect.layers.len(), 64) { if effect.layers[i].shows(time) { shown = shown | (1u64 << i) } }
+                    if next == 0 { if effect.next_change(time) is .Some(at) { next = clock.since + at * 1_000_000 } }
+                }
+            }
+            if clock.turned != 0 {
+                let passed = (now - clock.turned) / 1_000_000
+                opacity = bloodycord.discord.effect_opacity(on, if enabled(s, "reduced_motion") { FADE_MS } else { passed })
+                if passed < FADE_MS && !enabled(s, "reduced_motion") { next = now + 16_000_000 }
+            }
+        }
+        if playing != clock.playing || shown != clock.shown || opacity != clock.opacity { changed = true }
+        clock.playing = playing
+        clock.shown = shown
+        clock.opacity = opacity
+        s.stage.clocks.insert(place.clone(), clock)
+        if next != 0 && (s.stage.next == 0 || next < s.stage.next) { s.stage.next = next }
+    }
+    changed
+}
+
+/// Where a moving version of a picture from the shop is.
+fn moving_worn(source: str) -> str {
+    if source.starts_with("media/v1/") && source.ends_with("/static") { return "apng:${source[0..source.len() - 6]}animated" }
+    if source.starts_with("avatar-decoration-presets/a_") { return "apng:${source}" }
+    ""
+}
+
+/// The picture of a face, moving when the place is under the pointer and the moving one has come.
+pub fn stage_face(s: AppState, source: str, side: u32, place: str) -> Option<Picture> {
+    if lively(s, place) { if face_picture(s, moving_face(s, source), side) is .Some(found) { return .Some(found) } }
+    face_picture(s, source, side)
+}
+
+/// The still one, or the moving one once it has come.
+fn stage_worn(s: AppState, source: str, asked: bool, key: |str| -> str) -> Option<Picture> {
+    if asked && worn_moves(s) { let other = moving_worn(source); if !other.is_empty() { if picture(s, key(other)) is .Some(found) { return .Some(found) } } }
+    picture(s, key(source))
+}
+
+/// The first message of the group that a message belongs to.
+pub fn group_head(s: AppState, id: i64) -> i64 {
+    let at = s.rows.len()
+    for i in 0..s.rows.len() { if s.rows[i].id == id { at = i } }
+    if at == s.rows.len() { return 0 }
+    while at > 0 && !begins_group(s, at) { at -= 1 }
+    s.rows[at].id
+}
+
+/// Moving pictures that show now. `coming` also has the ones that an effect will need.
+pub fn stage_pictures(s: AppState, coming: bool) -> Vec<str> {
+    let out: Vec<str> = []
+    if !others_move(s) { return out }
+    for place in PROFILE_PLACES {
+        let person = placed_person(s, place)
+        if person == 0 { continue }
+        let found = known_profile(s, person, profile_server(s))
+        let on = s.stage.on == place
+        if found is .Some(p) && option_on(s, "show_banners") { add_moving(mut out, p.shown_banner(), moving_face(s, p.shown_banner())) { source => banner_key(source) } }
+        if on { let face = profile_face(s, person, found); add_moving(mut out, face, moving_face(s, face)) { source => picture_key(source, PROFILE_PX, true) } }
+        if on || place == "popover" { add_moving_worn(mut out, s, person, false) }
+        if on && worn_effect(s, found) is .Some(effect) {
+            let shown = match s.stage.clocks.lookup(place) { .Some(clock) => clock.shown, .None => 0u64 }
+            for i in 0..std.num.min(effect.layers.len(), 64) { if coming || shown & (1u64 << i) != 0 { out.push(layer_key(effect.layers[i].source)) } }
+        }
+    }
+    let parts = s.stage.on.split("-")
+    if parts.len() == 2 {
+        let id = std.num.parse_i64(parts[1]) catch { _ => 0i64 }
+        let person = match parts[0] {
+            "dm" => direct_person(s, id) ?? 0
+            "group" => { let who: i64 = 0; for row in s.rows { if row.id == id { who = row.author_id } }; who }
+            _ => id
+        }
+        if person != 0 {
+            let face = person_avatar(s, person)
+            if parts[0] != "friend" { add_moving(mut out, face, moving_face(s, face)) { source => picture_key(source, FACE_PX, true) } }
+            add_moving_worn(mut out, s, person, parts[0] == "dm" || parts[0] == "member")
+        }
+    } else if s.stage.on == "account" {
+        let face = person_avatar(s, 1)
+        add_moving(mut out, face, moving_face(s, face)) { source => picture_key(source, FACE_PX, true) }
+        add_moving_worn(mut out, s, 1, true)
+    }
+    out
+}
+
+fn add_moving(mut out: Vec<str>, still: str, moving: str, key: |str| -> str) { if !moving.is_empty() && moving != still { out.push(key(moving)) } }
+
+fn add_moving_worn(mut out: Vec<str>, s: AppState, id: i64, plate: bool) {
+    if !worn_moves(s) { return }
+    let one = worn(s, id)
+    if option_on(s, "show_decorations") { add_moving(mut out, "", moving_worn(one.decoration)) { source => decoration_key(source) } }
+    if plate && option_on(s, "show_nameplates") { add_moving(mut out, "", moving_worn(one.plate)) { source => banner_key(source) } }
+}

@@ -53,8 +53,9 @@ Referencia: Yapfast en `98f12ca`, carpeta `crates/yapfast-iced/src`. Los dos pro
 | Barra inferior y menú de cuenta | `src/ui/account.blood` | Sí | Sí | El punto de estado del menú es algo mayor |
 | Selector y diálogo de estado | `src/ui/status.blood` | Sí | Sí | Ninguna vista |
 | Varias cuentas | `src/ui/accounts.blood`, `src/app/accounts.blood` | Sí | Sí | Sin «Use a token», a propósito |
-| Tarjeta de perfil y panel lateral | `src/ui/profiles.blood`, `src/ui/profile_look.blood` | Sí | Sí | Sin botones de actividad ni tarjeta «In voice». Decoraciones y efectos quietos |
+| Tarjeta de perfil y panel lateral | `src/ui/profiles.blood`, `src/ui/profile_look.blood` | Sí | Sí | Sin tarjeta «In voice». El nombre usa su letra y su primer color, sin los efectos de neón o degradado. El campo de mensaje lleva la flecha de enviar en vez del botón de emoji |
 | Perfil completo y pestañas | `src/ui/profile_full.blood` | Sí | Sí | Las mismas. Una dirección larga no se parte en «/» |
+| Lista de miembros | `src/ui/members.blood` | Sí | Sí | Sin las tarjetas «Activity» de arriba |
 | Editor del perfil | `src/ui/profile_edit.blood` | Sí | Sí | Falta la versión flotante. El color de banner por defecto es el de acento, no el del avatar |
 | Amigos, añadir y bloqueados | `src/ui/friends.blood` | Sí | Sí | Sin botón de nuevo mensaje. «Add Friend» no se parte en dos líneas a 960 px |
 | Solicitudes y spam | `src/ui/requests.blood` | Sí | Sí | Ninguna vista |
@@ -79,10 +80,9 @@ Para repetirlo, `scripts/yapfast-reference.sh` prepara Yapfast y `tools/yapfast/
 
 - **Emoji en el campo de texto.** Se ve el nombre (`:thumbs_up:`) hasta enviar el mensaje. En los mensajes salen en color.
 - **Cursiva.** Blood no permite elegir la variante cursiva de una familia. El énfasis usa un peso mayor.
-- **Imágenes animadas.** Los avatares e iconos de servidor animados se quedan en el primer fotograma. En el selector, los stickers se mueven con el puntero encima.
+- **Imágenes animadas.** Como en Yapfast, avatares, marcos de avatar, placas y efectos están quietos en reposo y se mueven con el puntero encima de la tarjeta, de la fila o del grupo de mensajes. Los banners animados se mueven siempre. Los iconos de servidor animados se quedan en el primer fotograma. En el selector, los stickers se mueven con el puntero encima.
 - **GIF.** La búsqueda no tiene favoritos ni sugerencias. Los de la demo son ejemplos locales.
 - **Miembros.** La lista enseña las primeras 100 filas.
-- **Etiqueta de bot.** No se muestra, porque la sincronización no guarda ese dato.
 - **Voz, vídeo y sonidos.** Fuera del alcance.
 - **Marca.** El nombre y el logo son distintos a propósito.
 

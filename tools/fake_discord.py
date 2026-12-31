@@ -4,13 +4,13 @@
 Test support only: python3 tools/fake_discord.py PORT DIRECTORY [--two|--pictures|--long|--captcha|--captcha-refused|--bad-fingerprint]
 It creates a throwaway CA in DIRECTORY and never contacts Discord.
 """
-import asyncio, base64, datetime, functools, hashlib, ipaddress, json, pathlib, ssl, struct, sys, zlib
+import asyncio, base64, datetime, functools, hashlib, json, pathlib, struct, sys, zlib
 
 from aiohttp import web, WSMsgType
-from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
-from cryptography.hazmat.primitives.asymmetric import ec, padding
-from cryptography.x509.oid import NameOID, ExtendedKeyUsageOID
+from cryptography.hazmat.primitives.asymmetric import padding
+
+from loopback_tls import certificate
 
 PORT, FOLDER, FLAGS = int(sys.argv[1]), pathlib.Path(sys.argv[2]), set(sys.argv[3:])
 TOKEN, TICKET = "fake.session.token", "fake-ticket"
@@ -40,6 +40,25 @@ def png(w, h, tint):
     return b"\x89PNG\r\n\x1a\n" + part(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0)) + part(b"IDAT", zlib.compress(rows)) + part(b"IEND", b"")
 
 
+@functools.lru_cache(None)
+def apng(w, h, tints, ms, plays=0):
+    """A plain color for each frame, so that a still picture and each frame differ."""
+    def part(kind, data):
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+    out = b"\x89PNG\r\n\x1a\n" + part(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 6, 0, 0, 0)) + part(b"acTL", struct.pack(">II", len(tints), plays))
+    count = 0
+    for i, tint in enumerate(tints):
+        out += part(b"fcTL", struct.pack(">IIIIIHHBB", count, w, h, 0, 0, ms, 1000, 0, 0))
+        body = zlib.compress((b"\0" + bytes(tint) * w) * h)
+        count += 1
+        if i:
+            out += part(b"fdAT", struct.pack(">I", count) + body)
+            count += 1
+        else:
+            out += part(b"IDAT", body)
+    return out + part(b"IEND", b"")
+
+
 async def picture(request):
     # The token must never reach the picture hosts.
     assert "Authorization" not in request.headers
@@ -56,6 +75,8 @@ async def picture(request):
         sample = "lottie.json"
     if sample and not (sample == "clip.mp4" and request.query.get("format") == "webp"):
         return web.FileResponse(pathlib.Path(__file__).parent / "samples" / sample)
+    if path.startswith("media/v1/collectibles-shop/") and path.endswith("/animated") or path.startswith("assets/profile_effects/503/"):
+        return web.Response(body=apng(90, 90, ((255, 0, 0, 120), (0, 255, 0, 120), (0, 0, 255, 120)), 100), content_type="image/png")
     tint = hashlib.sha256(path.encode()).digest()
     w, h = (400, 300) if path.startswith("attachments/") else (128, 128)
     return web.Response(body=png(w, h, (tint[0] | 128, tint[1] | 128, tint[2])), content_type="image/png")
@@ -90,29 +111,6 @@ def attachment(name, size, w=400, h=300, kind="image/png", folder="1"):
 def snowflake(minutes_ago, n=0):
     now = datetime.datetime.now(datetime.timezone.utc).timestamp() - minutes_ago * 60
     return str((int(now * 1000) - 1420070400000 << 22) + n)
-
-
-def certificate():
-    now = datetime.datetime.now(datetime.timezone.utc)
-    def build(subject, issuer, public, signer, ca):
-        b = (x509.CertificateBuilder().subject_name(subject).issuer_name(issuer).public_key(public)
-             .serial_number(x509.random_serial_number()).not_valid_before(now - datetime.timedelta(days=1))
-             .not_valid_after(now + datetime.timedelta(days=7))
-             .add_extension(x509.BasicConstraints(ca=ca, path_length=None), critical=True)
-             .add_extension(x509.KeyUsage(True, False, False, False, False, ca, ca, False, False), critical=True))
-        if not ca:
-            b = b.add_extension(x509.SubjectAlternativeName([x509.DNSName("localhost"), x509.IPAddress(ipaddress.ip_address("127.0.0.1"))]), critical=False)
-            b = b.add_extension(x509.ExtendedKeyUsage([ExtendedKeyUsageOID.SERVER_AUTH]), critical=False)
-        return b.sign(signer, hashes.SHA256())
-    ca_key, key = ec.generate_private_key(ec.SECP256R1()), ec.generate_private_key(ec.SECP256R1())
-    ca_name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "Bloodycord test CA")])
-    name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "localhost")])
-    ca = build(ca_name, ca_name, ca_key.public_key(), ca_key, True)
-    leaf = build(name, ca_name, key.public_key(), ca_key, False)
-    pem = serialization.Encoding.PEM
-    (FOLDER / "ca.pem").write_bytes(ca.public_bytes(pem))
-    (FOLDER / "leaf.pem").write_bytes(leaf.public_bytes(pem))
-    (FOLDER / "leaf.key").write_bytes(key.private_bytes(pem, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()))
 
 
 def seal(key, data):
@@ -372,7 +370,9 @@ async def people(request):
         assert request.query["source"] == "user_profile"
         return web.json_response({"id": "600", "wishlist_items": [{"sku_id": "504", "sku": {"id": "504", "name": "Lantern", "product_line": 7}, "collectibles_item": {"type": 0, "asset": "a_lantern"}}]})
     if path == "/collectibles-products/503":
-        return web.json_response({"sku_id": "503", "items": [{"type": 1, "effects": [], "staticFrameSrc": "/assets/profile_effects/night.png"}]})
+        return web.json_response({"sku_id": "503", "items": [{"type": 1, "staticFrameSrc": "/assets/profile_effects/night.png", "effects": [
+            {"src": "/assets/profile_effects/503/loop.png", "loop": True, "start": 500, "duration": 900, "loopDelay": 300, "position": {"x": 0, "y": 20}, "zIndex": 2},
+            {"src": "/assets/profile_effects/503/intro.png", "loop": False, "start": 0, "duration": 500, "position": {"x": 0, "y": 0}, "zIndex": 1}]}]})
     if path in ("/users/@me", "/users/@me/profile"):
         mine.update({k: v for k, v in sent.items() if k in mine})
         return web.json_response({})
@@ -449,11 +449,7 @@ async def stats(_request):
                               "presence": state.get("presence", []), "typing": state.get("typing", []), "changes": state.get("changes", []), "deeds": state.get("deeds", []), "people": state.get("people", [])})
 
 
-FOLDER.mkdir(parents=True, exist_ok=True)
-certificate()
-context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-context.minimum_version = ssl.TLSVersion.TLSv1_3
-context.load_cert_chain(FOLDER / "leaf.pem", FOLDER / "leaf.key")
+context = certificate(FOLDER)
 app = web.Application(client_max_size=64 << 20)
 app.add_routes([web.get("/remote-auth/", remote_auth), web.post("/api/v9/users/@me/remote-auth/login", login),
                 web.get("/api/v9/channels/{channel}/messages", history),

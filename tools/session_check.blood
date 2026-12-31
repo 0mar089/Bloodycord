@@ -80,7 +80,7 @@ fn people_step(mut s: bloodycord.AppState, step: u64, notice: bloodycord.session
         // Three answers follow this one: the effect, the games and the wishlist.
         15 => if bloodycord.known_profile(s, NIKO, bloodycord.profile_server(s)) is .Some(p) { p.board.len() == 2 && p.effect == "503" && p.wishlist == "600" && p.who.worn.tag == "NITE" } else { false }
         16 | 17 => true
-        _ => bloodycord.open_tab(s, NIKO, bloodycord.known_profile(s, NIKO, bloodycord.profile_server(s))) == .Board && s.profiles.effects.lookup("503") == .Some("assets/profile_effects/night.png")
+        _ => bloodycord.open_tab(s, NIKO, bloodycord.known_profile(s, NIKO, bloodycord.profile_server(s))) == .Board && (match s.profiles.cosmetics.lookup("503") { .Some(look) => look.still == "assets/profile_effects/night.png" && look.layers.len() == 2, .None => false })
             && (s.profiles.games.lookup("701") ?? bloodycord.discord.Game { id: "" }).name == "Night Drive" && (s.profiles.games.lookup("801") ?? bloodycord.discord.Game { id: "" }).name == "Lamp"
             && (s.profiles.wishes.lookup("600") ?? []).len() == 1
     }

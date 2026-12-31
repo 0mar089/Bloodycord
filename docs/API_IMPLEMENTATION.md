@@ -28,6 +28,7 @@ Presence and typing are in `src/core/presence.blood` (decoding, member list), `s
 
 Friends, profiles and settings are in `src/platform/social.blood` (requests), `src/core/profile.blood` (decoding), `src/app/people.blood`,
 `src/app/profile.blood` and `src/app/options.blood` (state). The screens are listed in [UI_PARITY.md](UI_PARITY.md).
+What people wear is in `src/core/cosmetics.blood` (decoding) and `src/app/stage.blood` (what the pointer is on, which alone moves). Their nickname, avatar and roles in each server are in `src/core/members.blood` and `Around.members`, memory only.
 
 - [x] Every request is a `Command.Social` of the session worker, which is the only one with the token. Its answer comes back as `Notice.Social`, and the state changes only then.
 - [x] Relationships, message requests, `GET /users/{id}/profile`, notes, `PATCH /users/@me` and `/users/@me/profile`, connections and `oauth2/tokens`.

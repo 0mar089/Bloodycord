@@ -44,10 +44,12 @@ pub enum Ask {
     Pin { channel: i64, id: i64, pinned: bool },
     Pins(i64),
     Forward { server: i64, channel: i64, id: i64, to: i64 },
-    /// What the full profile shows of games, applications and wishes, and the still of an effect.
+    /// What the full profile shows of games, applications and wishes, and what an effect or a frame is made of.
     Games { games: Vec<str>, apps: Vec<str> },
     Wishlist(str),
-    Effect(str),
+    Cosmetic(str),
+    /// The page behind a button of what a person does.
+    ActivityPage { id: i64, session: str, app: i64, place: u64 },
     /// Channels read up to a message.
     Read(Vec<(i64, i64)>),
     /// Unread from the message after `id`.
@@ -62,11 +64,13 @@ pub enum Reply {
     Profile(bloodycord.discord.Profile),
     Games(Vec<bloodycord.discord.Game>),
     Wishlist { id: str, items: Vec<bloodycord.discord.Wish> },
-    Effect { id: str, still: str },
+    Cosmetic { id: str, look: bloodycord.discord.Cosmetic },
     /// The profile as it is after saving.
     Saved(bloodycord.discord.Profile),
     Links { links: Vec<bloodycord.discord.Linked>, grants: Vec<bloodycord.discord.Grant> },
     Page(str),
+    /// A page that somebody else chose. The person is asked before it opens.
+    Outside(str),
     /// A message as Discord has it after an edit or a forward.
     Message { ask: Ask, message: bloodycord.discord.Message },
     Pins { channel: i64, messages: Vec<bloodycord.discord.Message> },
@@ -131,13 +135,19 @@ fn answer(at: bloodycord.tls_ws.Endpoints, token: str, ask: Ask) -> Reply needs 
             }
             return .Games(out)
         }
+        .ActivityPage { id, session, app, place } => {
+            let body = call(at, token, .Get, "/users/${id}/sessions/${part(session)}/activities/${app}/metadata", "")?
+            let pages = bloodycord.discord.button_pages(body.view_of()) catch { _ => fail .Unavailable }
+            if place >= pages.len() { fail .Missing }
+            return .Outside(pages[place].clone())
+        }
         .Wishlist(id) => {
             let body = call(at, token, .Get, "/wishlists/${part(id)}?source=user_profile", "")?
             return .Wishlist { id: id.clone(), items: bloodycord.discord.wishes(body.view_of()) catch { _ => fail .Unavailable } }
         }
-        .Effect(id) => {
+        .Cosmetic(id) => {
             let body = call(at, token, .Get, "/collectibles-products/${part(id)}", "")?
-            return .Effect { id: id.clone(), still: bloodycord.discord.effect_still(body.view_of()) catch { _ => fail .Unavailable } }
+            return .Cosmetic { id: id.clone(), look: bloodycord.discord.cosmetic(body.view_of(), id, std.perf.now_ns() / 1000) catch { _ => fail .Unavailable } }
         }
         .Memo { id, text } => { let _ = call(at, token, .Put, "/users/@me/notes/${id}", object([("note", quoted(text))]))? }
         .Save { me, edit } => { save(at, token, edit)?; return .Saved(profile(at, token, me, edit.server)?) }

@@ -38,6 +38,10 @@ pub struct Worn {
     pub plate: str = "", pub palette: str = "",
     /// Colors of a name style.
     pub colors: Vec<u32> = [],
+    /// Discord's number for the font of a name style, or 0.
+    pub font: u32 = 0,
+    /// An app, not a person.
+    pub bot: bool = false,
 }
 @derive(Eq, Show)
 pub struct Friend { pub person: Person, pub relation: Relation, pub since: str = "" }
@@ -61,7 +65,7 @@ pub struct Channel {
 pub struct Rule { pub id: i64, pub allow: u64, pub deny: u64 }
 /// `color` is 0 when the role has none. `hoist` means that member lists show it apart.
 @derive(Eq, Show)
-pub struct Role { pub id: i64, pub name: str, pub color: u32 = 0, pub position: i64 = 0, pub hoist: bool = false }
+pub struct Role { pub id: i64, pub name: str, pub color: u32 = 0, pub position: i64 = 0, pub hoist: bool = false, pub icon: str = "" }
 @derive(Eq, Show)
 pub struct Emote { pub id: i64, pub name: str, pub animated: bool }
 /// Format 1 is PNG, 2 APNG, 3 Lottie and 4 GIF.
@@ -73,6 +77,7 @@ pub struct Server {
     pub emotes: Vec<Emote> = [], pub stickers: Vec<Sticker> = [],
     pub roles: Vec<Role> = [], pub presences: Vec<Presence> = [],
     pub access: Option<Access> = .None,
+    pub owner: i64 = 0,
 }
 /// Something shown under a message. `kind` is image, video, file, sticker, embed or card.
 /// An embed has a wide picture and a card a small one.
@@ -98,6 +103,8 @@ pub struct Message {
     pub raw: str = "",
     pub pinned: bool = false, pub edited: bool = false, pub forwarded: bool = false,
     pub reactions: Vec<Reaction> = [],
+    /// What its author is in the server, when Discord says it.
+    pub member: Option<Member> = .None,
 }
 /// `emoji_id` is 0 for an emoji of the standard set.
 @derive(Eq, Show)
@@ -135,6 +142,7 @@ pub enum Event {
     FriendSaved(Friend),
     FriendRemoved(i64),
     PersonSaved(Person),
+    MembersKnown { server: i64, list: Vec<Known> },
     /// The private note about a person.
     MemoSaved { id: i64, text: str },
     PresencesSaved(Vec<Presence>),
@@ -179,11 +187,17 @@ pub fn person(c: std.json.Cursor) -> Person fails { std.json.Bad } {
 /// A part of a path that Discord names, or an empty text when it could lead elsewhere.
 fn plain_part(text: str) -> str { if text.contains("..") || text.contains(":") || text.contains("?") || text.contains("#") { "" } else { text.clone() } }
 
+/// The shop's own picture of something, by its product. Older answers only name a file.
+fn shop_still(item: std.json.Cursor, file: str) -> str fails { std.json.Bad } {
+    let sku = plain_part(item.opt_str("sku_id")? ?? "")
+    if sku.is_empty() { file.clone() } else { "media/v1/collectibles-shop/${sku}/static" }
+}
+
 fn worn(c: std.json.Cursor) -> Worn fails { std.json.Bad } {
-    let out = Worn {}
+    let out = Worn { bot: c.bool_or("bot", false) catch { _ => false } }
     if c.opt_field("avatar_decoration_data")? is .Some(found) {
         let asset = plain_part(found.opt_str("asset")? ?? "")
-        if !asset.is_empty() { out.decoration = "avatar-decoration-presets/${asset}.png" }
+        if !asset.is_empty() { out.decoration = shop_still(found, "avatar-decoration-presets/${asset}.png")? }
     }
     if c.opt_field("primary_guild")? is .Some(home) {
         let badge = plain_part(home.opt_str("badge")? ?? "")
@@ -195,9 +209,11 @@ fn worn(c: std.json.Cursor) -> Worn fails { std.json.Bad } {
     }
     if c.opt_field("collectibles")? is .Some(all) { if all.opt_field("nameplate")? is .Some(plate) {
         let asset = plain_part(plate.opt_str("asset")? ?? "")
-        if !asset.is_empty() { out.plate = "assets/collectibles/${asset}static.png"; out.palette = plate.opt_str("palette")? ?? "" }
+        if !asset.is_empty() { out.plate = shop_still(plate, "assets/collectibles/${asset}static.png")?; out.palette = plate.opt_str("palette")? ?? "" }
     } }
-    if c.opt_field("display_name_styles")? is .Some(style) { each<std.json.Bad>(style, "colors") { item => out.colors.push(item.as_u64()?.to_u32() & 0xffffff) }? }
+    if c.opt_field("display_name_styles")? is .Some(style) {
+        out.font = (style.u64_or("font_id", 0) catch { _ => 0u64 }).to_u32()
+        each<std.json.Bad>(style, "colors") { item => out.colors.push(item.as_u64()?.to_u32() & 0xffffff) }? }
     out
 }
 
@@ -344,7 +360,7 @@ pub fn permits(allowed: i64, bits: u64) -> bool { allowed < 0 || (allowed.to_u64
 pub fn sees(allowed: i64) -> bool { permits(allowed, VIEW_CHANNEL) }
 
 fn role_of(c: std.json.Cursor) -> Role fails { std.json.Bad } {
-    Role { id: id_of(c, "id")?, name: c.str_or("name", "Role")?, color: color_of(c, "color")? ?? 0, position: c.i64_or("position", 0)?, hoist: c.bool_or("hoist", false)? }
+    Role { id: id_of(c, "id")?, name: c.str_or("name", "Role")?, color: color_of(c, "color")? ?? 0, position: c.i64_or("position", 0)?, hoist: c.bool_or("hoist", false)?, icon: picture(c, "icon", "role-icons", id_of(c, "id")?)? }
 }
 
 pub fn server(guild: std.json.Cursor, me: i64) -> Option<Server> fails { std.json.Bad } {
@@ -369,7 +385,7 @@ pub fn server(guild: std.json.Cursor, me: i64) -> Option<Server> fails { std.jso
             channels.push(channel)
         }
     }?
-    .Some(Server { id, name: props.str_or("name", "Server")?, channels, icon: picture(props, "icon", "icons", id)?, emotes: emotes(guild)?, stickers: stickers(guild, "stickers")?, roles, presences: around, access })
+    .Some(Server { id, name: props.str_or("name", "Server")?, channels, icon: picture(props, "icon", "icons", id)?, emotes: emotes(guild)?, stickers: stickers(guild, "stickers")?, roles, presences: around, access, owner: id_of(props, "owner_id")? })
 }
 
 fn friend(c: std.json.Cursor, people: Vec<Person>) -> Friend fails { std.json.Bad } {
@@ -576,7 +592,9 @@ pub fn message(c: std.json.Cursor) -> Message fails { std.json.Bad } {
             if item.opt_field("message")? is .Some(from) { forwarded = true; text = content(from)?; carried = media(from)? }
         }
     }?
-    Message { id: id_of(c, "id")?, channel: id_of(c, "channel_id")?, author: person(c.field("author")?)?, content: text, reply, media: carried, forwarded,
+    let author = person(c.field("author")?)?
+    let member: Option<Member> = match c.opt_field("member")? { .Some(found) => .Some(member_of(found, id_of(c, "guild_id")?, author.id)?), .None => .None }
+    Message { id: id_of(c, "id")?, channel: id_of(c, "channel_id")?, author, member, content: text, reply, media: carried, forwarded,
         raw: c.opt_str("content")? ?? "", pinned: c.bool_or("pinned", false)?, edited: c.opt_str("edited_timestamp")? is .Some(_), reactions: reactions(c)? }
 }
 
@@ -623,7 +641,8 @@ pub fn dispatch(name: str, data: std.json.Cursor, me: i64) -> Option<Event> fail
         "MESSAGE_ACK" => .Some(.Read(Reading { channel: id_of(data, "channel_id")?, last: id_of(data, "message_id")?, mentions: data.i64_or("mention_count", 0)? }))
         "RELATIONSHIP_ADD" | "RELATIONSHIP_UPDATE" => .Some(.FriendSaved(friend(data, [])?))
         "RELATIONSHIP_REMOVE" => .Some(.FriendRemoved(id_of(data, "id")?))
-        "GUILD_MEMBER_ADD" | "GUILD_MEMBER_UPDATE" => .Some(.PersonSaved(person(data.field("user")?)?))
+        "GUILD_MEMBER_ADD" | "GUILD_MEMBER_UPDATE" => { let server = id_of(data, "guild_id")?; .Some(.MembersKnown { server, list: [known(data, server)?] }) }
+        "GUILD_MEMBERS_CHUNK" => { let server = id_of(data, "guild_id")?; .Some(.MembersKnown { server, list: members_of(data, server)? }) }
         "USER_UPDATE" => .Some(.PersonSaved(person(data)?))
         "USER_NOTE_UPDATE" => .Some(.MemoSaved { id: id_of(data, "id")?, text: data.opt_str("note")? ?? "" })
         "PRESENCE_UPDATE" => .Some(.PresencesSaved([presence(data)?]))

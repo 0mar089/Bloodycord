@@ -5,17 +5,17 @@
 - Un envío nunca se reintenta solo. Si falla, el texto vuelve al borrador.
 - Cada canal carga los 50 mensajes más recientes y **Load older messages** trae páginas anteriores. Al volver a abrir el canal o al reconectar, se queda otra vez con la última página.
 - Se adjuntan hasta diez archivos y 100 MB por mensaje. Discord puede poner un límite menor según la cuenta. No se pueden pegar ni arrastrar imágenes, y el diálogo de archivos necesita `zenity`.
-- Las imágenes solo se piden a los servidores de Discord y se guardan en memoria: al abrir la aplicación se descargan otra vez. Los avatares e iconos animados se quedan en el primer fotograma y los vídeos se abren en el navegador. Al compilar desde el código, los stickers Lottie necesitan `librlottie0-1` y los enlaces de GIF las bibliotecas de FFmpeg 6 (`libavformat60`, `libavcodec60`): sin ellas se ve el nombre o una imagen fija. Los paquetes ya las llevan dentro.
+- Las imágenes solo se piden a los servidores de Discord y se guardan en memoria: al abrir la aplicación se descargan otra vez. Los iconos de servidor animados se quedan en el primer fotograma y los vídeos se abren en el navegador. Al compilar desde el código, los stickers Lottie necesitan `librlottie0-1` y los enlaces de GIF las bibliotecas de FFmpeg 6 (`libavformat60`, `libavcodec60`): sin ellas se ve el nombre o una imagen fija. Los paquetes ya las llevan dentro.
 - La búsqueda de GIF no tiene favoritos ni sugerencias y muestra una sola página de resultados.
 - Sin Nitro solo se ofrecen los emoji fijos y los stickers del servidor abierto, además de los stickers de Discord.
 - Los mensajes directos se abren con el botón **Message** de la lista de amigos. No se crean grupos.
-- Quedan pendientes los hilos, los apodos por servidor en el chat y los no leídos de Discord.
+- Quedan pendientes los hilos y los no leídos de Discord.
 - La lista de miembros enseña las primeras 100 filas. Mientras Discord no la envía, el panel muestra a quienes han escrito hace poco en el canal.
 - Si cambian los permisos de un canal, su lista de miembros puede no aparecer hasta reconectar.
 - Discord solo informa del estado de amigos, de personas con conversación abierta y de los miembros visibles. De los demás no se muestra ningún estado.
 - **Cuenta cerrada por Discord.** El 31/12/2026 Discord cerró la cuenta que el propietario usaba con Bloodycord. No se sabe el motivo exacto. Discord no permite clientes no oficiales, así que cualquier cuenta que se use con Bloodycord puede acabar igual.
 - **Amistades, perfiles y ajustes nuevos, sin confirmar con Discord real.** Las llamadas siguen documentación no oficial y se han probado contra un servidor local. Discord puede pedir un CAPTCHA al añadir a alguien: Bloodycord no lo resuelve y remite al cliente oficial.
-- Banner con imagen, avatar animado y perfil por servidor necesitan Nitro. Sin él, en un servidor solo se cambia el apodo. Las decoraciones, los efectos, los colores del perfil y las placas de nombre se dibujan quietos y no se pueden editar. Los estilos de letra del nombre no se dibujan.
+- Banner con imagen, avatar animado y perfil por servidor necesitan Nitro. Sin él, en un servidor solo se cambia el apodo. Las decoraciones, los efectos, los marcos, los colores del perfil y las placas de nombre se ven y se mueven con el puntero encima, pero no se pueden editar. Del estilo del nombre se dibujan la letra y el primer color, no los efectos, y la letra solo cubre nombres en alfabeto latino.
 - Los apodos de personas son locales. Discord no los recibe.
 - Las notificaciones usan `notify-send` y solo saltan con menciones y mensajes directos de conversaciones que no están abiertas. No tienen sonido ni se pueden pulsar.
 - El modo streamer se activa a mano, con un atajo global o al detectar un programa de captura, mirando los nombres de proceso cada tres segundos. No tapa los nombres dentro de los menús, las etiquetas de accesibilidad ni los rótulos flotantes. «Soft» y «Strong» se dibujan como «Hidden». El ausente automático cuenta el tiempo sin tocar Bloodycord, no el del equipo.

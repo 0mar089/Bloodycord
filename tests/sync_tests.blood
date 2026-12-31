@@ -39,15 +39,16 @@ test "a Discord account syncs beside the local demo and sign-out removes it" {
         // Offline, the draft stays and nothing is queued.
         update(mut s, .Send, mut effects)?
         assert s.total == 3 && s.draft == "hello" && s.info.contains("Offline")
-        assert s.outbox.len() == 2
+        // The history, the member list and what its author is in the server.
+        assert s.outbox.len() == 3 && s.outbox[2] is .Members { .. }
 
         // Online, the text is queued and only shows once Discord accepts it.
         s.online = true
         update(mut s, .Reply(first), mut effects)?
         s.draft = "hello"
         update(mut s, .Send, mut effects)?
-        assert s.total == 3 && s.draft.is_empty() && s.reply == 0 && s.outbox.len() == 3
-        assert match s.outbox[2] { .Send(what) => what == bloodycord.api.Outgoing { channel: general, content: "hello", reply: first }, _ => false }
+        assert s.total == 3 && s.draft.is_empty() && s.reply == 0 && s.outbox.len() == 4
+        assert match s.outbox[3] { .Send(what) => what == bloodycord.api.Outgoing { channel: general, content: "hello", reply: first }, _ => false }
 
         // A refusal gives the text back.
         apply_notice(mut s, .SendFailed { what: bloodycord.api.Outgoing { channel: general, content: "hello" }, reason: "No." })?
@@ -62,13 +63,13 @@ test "a Discord account syncs beside the local demo and sign-out removes it" {
         // A short history page means there is nothing older to ask for.
         assert s.older_end == general
         update(mut s, .LoadOlder, mut effects)?
-        assert s.outbox.len() == 3
+        assert s.outbox.len() == 4
         // Otherwise it is asked for once, from the oldest saved message.
         s.older_end = 0
         update(mut s, .LoadOlder, mut effects)?
         update(mut s, .LoadOlder, mut effects)?
-        assert s.outbox.len() == 4
-        assert match s.outbox[3] { .Older { channel, before } => channel == general && before == first, _ => false }
+        assert s.outbox.len() == 5
+        assert match s.outbox[4] { .Older { channel, before } => channel == general && before == first, _ => false }
         apply_notice(mut s, .Older { channel: general, messages: [
             bloodycord.discord.Message { id: first - 1, channel: general, author: mara.clone(), content: "zero" },
         ] })?

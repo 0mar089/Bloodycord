@@ -10,10 +10,10 @@ pub struct Profiles {
     pub tab: Tab = .First,
     /// Cards of the board that show all their games.
     pub wide: Map<str, bool> = Map.new(),
-    /// Games and applications by id, wishlists, and the still pictures of effects. `asked` keeps what was asked for.
+    /// Games and applications by id, wishlists, and the parts of effects and frames. `asked` keeps what was asked for.
     pub games: Map<str, bloodycord.discord.Game> = Map.new(),
     pub wishes: Map<str, Vec<bloodycord.discord.Wish>> = Map.new(),
-    pub effects: Map<str, str> = Map.new(),
+    pub cosmetics: Map<str, bloodycord.discord.Cosmetic> = Map.new(),
     pub asked: Map<str, bool> = Map.new(),
     pub filter: str = "",
     /// The "More actions" menu of the open card or profile.
@@ -49,10 +49,10 @@ pub fn open_tab(s: AppState, id: i64, found: Option<bloodycord.discord.Profile>)
 /// Asks for what the open profile shows and nobody asked for yet.
 fn ask_extras(mut s: AppState, p: bloodycord.discord.Profile) {
     if !linked(s) || !s.online { return }
-    let effect = p.shown_effect()
-    if !effect.is_empty() && option_on(s, "show_effects") && !s.profiles.asked.contains("effect:${effect}") {
-        s.profiles.asked.insert("effect:${effect}", true)
-        s.outbox.push(.Social(.Effect(effect)))
+    for sku in [if option_on(s, "show_effects") { p.shown_effect() } else { "" }, if option_on(s, "show_frames") { p.shown_frame() } else { "" }] {
+        if sku.is_empty() || s.profiles.asked.contains("cosmetic:${sku}") { continue }
+        s.profiles.asked.insert("cosmetic:${sku}", true)
+        s.outbox.push(.Social(.Cosmetic(sku.clone())))
     }
     if s.panel != .FullProfile || person_id(s, s.profile) != p.who.id { return }
     let games: Vec<str> = []
@@ -69,10 +69,37 @@ fn ask_extras(mut s: AppState, p: bloodycord.discord.Profile) {
     }
 }
 
+/// The picture of what a person does, or else the icon of its application.
+pub fn activity_art(s: AppState, doing: bloodycord.discord.Activity) -> str {
+    if !doing.image.is_empty() || doing.app == 0 { return doing.image.clone() }
+    if s.profiles.games.lookup("${doing.app}") is .Some(known) { known.cover.clone() } else { "" }
+}
+
+/// Asks once for the icons of the applications that people use without a picture.
+pub fn ask_icons(mut s: AppState) {
+    if !linked(s) || !s.online { return }
+    let apps: Vec<str> = []
+    for (_, list) in s.around.doing.entries() { for doing in list {
+        let app = "${doing.app}"
+        if doing.app != 0 && doing.image.is_empty() && !s.profiles.asked.contains(app) && !apps.contains(app) { apps.push(app) }
+    } }
+    for app in apps { s.profiles.asked.insert(app.clone(), true) }
+    if !apps.is_empty() { s.outbox.push(.Social(.Games { games: [], apps })) }
+}
+
 /// The account's own id in place of 1.
 pub fn person_id(s: AppState, id: i64) -> i64 { if is_me(s, id) { me_id(s) } else { id } }
 
-pub fn worn(s: AppState, id: i64) -> bloodycord.discord.Worn { s.around.worn.lookup(person_id(s, id)) ?? bloodycord.discord.Worn {} }
+/// What a person wears where they are shown. A server's own choice comes first.
+pub fn worn(s: AppState, id: i64) -> bloodycord.discord.Worn {
+    let out = s.around.worn.lookup(person_id(s, id)) ?? bloodycord.discord.Worn {}
+    if id == 1 { return out }
+    let there = member_here(s, id).worn
+    if !there.decoration.is_empty() { out.decoration = there.decoration }
+    if !there.plate.is_empty() { out.plate = there.plate; out.palette = there.palette }
+    if !there.colors.is_empty() || there.font != 0 { out.colors = there.colors; out.font = there.font }
+    out
+}
 
 pub enum ProfileAct { Tab(Tab), Widen(str), Filter(str), Menu, MemoOpen, Memo(str), MemoSave, Letter(str), SendLetter, Retry }
 
@@ -112,6 +139,13 @@ pub fn ask_profile(mut s: AppState, id: i64, server: i64) {
     s.outbox.push(.Social(.Profile { id: if is_me(s, id) { s.me } else { id }, server }))
 }
 
+/// Asks for the profile beside the open conversation, unless it is already known.
+pub fn ask_side(mut s: AppState) {
+    if !s.members { return }
+    let .Some(id) = direct_person(s, s.channel) else { return }
+    if known_profile(s, id, profile_server(s)) is .None { ask_profile(mut s, id, profile_server(s)) }
+}
+
 fn keep_profile(mut s: AppState, found: bloodycord.discord.Profile) needs { sql.Db } fails { sql.Error } {
     let key = "${found.who.id}:${found.member.server}"
     s.profiles.busy.remove(key)
@@ -134,9 +168,14 @@ fn note_memo(mut s: AppState, id: i64, text: str) {
     for (key, next) in changed { s.profiles.found.insert(key.clone(), next.clone()) }
 }
 
+/// Stands for a message in `AppState.media`, for a person's own picture in the viewer.
+const FACE_SHOWN: i64 = -1
+
 /// Opens a card or the full profile and refreshes what is known about the person.
 pub fn open_profile(mut s: AppState, id: i64, tab: Option<Tab>) {
     let server = profile_server(s)
+    // The card stays where it opened, whatever is pressed on it later.
+    if s.panel != .Profile || s.profile != id { s.card_x = s.press_x; s.card_y = s.press_y; s.card_by = s.hovered_message != 0 }
     s.profile = id
     s.account = false
     s.profiles.menu = false

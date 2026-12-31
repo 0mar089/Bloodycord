@@ -275,6 +275,10 @@ fn show_account(mut win: ui.Window, mut shelf: Shelf, folder: str, first: bool, 
             let now = std.perf.now_ns()
             wait_ms = std.num.min(wait_ms, if shelf.next <= now { 1u64 } else { (shelf.next - now) / 1_000_000 + 1 })
         }
+        if app.state.stage.next != 0 {
+            let now = std.perf.now_ns()
+            wait_ms = std.num.min(wait_ms, if app.state.stage.next <= now { 1u64 } else { (app.state.stage.next - now) / 1_000_000 + 1 })
+        }
         if hidden { std.time.sleep(std.time.millis(100)) }
         else if !win.poll_inputs(wait_ms, mut events, mut scene, mut app, ui.OutlineText {}) {
             if app.state.desk.quitting || !to_tray(app.state) { break }
@@ -315,6 +319,8 @@ fn show_account(mut win: ui.Window, mut shelf: Shelf, folder: str, first: bool, 
         let changed = settle_tip(scene, mut app.state, pointer_x, pointer_y)
         if settle_fly(scene, mut app.state, pointer_x, pointer_y) { changed = true }
         if settle_shake(mut app.state, std.perf.now_ns()) { changed = true }
+        if point_profile(scene, mut app.state, pointer_x, pointer_y) { changed = true }
+        if settle_stage(mut app.state, std.perf.now_ns()) { changed = true }
         if app.state.writing.focused {
             let now = std.perf.now_ns()
             if app.state.writing.moved_at == 0 { app.state.writing.moved_at = now }
@@ -375,6 +381,7 @@ fn show_account(mut win: ui.Window, mut shelf: Shelf, folder: str, first: bool, 
                 if action is .Minimize { bloodycord.frame.minimize(); continue }
                 if action is .Maximize { bloodycord.frame.toggle_maximize(); continue }
                 if action is .OpenPage(page) {
+                    app.state.leaving = ""
                     if !bloodycord.browser.open(page) { app.state.info = "Couldn't open the browser. Go to ${page}" }
                     continue
                 }

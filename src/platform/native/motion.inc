@@ -14,7 +14,11 @@ struct motion {
     struct gif gif;
     void *decoder;
     int last_ms;
+    uint32_t plays, played;  /* how often the file says that it plays, 0 for always, and how often it did */
 };
+
+/* A wait that never ends in practice: the last frame of a picture that played as often as it says. */
+#define HOLD_MS 0xffffffffu
 
 #define SHORTEST_MS 20u
 #define USUAL_MS 100u
@@ -41,6 +45,13 @@ static void restart(struct motion *m) {
     memset(m->canvas, 0, (size_t)m->w * m->h * 4);
 }
 
+/* At the end of the file. Returns whether the picture stays at its last frame. */
+static bool played_out(struct motion *m) {
+    if (m->plays && m->played + 1 >= m->plays) return true;
+    m->played++;
+    return false;
+}
+
 /* Browsers treat a wait of 10 ms or less as "not set". */
 static uint32_t usual_wait(uint32_t ms) { return ms <= 10 ? USUAL_MS : ms; }
 
@@ -48,7 +59,7 @@ static uint32_t next_gif(struct motion *m) {
     for (int turn = 0; turn < 2; turn++) {
         struct gif look = m->gif;
         look.at = m->at;
-        if (!gif_next(m->data, m->len, &look, NULL)) { restart(m); continue; }
+        if (!gif_next(m->data, m->len, &look, NULL)) { if (played_out(m)) return HOLD_MS; restart(m); continue; }
         settle(m);
         if (look.dispose == 3 && !keep_canvas(m)) return 0;
         struct gif g = m->gif;
@@ -69,12 +80,20 @@ static uint32_t next_gif(struct motion *m) {
 #include <libavformat/avformat.h>
 #include <webp/demux.h>
 
-static uint32_t crc_of(const uint8_t *p, size_t n) {
-    uint32_t c = 0xffffffffu;
-    for (size_t i = 0; i < n; i++) {
-        c ^= p[i];
+static uint32_t crc_table[256];
+static pthread_once_t crc_once = PTHREAD_ONCE_INIT;
+static void crc_fill(void) {
+    for (uint32_t i = 0; i < 256; i++) {
+        uint32_t c = i;
         for (int k = 0; k < 8; k++) c = c >> 1 ^ (0xedb88320u & -(c & 1));
+        crc_table[i] = c;
     }
+}
+
+static uint32_t crc_of(const uint8_t *p, size_t n) {
+    pthread_once(&crc_once, crc_fill);
+    uint32_t c = 0xffffffffu;
+    for (size_t i = 0; i < n; i++) c = c >> 8 ^ crc_table[(c ^ p[i]) & 255];
     return ~c;
 }
 
@@ -99,10 +118,23 @@ static uint32_t next_apng(struct motion *m) {
             if (memcmp(d + at + 4, "fcTL", 4) == 0 && n >= 26) { control = d + at + 8; at += n + 12; break; }
             at += n + 12;
         }
-        if (!control) { restart(m); continue; }
+        if (!control) { if (played_out(m)) return HOLD_MS; restart(m); continue; }
         uint32_t fw = be32(control + 4), fh = be32(control + 8), x = be32(control + 12), y = be32(control + 16);
         if (fw == 0 || fh == 0 || fw > m->w || fh > m->h || x > m->w - fw || y > m->h - fh) return 0;
-        uint8_t *file = malloc(m->len + 64);
+        size_t room = 128 + 33;
+        for (size_t c = 33; c + 12 <= m->len;) {
+            size_t n = be32(d + c);
+            if (n > m->len - c - 12 || memcmp(d + c + 4, "IDAT", 4) == 0) break;
+            if (memcmp(d + c + 4, "PLTE", 4) == 0 || memcmp(d + c + 4, "tRNS", 4) == 0) room += n + 12;
+            c += n + 12;
+        }
+        for (size_t c = at; c + 12 <= m->len;) {
+            size_t n = be32(d + c);
+            if (n > m->len - c - 12 || memcmp(d + c + 4, "fcTL", 4) == 0) break;
+            room += n + 12;
+            c += n + 12;
+        }
+        uint8_t *file = malloc(room);
         if (!file) return 0;
         uint8_t head[13], *to = file + 8;
         memcpy(file, d, 8);
@@ -155,7 +187,7 @@ static uint32_t next_apng(struct motion *m) {
 
 static uint32_t next_webp(struct motion *m) {
     WebPAnimDecoder *w = m->decoder;
-    if (!WebPAnimDecoderHasMoreFrames(w)) { WebPAnimDecoderReset(w); m->last_ms = 0; }
+    if (!WebPAnimDecoderHasMoreFrames(w)) { if (played_out(m)) return HOLD_MS; WebPAnimDecoderReset(w); m->last_ms = 0; }
     uint8_t *frame = NULL;
     int until = 0;
     if (!WebPAnimDecoderGetNext(w, &frame, &until)) return 0;
@@ -384,6 +416,32 @@ void bloodycord_motion_close(void *image) {
     free(m);
 }
 
+/* The loop count stands in a block of its own before the first frame. Without it a GIF plays once. */
+static uint32_t gif_plays(const uint8_t *d, size_t len, size_t at) {
+    while (at + 2 < len && d[at] == 0x21) {
+        bool loop = d[at + 1] == 0xff && at + 19 <= len && d[at + 2] == 11 && memcmp(d + at + 3, "NETSCAPE2.0", 11) == 0 && d[at + 14] >= 3 && d[at + 15] == 1;
+        if (loop) {
+            uint32_t more = d[at + 16] | (uint32_t)d[at + 17] << 8;
+            return more ? more + 1 : 0;
+        }
+        at += 2;
+        while (at < len && d[at]) at += (size_t)d[at] + 1;
+        at++;
+    }
+    return 1;
+}
+
+/* From the first frame again. A clip goes on from where it is, because finding its start costs more than a frame. */
+void bloodycord_motion_rewind(void *image) {
+    struct motion *m = image;
+    m->played = 0;
+#ifdef __linux__
+    if (m->kind == MOVE_CLIP) return;
+    if (m->kind == MOVE_WEBP) { WebPAnimDecoderReset(m->decoder); m->last_ms = 0; return; }
+#endif
+    restart(m);
+}
+
 static bool begin(struct motion *m, uint32_t most) {
     const uint8_t *d = m->data;
     size_t len = m->len;
@@ -393,6 +451,7 @@ static bool begin(struct motion *m, uint32_t most) {
         m->w = m->gif.w;
         m->h = m->gif.h;
         m->at = m->start = m->gif.at;
+        m->plays = gif_plays(d, len, m->gif.at);
         struct gif look = m->gif;
         return gif_next(d, len, &look, NULL) && gif_next(d, len, &look, NULL);
     }
@@ -406,7 +465,7 @@ static bool begin(struct motion *m, uint32_t most) {
         for (size_t at = 33; at + 12 <= len;) {
             size_t n = be32(d + at);
             if (n > len - at - 12 || memcmp(d + at + 4, "IDAT", 4) == 0) return false;
-            if (memcmp(d + at + 4, "acTL", 4) == 0 && n >= 8) return be32(d + at + 8) > 1;
+            if (memcmp(d + at + 4, "acTL", 4) == 0 && n >= 8) { m->plays = be32(d + at + 12); return be32(d + at + 8) > 1; }
             at += n + 12;
         }
         return false;
@@ -425,6 +484,7 @@ static bool begin(struct motion *m, uint32_t most) {
         if (!WebPAnimDecoderGetInfo(m->decoder, &info) || info.frame_count < 2) return false;
         m->w = info.canvas_width;
         m->h = info.canvas_height;
+        m->plays = info.loop_count;
         return true;
     }
     if (memcmp(d + 4, "ftyp", 4) == 0) {

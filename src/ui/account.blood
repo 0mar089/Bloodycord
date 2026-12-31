@@ -37,7 +37,7 @@ const FACE_CELL_W: f32 = 52.0
 fn user_panel(s: AppState, sliver: bool, t: Chrome, mut v: ui.View<Action>) {
     let style = v.style(ui.Style { overlay: true, bg: .Some(t.user_panel), border: .Some(t.outline), border_w: 1.0, radius: 8.0, pad: ui.Insets { right: if sliver { 4.0 } else { 8.0 } } })
     v.row("account", ui.Box { h: .Fixed(bloodycord.tokens.USER_PANEL_H), style, align: .Center }) { mut v =>
-        nameplate(s, mut v, 1, bloodycord.tokens.RAIL_W + (if sliver { 34.0 } else { bloodycord.tokens.SIDEBAR_W }) - bloodycord.tokens.USER_PANEL_INSET * 2.0, bloodycord.tokens.USER_PANEL_H - 2.0, t)
+        nameplate(s, mut v, 1, bloodycord.tokens.RAIL_W + (if sliver { 34.0 } else { bloodycord.tokens.SIDEBAR_W }) - bloodycord.tokens.USER_PANEL_INSET * 2.0, bloodycord.tokens.USER_PANEL_H - 2.0, PlateLook { ground: t.user_panel, end: 0.4, strength: if s.stage.on == "account" || s.account { 0.6 } else { 0.4 }, account: true }, lively(s, "account"), t)
         let me = hide(s, "names", person_name(s, 1))
         let known = member_status(s, 1)
         let status = if known.is_empty() { "Offline" } else { known }
@@ -52,8 +52,8 @@ fn user_panel(s: AppState, sliver: bool, t: Chrome, mut v: ui.View<Action>) {
                 v.describe_label("${me}: ${status_label(status)}. Open the account menu")
                 v.row("face-cell", ui.Box { w: .Fixed(FACE_CELL_W - 4.0), h: .Fixed(40.0), align: .Center }) { mut v =>
                     v.stack("face-box", ui.Box { w: .Fixed(40.0), h: .Fixed(40.0) }) { mut v =>
-                        plain_avatar(s, mut v, "face", me, face_picture(s, person_avatar(s, 1), FACE_PX), 40.0, "", t.user_panel, t, 1)
-                        adorn(s, mut v, 1, 40.0)
+                        plain_avatar(s, mut v, "face", me, stage_face(s, person_avatar(s, 1), FACE_PX, "account"), 40.0, "", t.user_panel, t, 1)
+                        adorn(s, mut v, 1, 40.0, lively(s, "account"))
                         status_corner(mut v, 40.0, status, if hot || s.account { t.row_hover } else { t.user_panel })
                     }
                 }
@@ -83,6 +83,7 @@ fn user_panel(s: AppState, sliver: bool, t: Chrome, mut v: ui.View<Action>) {
             bar_glyph(mut v, "settings", .Settings, 24.0, tr(s, .Settings), t.dim, t, .Settings(.Account))
         }
     }
+    pointed(mut v, "account")
 }
 
 fn bar_glyph(mut v: ui.View<Action>, key: str, which: Icon, glyph: f32, hint: str, color: ui.Color, t: Chrome, move action: Action) {
@@ -163,11 +164,19 @@ fn account_popover(s: AppState, t: Chrome, mut v: ui.View<Action>) {
         v.key(.Escape, ui.Mods {}, .Close)
         backdrop(mut v, 0.0, .Close)
         let inset = bloodycord.tokens.USER_PANEL_INSET
+        let found = known_profile(s, 1, profile_server(s))
+        frame_view(s, found, "popover", false, mut v)
         let place = v.style(ui.Style { blocks_input: false, pad: ui.Insets { left: inset, bottom: inset + bloodycord.tokens.USER_PANEL_H + 4.0 } })
         v.col("account-popover-place", ui.Box { h: .Fill, style: place, justify: .End }) { mut v =>
             let card = card_style(mut v, t.panel, t, 8.0, 0.0)
-            v.scroll("account-popover", ui.Box { w: .Fixed(300.0), max_h: v.vp().h - 76.0 - TITLE_BAR_H, style: card }) { mut v => account_view(s, t, mut v) }
+            v.scroll("account-popover", ui.Box { w: .Fixed(300.0), max_h: v.vp().h - 76.0 - TITLE_BAR_H, style: card }) { mut v =>
+                v.stack("account-stack", ui.Box {}) { mut v =>
+                    account_view(s, t, mut v)
+                    effect_view(s, found, 300.0, "popover", mut v)
+                }
+            }
         }
+        frame_view(s, found, "popover", true, mut v)
         if s.accounts.fly {
             // From the bottom of the card up to the row: its margins, the rows under it and itself.
             let under = 24.0 + 40.0 + (if streaming(s) { 0.0 } else { 44.0 }) + 9.0 + 40.0
@@ -190,8 +199,8 @@ fn account_view(s: AppState, t: Chrome, mut v: ui.View<Action>) {
                     v.stack("face-press", ui.Box { w: .Fixed(80.0), h: .Fixed(80.0) }) { mut v =>
                         v.on_click(.FullProfile(1, .First))
                         v.describe_label("Open your profile")
-                        plain_avatar(s, mut v, "face", name, face_picture(s, person_avatar(s, 1), PROFILE_PX), 80.0, "", t.panel, t, 1)
-                        adorn(s, mut v, 1, 80.0)
+                        plain_avatar(s, mut v, "face", name, stage_face(s, person_avatar(s, 1), PROFILE_PX, "popover"), 80.0, "", t.panel, t, 1)
+                        adorn(s, mut v, 1, 80.0, others_move(s))
                         if !status.is_empty() { status_corner(mut v, 80.0, status, t.panel) }
                     }
                     line_text(mut v, "name", clip_text(name, 32), .Fill, t.ink, 20.0, FACE_BOLD, 24.0)

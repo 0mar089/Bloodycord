@@ -10,6 +10,17 @@ pub const FACE_ICONS: u8 = 21
 /// Chinese, Japanese and Korean, which DM Sans doesn't have.
 pub const FACE_CJK: u8 = 22
 
+/// Discord's numbers of the fonts of display name styles. Their faces follow each other from `FACE_STYLE`.
+const STYLE_FONTS: [u32; 11] = [3, 4, 6, 7, 8, 10, 12, 13, 14, 15, 16]
+const FACE_STYLE: u8 = 23
+
+/// The face of a name that has a style, or the usual one. The fonts of the styles only have Latin letters.
+pub fn styled_face(font: u32, name: str, usual: u8) -> u8 {
+    for letter in std.text.chars(name) { if letter > 0x17f { return usual } }
+    for i in 0..STYLE_FONTS.len() { if STYLE_FONTS[i] == font { return FACE_STYLE + i.to_u8() } }
+    usual
+}
+
 /// `family` is the font that the person chose, or empty.
 pub fn load_fonts(mut win: ui.Window, family: str) needs { ui.WindowHost, bloodycord.assets.Native } {
     for name in ["Noto Sans CJK SC", "Noto Sans CJK JP", "WenQuanYi Micro Hei", "Hiragino Sans", "Microsoft YaHei"] { if win.font(FACE_CJK, name, 0) { break } }
@@ -20,6 +31,10 @@ pub fn load_fonts(mut win: ui.Window, family: str) needs { ui.WindowHost, bloody
         for family in ["DM Sans", "Inter", "Segoe UI", "Avenir Next", "sans-serif"] {
             if win.font(FACE_REGULAR + i, family, std.num.min(i, 3u8)) { break }
         }
+    }
+    for i in 0..STYLE_FONTS.len() {
+        let path = bloodycord.assets.font_path(6 + i.to_u32())
+        if path.is_empty() || !win.font(FACE_STYLE + i.to_u8(), path, 0) { let _ = win.font(FACE_STYLE + i.to_u8(), "sans-serif", 2) }
     }
 }
 
@@ -208,10 +223,11 @@ pub fn field_style(mut v: ui.View<Action>, t: Chrome, empty: bool) -> ui.FieldSp
     ui.FieldSpec { style, h: .Fixed(40.0) }
 }
 /// The person's picture, or their initials until it loads.
-pub fn avatar(s: AppState, mut v: ui.View<Action>, key: str, name: str, size: f32, t: Chrome, id: i64) {
+/// It moves while the pointer is on `place`, which may be empty.
+pub fn avatar(s: AppState, mut v: ui.View<Action>, key: str, name: str, size: f32, t: Chrome, id: i64, place: str = "") {
     if veiled_face(s, mut v, key, "avatars", size, size, size / 2.0, t) { v.on_click(.Profile(id)); return }
     let side = if size > 40.0 { PROFILE_PX } else { FACE_PX }
-    if face_picture(s, person_avatar(s, id), side) is .Some(found) {
+    if stage_face(s, person_avatar(s, id), side, place) is .Some(found) {
         let round = v.style(ui.Style { bg: .Some(ui.Color.clear()), radius: size / 2.0, clip_children: true })
         v.stack(key, ui.Box { w: .Fixed(size), h: .Fixed(size), style: round }) { mut v =>
             v.on_click(.Profile(id))
@@ -225,12 +241,25 @@ pub fn avatar(s: AppState, mut v: ui.View<Action>, key: str, name: str, size: f3
     v.describe_label("Profile: ${name}")
 }
 
+/// Tells the state when the pointer is on the element drawn last. See `Stage`.
+pub fn pointed(mut v: ui.View<Action>, place: str) {
+    let name = place.clone()
+    v.on_input_masked(ui.InputMask.of(.Move).with(.Leave), |move ev| {
+        match ev.kind {
+            .Move => .Send(.Point(name.clone(), true))
+            .Leave => .Send(.Point(name.clone(), false))
+            _ => .Pass
+        }
+    })
+}
+
 /// Avatar with a 12 px status dot in its lower right corner. `ring` is the surface behind it.
 /// An empty status draws no dot.
-pub fn status_avatar(s: AppState, mut v: ui.View<Action>, key: str, name: str, size: f32, status: str, ring: ui.Color, t: Chrome, id: i64) {
+pub fn status_avatar(s: AppState, mut v: ui.View<Action>, key: str, name: str, size: f32, status: str, ring: ui.Color, t: Chrome, id: i64, place: str = "") {
     v.stack(key, ui.Box { w: .Fixed(size), h: .Fixed(size) }) { mut v =>
-        avatar(s, mut v, "face", name, size, t, id)
-        adorn(s, mut v, id, size)
+        // Friends only move their decoration.
+        avatar(s, mut v, "face", name, size, t, id, if place.starts_with("friend-") { "" } else { place })
+        adorn(s, mut v, id, size, lively(s, place))
         if !status.is_empty() {
             status_corner(mut v, size, status, ring)
         }

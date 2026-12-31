@@ -20,7 +20,7 @@ pub struct Mutual { pub id: i64, pub nick: str = "" }
 @derive(Eq, Show)
 pub struct Membership {
     pub server: i64 = 0, pub nick: str = "", pub avatar: str = "", pub banner: str = "", pub bio: str = "", pub pronouns: str = "",
-    pub roles: Vec<i64> = [], pub theme: Vec<u32> = [], pub effect: str = "",
+    pub roles: Vec<i64> = [], pub theme: Vec<u32> = [], pub effect: str = "", pub frame: str = "",
     /// Date in ISO form, such as 2024-05-02.
     pub joined: str = "",
 }
@@ -46,8 +46,8 @@ pub struct Profile {
     pub badges: Vec<Badge> = [], pub links: Vec<Linked> = [],
     pub servers: Vec<Mutual> = [], pub friends: Vec<Person> = [],
     pub nitro: bool = false,
-    /// Id of the effect that plays over the card.
-    pub effect: str = "",
+    /// Ids of the effect that plays over the card and of the frame around it.
+    pub effect: str = "", pub frame: str = "",
     pub board: Vec<Widget> = [],
     /// Id of the wishlist, and whether only its owner sees it.
     pub wishlist: str = "", pub wishlist_private: bool = false,
@@ -59,6 +59,18 @@ pub fn Profile.shown_pronouns(p: Profile) -> str { if p.member.pronouns.is_empty
 pub fn Profile.shown_banner(p: Profile) -> str { if p.member.banner.is_empty() { p.banner.clone() } else { p.member.banner.clone() } }
 pub fn Profile.shown_theme(p: Profile) -> Vec<u32> { if p.member.theme.len() == 2 { p.member.theme.clone() } else { p.theme.clone() } }
 pub fn Profile.shown_effect(p: Profile) -> str { if p.member.effect.is_empty() { p.effect.clone() } else { p.member.effect.clone() } }
+
+pub fn Profile.shown_frame(p: Profile) -> str { if p.member.frame.is_empty() { p.frame.clone() } else { p.member.frame.clone() } }
+
+/// The frame among the things from the shop that a profile wears.
+fn frame_of(c: std.json.Cursor) -> str fails { std.json.Bad } {
+    let out = ""
+    each<std.json.Bad>(c, "collectibles") { item =>
+        let kind = item.i64_or("type", 0) catch { _ => if (item.opt_str("type") catch { _ => .None }) == .Some("profile_frame") { 3i64 } else { 0i64 } }
+        if out.is_empty() && kind == 3 { out = plain_part(words_of_field(item, "sku_id")?) }
+    }?
+    out
+}
 
 fn effect_of(c: std.json.Cursor) -> str fails { std.json.Bad } {
     let .Some(found) = c.opt_field("profile_effect")? else { return "" }
@@ -116,6 +128,7 @@ pub fn games(body: [u8]) -> Vec<Game> fails { std.json.Bad } {
                 found.cover = match art.opt_str("type")? ?? "" { "hash" => if plain_part(value).is_empty() { "" } else { "app-icons/${found.id}/${value}" }, "url" => value, _ => "" }
             } } }
         }
+        if found.cover.is_empty() { let icon = plain_part(words_of_field(item, "icon")?); if !icon.is_empty() { found.cover = "app-icons/${found.id}/${icon}" } }
         if !found.id.is_empty() { out.push(found) }
     }
     out
@@ -175,15 +188,6 @@ pub fn wishes(body: [u8]) -> Vec<Wish> fails { std.json.Bad } {
     out
 }
 
-/// The still picture of a profile effect, from `GET /collectibles-products/{sku}`.
-pub fn effect_still(body: [u8]) -> str fails { std.json.Bad } {
-    let out = ""
-    each<std.json.Bad>(std.json.Cursor.new(body), "items") { item =>
-        if out.is_empty() && item.opt_field("effects")? is .Some(_) { for key in ["staticFrameSrc", "reducedMotionSrc", "thumbnailPreviewSrc"] { if out.is_empty() { out = words_of_field(item, key)? } } }
-    }?
-    if out.starts_with("/") { out[1..out.len()].clone() } else { out }
-}
-
 fn color_of(c: std.json.Cursor, key: str) -> Option<u32> fails { std.json.Bad } {
     if c.opt_field(key)? is .None { return .None }
     let value = c.i64_or(key, -1) catch { _ => -1i64 }
@@ -222,6 +226,7 @@ pub fn profile(body: [u8], server: i64) -> Profile fails { std.json.Bad } {
         each<std.json.Bad>(more, "theme_colors") { item => out.theme.push(item.as_u64()?.to_u32() & 0xffffff) }?
         if out.theme.len() != 2 { out.theme = [] }
         out.effect = effect_of(more)?
+        out.frame = frame_of(more)?
     }
     if server != 0 { out.member = membership(c, server, id)? }
     each<std.json.Bad>(c, "badges") { item =>
@@ -254,6 +259,7 @@ fn membership(c: std.json.Cursor, server: i64, id: i64) -> Membership fails { st
         out.banner = server_picture(more, "banner", "${folder}/banners")?
         each<std.json.Bad>(more, "theme_colors") { item => out.theme.push(item.as_u64()?.to_u32() & 0xffffff) }?
         out.effect = effect_of(more)?
+        out.frame = frame_of(more)?
     }
     out
 }

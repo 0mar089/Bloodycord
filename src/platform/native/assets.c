@@ -25,6 +25,40 @@ static const unsigned char italic[] = {
 static const unsigned char icons[] = {
 #embed "../../../assets/fonts/BloodycordIcons.ttf"
 };
+/* The fonts of display name styles, in the order of STYLE_FONTS in src/ui/components/components.blood. */
+static const unsigned char style_sakura[] = {
+#embed "../../../assets/fonts/display-names/DisplayName-Sakura.ttf"
+};
+static const unsigned char style_jellybean[] = {
+#embed "../../../assets/fonts/display-names/DisplayName-Jellybean.ttf"
+};
+static const unsigned char style_modern[] = {
+#embed "../../../assets/fonts/display-names/DisplayName-Modern.ttf"
+};
+static const unsigned char style_medieval[] = {
+#embed "../../../assets/fonts/display-names/DisplayName-Medieval.otf"
+};
+static const unsigned char style_8bit[] = {
+#embed "../../../assets/fonts/display-names/DisplayName-8Bit.ttf"
+};
+static const unsigned char style_vampyre[] = {
+#embed "../../../assets/fonts/display-names/DisplayName-Vampyre.ttf"
+};
+static const unsigned char style_tempo[] = {
+#embed "../../../assets/fonts/display-names/DisplayName-Tempo.ttf"
+};
+static const unsigned char style_monkeybars[] = {
+#embed "../../../assets/fonts/display-names/DisplayName-MonkeyBars.ttf"
+};
+static const unsigned char style_mainframe[] = {
+#embed "../../../assets/fonts/display-names/DisplayName-Mainframe.ttf"
+};
+static const unsigned char style_headbang[] = {
+#embed "../../../assets/fonts/display-names/DisplayName-Headbang.ttf"
+};
+static const unsigned char style_journal[] = {
+#embed "../../../assets/fonts/display-names/DisplayName-Journal.ttf"
+};
 static const unsigned char twemoji[] = {
 #embed "../../../assets/emoji/twemoji.pack"
 };
@@ -46,9 +80,21 @@ uint32_t bloodycord_font_path(uint32_t which, uint8_t *out, size_t cap) {
     static const struct { const unsigned char *data; size_t len; } fonts[] = {
         { regular, sizeof regular }, { medium, sizeof medium }, { semibold, sizeof semibold },
         { bold, sizeof bold }, { italic, sizeof italic }, { icons, sizeof icons },
+        { style_sakura, sizeof style_sakura },
+        { style_jellybean, sizeof style_jellybean },
+        { style_modern, sizeof style_modern },
+        { style_medieval, sizeof style_medieval },
+        { style_8bit, sizeof style_8bit },
+        { style_vampyre, sizeof style_vampyre },
+        { style_tempo, sizeof style_tempo },
+        { style_monkeybars, sizeof style_monkeybars },
+        { style_mainframe, sizeof style_mainframe },
+        { style_headbang, sizeof style_headbang },
+        { style_journal, sizeof style_journal },
     };
-    static int files[6];
-    if (which >= 6) return 0;
+    enum { COUNT = sizeof fonts / sizeof *fonts };
+    static int files[COUNT];
+    if (which >= COUNT) return 0;
     if (files[which] == 0) {
         int fd = memfd_create("bloodycord-font", MFD_CLOEXEC);
         if (fd < 0) return 0;
@@ -67,6 +113,7 @@ int64_t bloodycord_utc_offset(void) { return 0; }
 
 uint32_t bloodycord_font_path(uint32_t which, uint8_t *out, size_t cap) {
     (void)which; (void)out; (void)cap; (void)regular; (void)medium; (void)semibold; (void)bold; (void)italic; (void)icons;
+    (void)style_sakura; (void)style_jellybean; (void)style_modern; (void)style_medieval; (void)style_8bit; (void)style_vampyre; (void)style_tempo; (void)style_monkeybars; (void)style_mainframe; (void)style_headbang; (void)style_journal;
     return 0;
 }
 #endif

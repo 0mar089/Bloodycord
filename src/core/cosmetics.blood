@@ -1,0 +1,122 @@
+/// Ported from Yapfast (yapfast-discord: profile_effect.rs, profile.rs; yapfast-iced: profile/cosmetic.rs), GPL-3.0-or-later. See THIRD-PARTY-NOTICES.md.
+/// Effects and frames of profiles, as Discord's shop describes them, and when each part of an effect shows.
+namespace bloodycord.discord
+
+/// A picture of an effect: where it lies on the card, in points, and when it shows, in milliseconds.
+@derive(Eq, Show)
+pub struct EffectLayer {
+    pub source: str,
+    pub start: u64 = 0, pub duration: u64 = 0,
+    /// It comes back `delay` after its end.
+    pub looped: bool = false, pub delay: u64 = 0,
+    pub x: f32 = 0.0, pub y: f32 = 0.0,
+    /// Higher ones lie above.
+    pub z: i64 = 0,
+}
+
+@derive(Copy, Eq, Show)
+pub enum FrameKind { Staple, Rail, Border }
+@derive(Copy, Eq, Show)
+pub enum FrameEnd { Top, Center, Bottom }
+
+/// A picture of a frame. `front` lies over the card and the others behind it.
+@derive(Eq, Show)
+pub struct FrameLayer { pub source: str, pub kind: FrameKind, pub end: FrameEnd, pub front: bool }
+
+/// What a product of the shop puts on a profile: an effect, with its picture at rest, or a frame.
+@derive(Eq, Show)
+pub struct Cosmetic { pub still: str = "", pub layers: Vec<EffectLayer> = [], pub frame: Vec<FrameLayer> = [] }
+
+/// A path inside the CDN, or the whole address.
+fn shop_address(source: str) -> str { if source.starts_with("/") { source[1..source.len()].clone() } else { source.clone() } }
+
+fn time_of(c: std.json.Cursor, key: str) -> u64 { std.num.clamp(c.i64_or(key, 0) catch { _ => 0i64 }, 0, 86_400_000).to_u64() }
+
+/// The address of a layer. An effect with several versions plays the same one in every layer.
+fn layer_source(c: std.json.Cursor, pick: u64) -> str fails { std.json.Bad } {
+    let versions: Vec<str> = []
+    each<std.json.Bad>(c, "randomizedSources") { one => versions.push(words_of_field(one, "src")?) }?
+    if !versions.is_empty() { let found = versions[pick % versions.len()].clone(); if !found.is_empty() { return shop_address(found) } }
+    shop_address(words_of_field(c, "src")?)
+}
+
+/// `GET /collectibles-products/{sku}`.
+pub fn cosmetic(body: [u8], sku: str, pick: u64) -> Cosmetic fails { std.json.Bad } {
+    let out = Cosmetic {}
+    let seen = false
+    each<std.json.Bad>(std.json.Cursor.new(body), "items") { item =>
+        if !seen && item.opt_field("effects")? is .Some(_) {
+            seen = true
+            for key in ["staticFrameSrc", "reducedMotionSrc", "thumbnailPreviewSrc"] { if out.still.is_empty() { out.still = shop_address(words_of_field(item, key)?) } }
+            let place: i64 = 0
+            each<std.json.Bad>(item, "effects") { one =>
+                let layer = EffectLayer {
+                    source: layer_source(one, pick)?, start: time_of(one, "start"), duration: time_of(one, "duration"),
+                    looped: one.bool_or("loop", false) catch { _ => false }, delay: time_of(one, "loopDelay"), z: one.i64_or("zIndex", place) catch { _ => place },
+                }
+                if one.opt_field("position")? is .Some(at) {
+                    layer.x = (at.i64_or("x", 0) catch { _ => 0i64 }).to_f32()
+                    layer.y = (at.i64_or("y", 0) catch { _ => 0i64 }).to_f32()
+                }
+                place += 1
+                if !layer.source.is_empty() { out.layers.push(layer) }
+            }?
+        }
+        if out.frame.is_empty() && item.opt_field("layers")? is .Some(_) {
+            let own = plain_part(words_of_field(item, "sku_id")?)
+            let id = if own.is_empty() { plain_part(sku) } else { own }
+            each<std.json.Bad>(item, "layers") { one =>
+                let part = plain_part(words_of_field(one, "id")?)
+                let kind: Option<FrameKind> = match words_of_field(one, "type")? { "staple" => .Some(.Staple), "rail" => .Some(.Rail), "border" => .Some(.Border), _ => .None }
+                let end: FrameEnd = match words_of_field(one, "anchor")? { "top" => .Top, "bottom" => .Bottom, _ => .Center }
+                if kind is .Some(which) && !part.is_empty() { out.frame.push(FrameLayer { source: "media/v1/collectibles-shop/${id}/${part}/static", kind: which, end, front: words_of_field(one, "order")? != "back" }) }
+            }?
+        }
+    }?
+    out.layers.sort_by() { a, b => if a.z < b.z { .Less } else if a.z > b.z { .Greater } else { .Equal } }
+    out
+}
+
+/// Whether a layer shows `time` milliseconds after the effect began.
+pub fn EffectLayer.shows(l: EffectLayer, time: u64) -> bool {
+    if time < l.start { return false }
+    let since = time - l.start
+    if !l.looped { return since <= l.duration }
+    l.delay == 0 || since % (l.duration + l.delay) <= l.duration
+}
+
+/// The end of an effect. `None` when a layer goes on forever.
+fn effect_end(c: Cosmetic) -> Option<u64> {
+    let last: u64 = 0
+    for l in c.layers { if l.looped { return .None }; last = std.num.max(last, l.start + l.duration) }
+    .Some(last)
+}
+
+pub fn Cosmetic.finished(c: Cosmetic, time: u64) -> bool { match effect_end(c) { .Some(last) => time > last, .None => false } }
+
+/// The next time after `time` at which a layer comes or goes, or the effect ends.
+pub fn Cosmetic.next_change(c: Cosmetic, time: u64) -> Option<u64> {
+    let times: Vec<u64> = []
+    for l in c.layers {
+        times.push(l.start)
+        if !l.looped { times.push(l.start + l.duration + 1) }
+        else if l.delay > 0 && time >= l.start {
+            let cycle = l.duration + l.delay
+            let round = l.start + (time - l.start) / cycle * cycle
+            times.push(round + l.duration + 1)
+            times.push(round + cycle)
+        }
+    }
+    if effect_end(c) is .Some(last) { times.push(last + 1) }
+    let next: Option<u64> = .None
+    for at in times { if at > time && at < (next ?? 0xffff_ffff_ffffu64) { next = .Some(at) } }
+    next
+}
+
+/// How much of an effect shows `ms` after the pointer came or left: it fades to 35 % under the pointer.
+pub fn effect_opacity(pointed: bool, ms: u64) -> f32 {
+    let t = std.num.min(1.0f32, ms.to_f32() / 600.0)
+    let left = 2.0 - 2.0 * t
+    let eased = if t < 0.5 { 2.0 * t * t } else { 1.0 - left * left / 2.0 }
+    if pointed { 1.0 - 0.65 * eased } else { 0.35 + 0.65 * eased }
+}

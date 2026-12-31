@@ -38,3 +38,11 @@ pub fn brief_date(day: i64) -> str {
     let month = MONTHS[std.num.clamp(std.num.parse_u64(parts[1]) catch { _ => 1u64 }, 1u64, 12u64) - 1]
     "${month[0..3]} ${std.num.parse_u64(parts[2]) catch { _ => 1u64 }}, ${parts[0]}"
 }
+
+/// Unix seconds of a time as Discord writes it, `2026-12-31T10:00:00+00:00`, or 0.
+pub fn iso_time(text: str) -> i64 {
+    if text.len() < 19 { return 0 }
+    day_of(text[0..10]) * 86_400 + digits(text[11..13]) * 3600 + digits(text[14..16]) * 60 + digits(text[17..19])
+}
+
+fn digits(text: str) -> i64 { std.num.parse_i64(text) catch { _ => 0i64 } }

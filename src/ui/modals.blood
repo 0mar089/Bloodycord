@@ -224,3 +224,47 @@ fn create_view(s: AppState, t: Chrome, mut v: ui.View<Action>) {
     }
     control(mut v, "confirm", "Confirm", .Hug, t, true, .Confirm)
 }
+
+/// The place that an address goes to, without the port or what comes before an @.
+pub fn page_host(page: str) -> str {
+    let start = (std.text.find(page, "://") catch { _ => 0u64 })
+    let rest = if page.contains("://") { page[start + 3..page.len()] } else { page }
+    let end = rest.len()
+    for i in 0..rest.len() { if rest.byte(i) == '/' || rest.byte(i) == '?' || rest.byte(i) == '#' || rest.byte(i) == '\\' { end = i; break } }
+    let place = rest[0..end]
+    let from: u64 = 0
+    for i in 0..place.len() { if place.byte(i) == '@' { from = i + 1 } }
+    let host = place[from..place.len()].clone()
+    let stop = host.len()
+    for i in 0..host.len() { if host.byte(i) == ':' { stop = i; break } }
+    host[0..stop].clone()
+}
+
+/// The question before a page whose address the words did not show.
+fn leaving_dialog(s: AppState, t: Chrome, mut v: ui.View<Action>) {
+    let page = s.leaving
+    let layer = v.style(ui.Style { overlay: true, fade_enter: t.motion, fade_exit: t.motion })
+    v.stack("leaving", ui.Box { h: .Fill, style: layer }) { mut v =>
+        v.key(.Escape, ui.Mods {}, .StayHere)
+        v.key(.Enter, ui.Mods {}, .OpenPage(page.clone()))
+        backdrop(mut v, 0.7, .StayHere)
+        let place = v.style(ui.Style { blocks_input: false, pad: ui.Insets.all(24.0) })
+        v.col("place", ui.Box { h: .Fill, style: place, align: .Center, justify: .Center }) { mut v =>
+            let card = v.style(ui.Style {
+                overlay: true, bg: .Some(t.raised), border: .Some(t.edge), border_w: 1.0, radius: 12.0, clip_children: true, pad: ui.Insets.all(20.0),
+                shadow_blur: 32.0, shadow_dy: 12.0, shadow_alpha: 0.4,
+            })
+            v.col("dialog", ui.Box { w: .Fixed(std.num.min(440.0, v.vp().w - 48.0)), style: card, gap: 12.0 }) { mut v =>
+                line_text(mut v, "title", "Leaving Bloodycord", .Fill, t.ink, 18.0, FACE_BOLD, 24.0)
+                line_text(mut v, "lead", "This link goes to", .Fill, t.dim, 15.0, FACE_REGULAR, 20.0)
+                line_text(mut v, "host", clip_text(page_host(page), 46), .Fill, t.ink, 17.0, FACE_BOLD, 22.0)
+                let well = v.style(ui.Style { bg: .Some(t.input), radius: 6.0, pad: ui.Insets.xy(10.0, 8.0) })
+                v.col("page", ui.Box { style: well }) { mut v => body_text(mut v, "text", clip_text(page, 400), t.dim, 14.0, 18.0) }
+                v.row("answers", ui.Box { gap: 8.0, justify: .End }) { mut v =>
+                    push_button(mut v, "stay", "Go back", .Ghost, .Hug, 36.0, .None, true, t, .StayHere)
+                    push_button(mut v, "go", "Visit site", .Primary, .Hug, 36.0, .None, true, t, .OpenPage(page.clone()))
+                }
+            }
+        }
+    }
+}

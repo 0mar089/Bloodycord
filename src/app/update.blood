@@ -259,7 +259,7 @@ fn change(mut s: AppState, move msg: Action, mut cmds: ui.Cmds<Action>) needs { 
             read_window(mut s, std.i64.MAX, false)?
         }
         .Jump(id) => jump(mut s, id)?
-        .Members => s.members = !s.members
+        .Members => { s.members = !s.members; ask_side(mut s) }
         .MemberFilterToggle => {
             s.member_filter_open = !s.member_filter_open
             if !s.member_filter_open { s.member_filter = "" }
@@ -305,6 +305,19 @@ fn change(mut s: AppState, move msg: Action, mut cmds: ui.Cmds<Action>) needs { 
         .Attach => s.choose = true
         .Unattach(i) => { if i < s.uploads.len() { let _ = s.uploads.remove(i) catch { _ => "" } } }
         .ViewPicture(id, place) => s.viewing = .Some((id, place))
+        .PressActivity(id, place, button) => {
+            let doing = s.around.doing.lookup(person_id(s, id)) ?? []
+            if place < doing.len() && s.online { s.outbox.push(.Social(.ActivityPage { id: person_id(s, id), session: doing[place].session.clone(), app: doing[place].app, place: button })) }
+        }
+        .Leave(page) => s.leaving = page.clone()
+        .StayHere => s.leaving = ""
+        .ViewFace(id) => {
+            let source = profile_face(s, id, known_profile(s, id, profile_server(s)))
+            if !source.is_empty() {
+                s.media.insert(FACE_SHOWN, [bloodycord.models.CachedMedia { message_id: FACE_SHOWN, kind: "image", name: person_name(s, id), note: "", url: moving_face(s, source), page: "", w: 0, h: 0 }])
+                s.viewing = .Some((FACE_SHOWN, 0))
+            }
+        }
         .PickerFilter(text) => { s.picker_filter = move text; s.picker_jump = .Some(0)
             // Typing has to pause before a search starts.
             if s.picker == .Gif && linked(s) { s.gif_due = std.perf.now_ns() + 250_000_000 }
@@ -456,8 +469,12 @@ fn change(mut s: AppState, move msg: Action, mut cmds: ui.Cmds<Action>) needs { 
             if s.sidebar_folded && generation == s.sidebar_generation { s.sidebar_open = inside }
         }
         .MessageHover(id, inside) => {
-            if inside { s.hovered_message = id }
-            else if s.hovered_message == id { s.hovered_message = 0 }
+            if inside { s.hovered_message = id; s.stage.on = "group-${group_head(s, id)}" }
+            else if s.hovered_message == id { s.hovered_message = 0; if s.stage.on.starts_with("group-") { s.stage.on = "" } }
+        }
+        .Point(place, inside) => {
+            if inside { s.stage.on = move place }
+            else if s.stage.on == place { s.stage.on = "" }
         }
         .EnterLocalPreview => {
             if s.welcome {
@@ -465,7 +482,14 @@ fn change(mut s: AppState, move msg: Action, mut cmds: ui.Cmds<Action>) needs { 
                 if enabled(s, "mock") { cmds.after(std.time.millis(2500), .Tick(s.mock_generation)) }
             }
         }
-        .Account => { s.account = !s.account; s.accounts.fly = false; s.account_states = false; s.device = 0 }
+        .Account => {
+            s.account = !s.account
+            s.accounts.fly = false
+            s.account_states = false
+            s.device = 0
+            // Its banner, effect and frame come with the profile.
+            if s.account && known_profile(s, 1, profile_server(s)) is .None { ask_profile(mut s, 1, profile_server(s)) }
+        }
         .AccountStates => s.account_states = !s.account_states
         .SetStatus(name) => set_status(mut s, name)?
         .NoteOpen => {

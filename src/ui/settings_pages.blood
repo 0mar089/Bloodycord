@@ -8,7 +8,7 @@ fn account_page(s: AppState, t: Chrome, mut v: ui.View<Action>) {
         v.row("who", ui.Box { style, align: .Center, gap: 16.0 }) { mut v =>
             v.stack("face-room", ui.Box { w: .Fixed(64.0), h: .Fixed(64.0) }) { mut v =>
                 plain_avatar(s, mut v, "face", name, face_picture(s, person_avatar(s, 1), PROFILE_PX), 64.0, "", t.panel, t, 1)
-                adorn(s, mut v, 1, 64.0)
+                adorn(s, mut v, 1, 64.0, false)
             }
             v.col("texts", ui.Box { gap: 2.0 }) { mut v =>
                 line_text(mut v, "name", clip_text(name, 32), .Fill, t.ink, 20.0, FACE_BOLD, 24.0)

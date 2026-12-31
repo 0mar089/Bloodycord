@@ -18,10 +18,10 @@ Sign-in, chat, profile pictures, server icons, stickers and GIFs worked with a r
 ## Discord features
 
 - Threads, polls and the "View Reactions" window.
-- Editing profile decorations, effects and name styles. Moving decorations and effects.
-- GIF favorites and search suggestions. Animated avatars and server icons.
+- Editing profile decorations, effects, frames and name styles. Neon and gradient names.
+- GIF favorites and search suggestions. Animated server icons.
 - Paste or drop files into the chat, and save downloaded pictures on disk.
-- Server nicknames in chat, members beyond the first 100, and Discord's unread state.
+- Members beyond the first 100, and Discord's unread state.
 - Audio library and calls. The device menus of the bottom bar, the Voice & Video page, sounds and the soundboard wait for them.
 - Playing activity and Spotify.
 - Gateway resume and compression.

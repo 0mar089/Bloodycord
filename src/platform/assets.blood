@@ -16,6 +16,7 @@ priv struct MotionHandle { priv raw: u64 }
 pub shareable extern service Native {
     priv fn motion_open(data: [u8], most: u32, mut w: u32, mut h: u32) -> Option<MotionHandle> = "bloodycord_motion_open"
     priv fn motion_next(motion: MotionHandle, mut out: [u8]) -> u32 = "bloodycord_motion_next"
+    priv fn motion_rewind(motion: MotionHandle) = "bloodycord_motion_rewind"
     priv fn motion_close(motion: MotionHandle) = "bloodycord_motion_close"
     priv fn image_decode(data: [u8], most: u32, mut w: u32, mut h: u32) -> Option<ImageHandle> = "bloodycord_image_decode"
     priv fn image_emoji(text: [u8], most: u32, mut w: u32, mut h: u32) -> Option<ImageHandle> = "bloodycord_image_emoji"
@@ -39,7 +40,8 @@ pub fn motion(data: [u8], most: u32) -> Option<Motion> needs { Native } {
     .Some(Motion { handle, w: w.to_u64(), h: h.to_u64() })
 }
 
-/// The next frame. It starts again after the last one. `None` means that it can't go on.
+/// The next frame. It starts again after the last one, unless the file says how often it plays: then the last
+/// one waits for good. `None` means that it can't go on.
 pub fn next_frame(m: Motion) -> Option<Pixels> needs { Native } {
     let size = m.w * m.h * 4
     let rgba: Vec<u8> = Vec.filled(size, 0)
@@ -47,6 +49,9 @@ pub fn next_frame(m: Motion) -> Option<Pixels> needs { Native } {
     if wait == 0 { return .None }
     .Some(Pixels { w: m.w, h: m.h, rgba, motion: .Some(m), wait })
 }
+
+/// Starts from the first frame. A video goes on from where it was.
+pub fn rewind(m: Motion) needs { Native } { Native.motion_rewind(m.handle) }
 
 pub fn close(m: Motion) needs { Native } { Native.motion_close(m.handle) }
 

@@ -123,18 +123,21 @@ pub fn cards(s: AppState, section: Section) -> Vec<Card> {
                 missing("Sync with computer setting", "Blood's window library doesn't report it on Linux."),
             ] },
             Card { title: "Moving pictures", entries: [
+                Entry { key: "animate", name: "Play animations", hint: "When GIFs, stickers, emoji and other moving pictures play.", kind: .Choice([("0", "While Bloodycord is focused"), ("1", "Always"), ("2", "Never")]), initial: "0" },
                 Entry { key: "play_gifs", name: "Animate GIFs" }, Entry { key: "play_stickers", name: "Animate stickers" }, Entry { key: "play_emoji", name: "Animate emoji" },
-                Entry { key: "play_other", name: "Animate other images", hint: "The avatar of an open profile.", more: "Banners, decorations and effects stay still." },
+                Entry { key: "play_other", name: "Animate other images", hint: "Such as avatars and profile banners.", more: "Avatars move while the pointer is on them." },
             ] },
         ]
         .Appearance => [
             Card { title: "Font", entries: [Entry { key: "font_family", name: "Your own font", hint: "A font family installed on this computer. Empty uses DM Sans.", more: "Code and emoji keep their fonts.", kind: .Text("DM Sans"), initial: "" }] },
             Card { title: "Text", entries: [text_size(), Entry { key: "contrast", name: "Higher text contrast", hint: "Draws the quieter text closer to the main one." }] },
             Card { title: "Other people's profiles", entries: [
-                Entry { key: "show_effects", name: "Show profile effects", hint: "The picture that some people have over their profile card.", more: "Bloodycord shows it still." },
-                Entry { key: "show_decorations", name: "Show avatar decorations", hint: "The frames around some avatars.", more: "Bloodycord shows them still." },
-                Entry { key: "show_nameplates", name: "Show nameplates", hint: "The backgrounds behind some people in lists." },
-                Entry { key: "show_name_styles", name: "Show name styles", hint: "The colors that some people give their name.", more: "Bloodycord uses the first color, without Discord's fonts and effects." },
+                Entry { key: "show_effects", name: "Play profile effects", hint: "The animations some people put over their profile cards.", more: "They play while the pointer is on the card." },
+                Entry { key: "show_decorations", name: "Show avatar decorations", hint: "The pictures around people's avatars." },
+                Entry { key: "show_nameplates", name: "Show nameplates", hint: "The pictures behind people's rows and on your account card." },
+                Entry { key: "moving_worn", name: "Animate decorations and nameplates", hint: "They play when pointed at. Off, they hold still." },
+                Entry { key: "show_frames", name: "Show profile frames", hint: "The frames some people put around their profile cards." },
+                Entry { key: "show_name_styles", name: "Show name styles", hint: "The fonts and colors people give their display names.", more: "Bloodycord uses the first color, without Discord's effects." },
                 Entry { key: "show_tags", name: "Show server tags", hint: "The short tag of a server beside a name." },
                 Entry { key: "show_badges", name: "Show badges", hint: "The badges Discord lists on a profile." },
                 Entry { key: "show_banners", name: "Show profile backgrounds", hint: "The banner picture at the top of a profile card.", more: "Off, the top keeps the banner's color and no picture is asked for." },

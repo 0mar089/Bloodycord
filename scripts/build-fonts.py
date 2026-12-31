@@ -37,11 +37,11 @@ STROKED = {
 IMPORTED = dict(pair.split(":") for pair in """
 Accessibility:accessibility Announcement:megaphone ArrowDown:arrow-down ArrowLeft:arrow-left ArrowRight:arrow-right ArrowUp:arrow-up At:at-sign
 Ban:ban Bell:bell BellOff:bell-off Bold:bold Brush:brush Calendar:calendar-filled Camera:video Check:check ChevronDown:chevron-down
-ChevronLeft:chevron-left ChevronRight:chevron-right CirclePlus:circle-plus Clock:clock Close:x Code:code Compass:community Copy:copy Delete:trash-2
+ChevronLeft:chevron-left ChevronRight:chevron-right CirclePlus:circle-plus Clock:clock Close:x Code:code Compass:community Copy:copy Crown:crown Delete:trash-2
 Download:download Edit:pencil Emoji:smile External:external-link EyeOff:eye-off File:file Folder:folder Forum:message-square-text Forward:forward
-Gamepad:gamepad Gif:gif Globe:globe Hangup:phone-off Hash:hash Headphones:headphones HeadphonesOff:headphone-off Help:help-circle IdCard:id-filled
+Gamepad:gamepad Gem:gem Gif:gif Globe:globe Hangup:phone-off Hash:hash Headphones:headphones HeadphonesOff:headphone-off Help:help-circle IdCard:id-filled
 Image:image Inbox:inbox Info:circle-info-filled Italic:italic Keyboard:keyboard Link:link Lock:lock LogOut:log-out Members:users Message:message-circle MessagePlus:message-circle-plus Mic:mic MicOff:mic-off Moon:moon More:ellipsis MoreVertical:ellipsis-vertical Music:music Palette:palette
-Phone:phone Pin:pin PinOff:pin-off Play:play Plus:plus Puzzle:plugins React:smile-plus Refresh:refresh-cw Reply:reply Rules:rules ScreenShare:screen-share Search:search Send:send-horizontal Settings:settings Shield:shield Shop:shop Signal:trending-up Sparkles:sparkles Spoiler:eye SquarePen:square-pen Stage:stage Star:star-filled Sticker:sticker Strike:strikethrough Sun:sun Thread:thread Trophy:trophy Unread:mark-read User:user UserCheck:user-check UserCircle:user-circle UserPen:user-pen UserPlus:user-plus UserX:user-x Verified:verified Volume:volume-2 VolumeOff:volume-x Warning:triangle-alert
+Phone:phone Pin:pin PinOff:pin-off Play:play Plus:plus Puzzle:plugins React:smile-plus Refresh:refresh-cw Reply:reply Rules:rules ScreenShare:screen-share Search:search Send:send-horizontal Settings:settings Shield:shield Shop:shop Signal:trending-up Sparkles:sparkles Spoiler:eye SquarePen:square-pen Stage:stage Star:star-filled Sticker:sticker Strike:strikethrough Sun:sun Thread:thread Trophy:trophy Tv:tv Unread:mark-read User:user UserCheck:user-check UserCircle:user-circle UserPen:user-pen UserPlus:user-plus UserX:user-x Verified:verified Volume:volume-2 VolumeOff:volume-x Warning:triangle-alert
 """.split())
 
 

@@ -73,18 +73,34 @@ fn moved(mut v: ui.View<Action>, key: str, x: f32, y: f32, body: |mut ui.View<Ac
 pub fn decoration_key(source: str) -> str { picture_key(source, PROFILE_PX, false) }
 
 /// The frame around an avatar of `size`, a fifth wider than it. Goes inside the avatar's stack.
-pub fn adorn(s: AppState, mut v: ui.View<Action>, id: i64, size: f32) {
+pub fn adorn(s: AppState, mut v: ui.View<Action>, id: i64, size: f32, moves: bool) {
     if !option_on(s, "show_decorations") { return }
     let source = worn(s, id).decoration
     if source.is_empty() { return }
-    let .Some(found) = picture(s, decoration_key(source)) else { return }
+    let shown = stage_worn(s, source, moves) { one => decoration_key(one) }
+    let .Some(found) = shown else { return }
     // Padding can't be negative, so it grows from the avatar's center instead.
     let grown = v.style(ui.Style { scale: 1.2, blocks_input: false })
     v.image_styled("decoration", ui.Size { w: size, h: size }, found.id, grown)
 }
 
 /// The color that somebody gave their name, or the usual one.
+/// The color of a name: its role's in a server, or that of its style elsewhere.
 pub fn name_color(s: AppState, id: i64, usual: ui.Color) -> ui.Color {
+    if s.server > 0 && s.panel != .Friends { return role_color(s, id, usual) }
+    style_color(s, id, usual)
+}
+
+pub fn role_color(s: AppState, id: i64, usual: ui.Color) -> ui.Color {
+    match bloodycord.discord.color_role(s.around.roles, member_here(s, id)) { .Some(role) => rgb(role.color), .None => usual }
+}
+
+/// The face of a name, which its style can change.
+pub fn name_face(s: AppState, id: i64, name: str, usual: u8) -> u8 {
+    if !option_on(s, "show_name_styles") { usual } else { styled_face(worn(s, id).font, name, usual) }
+}
+
+pub fn style_color(s: AppState, id: i64, usual: ui.Color) -> ui.Color {
     if !option_on(s, "show_name_styles") { return usual }
     let colors = worn(s, id).colors
     if colors.is_empty() { usual } else { rgb(colors[0]) }
@@ -103,6 +119,12 @@ pub fn tag_chip(s: AppState, mut v: ui.View<Action>, id: i64, size: f32, high: f
     }
 }
 
+/// Marks an app beside its name.
+pub fn app_tag(mut v: ui.View<Action>) {
+    let style = v.style(ui.Style { bg: .Some(rgb(0x5865f2)), radius: 4.0, pad: ui.Insets.xy(4.0, 0.0) })
+    v.row("app", ui.Box { w: .Hug, h: .Fixed(16.0), style, align: .Center }) { mut v => line_text(mut v, "text", "APP", .Hug, rgb(0xffffff), 10.0, FACE_BOLD, 16.0) }
+}
+
 /// Dark and light shades of Discord's nameplate colors.
 const PLATE_COLORS: [(str, u32, u32); 12] = [
     ("crimson", 0x900007, 0xe7040f), ("berry", 0x893a99, 0xb11fcf), ("sky", 0x0080b7, 0x56ccff), ("teal", 0x086460, 0x7deed7),
@@ -112,44 +134,146 @@ const PLATE_COLORS: [(str, u32, u32); 12] = [
 
 pub fn has_plate(s: AppState, id: i64) -> bool { option_on(s, "show_nameplates") && !worn(s, id).plate.is_empty() }
 
+/// How a nameplate shows: the row's color under it, how strong the color of the plate gets at the right end, the
+/// strength of its picture, and all of it for someone offline.
+pub struct PlateLook { ground: ui.Color, end: f32, strength: f32, opacity: f32 = 1.0, account: bool = false }
+
+pub fn row_plate(t: Chrome, ground: ui.Color, hot: bool, active: bool, offline: bool) -> PlateLook {
+    PlateLook {
+        ground: if active { t.selected } else if hot { t.row_hover } else { ground },
+        end: if active { 0.5 } else if hot { 0.3 } else { 0.2 }, strength: if hot || active { 0.9 } else { 0.6 }, opacity: if offline { 0.5 } else { 1.0 },
+    }
+}
+
 /// The picture behind a row of a list. Goes first in a row without padding, and takes no room in it.
-pub fn nameplate(s: AppState, mut v: ui.View<Action>, id: i64, w: f32, h: f32, t: Chrome) {
+/// In a list, the row's own color covers most of the picture under the text and fades out at the right end.
+pub fn nameplate(s: AppState, mut v: ui.View<Action>, id: i64, w: f32, h: f32, look: PlateLook, moves: bool, t: Chrome) {
     if !has_plate(s, id) { return }
     let one = worn(s, id)
-    let color = ui.Color.clear()
-    for (name, dark, light) in PLATE_COLORS { if name == one.palette { color = rgb(if t.dark { dark } else { light }) } }
-    let clear = color
-    clear.a = 0.0
-    if color.a > 0.0 { color.a = 0.6 }
-    v.stack("plate-place", ui.Box { w: .Fixed(0.0), h: .Fixed(h) }) { mut v =>
-        let ground = v.style(ui.Style { gradient: .Some(ui.Gradient { from: clear, to: color }), radius: 8.0, clip_children: true, blocks_input: false })
+    let tint: Option<ui.Color> = .None
+    for (name, dark, light) in PLATE_COLORS { if name == one.palette { tint = .Some(rgb(if t.dark { dark } else { light })) } }
+    let whole = v.style(ui.Style { blocks_input: false })
+    v.stack("plate-place", ui.Box { w: .Fixed(0.0), h: .Fixed(h), style: whole }) { mut v =>
+        let ground = v.style(ui.Style { radius: 8.0, clip_children: true, blocks_input: false })
         v.stack("plate", ui.Box { w: .Fixed(w), h: .Fixed(h), style: ground }) { mut v =>
-            if picture(s, banner_key(one.plate)) is .Some(found) {
+            let art = stage_worn(s, one.plate, moves) { source => banner_key(source) }
+            if art is .Some(found) {
                 let wide = std.num.min(w, found.w * h / std.num.max(1.0, found.h))
-                moved(mut v, "art", w - wide, 0.0) { mut v => v.image("image", ui.Size { w: wide, h }, found.id) }
+                let faint = v.style(ui.Style { opacity: faint(look.strength * look.opacity), blocks_input: false })
+                v.stack("faint", ui.Box { style: faint }) { mut v => moved(mut v, "art", w - wide, 0.0) { mut v => v.image("image", ui.Size { w: wide, h }, found.id) } }
+            }
+            if !look.account {
+                let full = w - 54.0
+                let cover = if t.dark { covering(0.7 * look.opacity) } else { 0.7 * look.opacity }
+                strip(mut v, "cover", 0.0, full, h, look.ground.with_alpha(cover), look.ground.with_alpha(cover))
+                strip(mut v, "fade", full, 50.0, h, look.ground.with_alpha(cover), look.ground.with_alpha(0.0))
+            }
+            let .Some(color) = tint else { return }
+            if look.account { strip(mut v, "tint", 0.0, w, h, color.with_alpha(0.1), color.with_alpha(0.4)); return }
+            strip(mut v, "tint-a", 0.0, w * 0.2, h, color.with_alpha(0.0), color.with_alpha(0.08 * look.opacity))
+            strip(mut v, "tint-b", w * 0.2, w * 0.3, h, color.with_alpha(0.08 * look.opacity), color.with_alpha(0.08 * look.opacity))
+            strip(mut v, "tint-c", w * 0.5, w * 0.5, h, color.with_alpha(0.08 * look.opacity), color.with_alpha(look.end * look.opacity))
+        }
+    }
+}
+
+/// Alphas that look as in Yapfast, which mixes colors as they are stored; this window mixes light. For dark covers and for pale pictures.
+fn covering(alpha: f32) -> f32 { 1.0 - std.f32.pow(1.0 - alpha, 2.2) }
+fn faint(alpha: f32) -> f32 { std.f32.pow(alpha, 2.2) }
+
+/// A strip that goes from one color to another.
+fn strip(mut v: ui.View<Action>, key: str, x: f32, w: f32, h: f32, from: ui.Color, to: ui.Color) {
+    moved(mut v, key, x, 0.0) { mut v =>
+        let style = v.style(if from == to { ui.Style { bg: .Some(from), blocks_input: false } } else { ui.Style { gradient: .Some(ui.Gradient { from, to }), blocks_input: false } })
+        v.rect("strip", ui.Box { w: .Fixed(w), h: .Fixed(h), style })
+    }
+}
+
+pub fn layer_key(source: str) -> str { banner_key("apng:${source}") }
+
+/// The effect over the whole card: its picture at rest, or its layers while it plays.
+fn effect_view(s: AppState, found: Option<bloodycord.discord.Profile>, w: f32, place: str, mut v: ui.View<Action>) {
+    let .Some(effect) = worn_effect(s, found) else { return }
+    let clock = s.stage.clocks.lookup(place) ?? Clock {}
+    let style = v.style(ui.Style { blocks_input: false, opacity: clock.opacity })
+    // Without height of its own, so that it never makes the card taller.
+    v.stack("effect", ui.Box { h: .Fixed(0.0), style }) { mut v =>
+        if !clock.playing {
+            if effect.still.is_empty() { return }
+            if picture(s, banner_key(effect.still)) is .Some(art) { v.image("image", ui.Size { w, h: w * art.h / std.num.max(1.0, art.w) }, art.id) }
+            return
+        }
+        for i in 0..std.num.min(effect.layers.len(), 64) {
+            if clock.shown & (1u64 << i) == 0 { continue }
+            let layer = effect.layers[i]
+            if picture(s, layer_key(layer.source)) is .Some(art) {
+                moved(mut v, "layer-${i}", layer.x, layer.y) { mut v => v.image("image", ui.Size { w, h: w * art.h / std.num.max(1.0, art.w) }, art.id) }
             }
         }
     }
 }
 
-/// The still picture of a profile effect, over the whole card.
-fn effect_view(s: AppState, found: Option<bloodycord.discord.Profile>, w: f32, faint: bool, mut v: ui.View<Action>) {
-    let source = effect_source(s, found)
-    if source.is_empty() { return }
-    let .Some(art) = picture(s, banner_key(source)) else { return }
-    let style = v.style(ui.Style { blocks_input: false, opacity: if faint { 0.35 } else { 1.0 } })
-    // Without height of its own, so that it never makes the card taller.
-    v.col("effect", ui.Box { h: .Fixed(0.0), style }) { mut v => v.image("image", ui.Size { w, h: w * art.h / std.num.max(1.0, art.w) }, art.id) }
+pub fn worn_effect(s: AppState, found: Option<bloodycord.discord.Profile>) -> Option<bloodycord.discord.Cosmetic> {
+    if !option_on(s, "show_effects") { return .None }
+    let .Some(p) = found else { return .None }
+    let .Some(look) = s.profiles.cosmetics.lookup(p.shown_effect()) else { return .None }
+    if look.still.is_empty() && look.layers.is_empty() { .None } else { .Some(look) }
 }
 
-pub fn effect_source(s: AppState, found: Option<bloodycord.discord.Profile>) -> str {
-    if !option_on(s, "show_effects") { return "" }
-    if found is .Some(p) { s.profiles.effects.lookup(p.shown_effect()) ?? "" } else { "" }
+pub fn worn_frame(s: AppState, found: Option<bloodycord.discord.Profile>) -> Vec<bloodycord.discord.FrameLayer> {
+    if !option_on(s, "show_frames") { return [] }
+    let .Some(p) = found else { return [] }
+    match s.profiles.cosmetics.lookup(p.shown_frame()) { .Some(look) => look.frame.clone(), .None => [] }
 }
 
-/// An avatar that moves when Discord has it as a GIF and the settings allow it.
+/// Discord draws its frames 1312 wide. What sits on an end of the card keeps the same part over it, whatever its height.
+const FRAME_ART: f32 = 1312.0
+const STAPLE_TOP: f32 = 412.0
+const STAPLE_FOOT: f32 = 212.0
+/// The full profile only has a frame in a window taller than this.
+const FRAME_ROOM: f32 = 785.0
+
+/// The frame around a card: what goes behind it, or what lies over it. Goes in a layer that begins at `x` and `y`.
+fn frame_view(s: AppState, found: Option<bloodycord.discord.Profile>, place: str, front: bool, mut v: ui.View<Action>, x: f32 = 0.0, y: f32 = 0.0) {
+    let full = place == "full"
+    if full && v.vp().h <= FRAME_ROOM { return }
+    let .Some(card) = s.stage.cards.lookup(place) else { return }
+    let layers = worn_frame(s, found)
+    let side: f32 = if full { 16.0 } else { 12.0 }
+    let w = card.w + side * 2.0
+    for i in 0..layers.len() {
+        let layer = layers[i]
+        if layer.front != front || (full && layer.kind == .Staple && layer.end == .Bottom) { continue }
+        let .Some(art) = picture(s, banner_key(layer.source)) else { continue }
+        let h = w * art.h / std.num.max(1.0, art.w)
+        let key = "frame-${front}-${i}"
+        if layer.kind == .Staple {
+            let top = match layer.end {
+                .Top => w * STAPLE_TOP / FRAME_ART + (if full { 8.0 } else { 0.0 }) - h
+                .Center => (card.h - h) / 2.0
+                .Bottom => card.h - w * STAPLE_FOOT / FRAME_ART
+            }
+            moved(mut v, key, card.x - side - x, card.y + top - y) { mut v => v.image("image", ui.Size { w, h }, art.id) }
+            continue
+        }
+        // The rest keeps to the height of the card.
+        moved(mut v, key, card.x - side - x, card.y - y) { mut v =>
+            let inside = v.style(ui.Style { bg: .Some(ui.Color.clear()), clip_children: true, blocks_input: false })
+            v.stack("inside", ui.Box { w: .Fixed(w), h: .Fixed(card.h), style: inside }) { mut v =>
+                if layer.kind == .Border && h > 0.0 {
+                    for copy in 0..std.num.min((card.h / h).ceil().to_u64() + 1, 64) { moved(mut v, "copy-${copy}", 0.0, copy.to_f32() * h) { mut v => v.image("image", ui.Size { w, h }, art.id) } }
+                    return
+                }
+                let top = match layer.end { .Top => 0.0f32, .Center => (card.h - h) / 2.0, .Bottom => card.h - h }
+                moved(mut v, "rail", 0.0, top) { mut v => v.image("image", ui.Size { w, h }, art.id) }
+            }
+        }
+    }
+}
+
+/// An avatar, banner or server icon that moves when Discord has it as a GIF and the settings allow it.
 pub fn moving_face(s: AppState, source: str) -> str {
-    if !option_on(s, "play_other") || enabled(s, "reduced_motion") || !source.contains("avatars/") || !source.contains("/a_") { return source.clone() }
+    if !option_on(s, "play_other") || enabled(s, "reduced_motion") || !source.contains("/a_") || !(source.contains("avatars/") || source.contains("banners/") || source.starts_with("icons/")) { return source.clone() }
     let bare = if source.ends_with(".png") || source.ends_with(".webp") { source.split(".")[0].clone() } else { source.clone() }
     if bare.contains(".") { source.clone() } else { "${bare}.gif" }
 }

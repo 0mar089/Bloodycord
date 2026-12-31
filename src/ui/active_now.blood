@@ -74,7 +74,7 @@ fn active_card(s: AppState, card: ActiveCard, t: Chrome, mut v: ui.View<Action>)
                 line_text(mut v, "name", clip_text(hide_row(s, "names", who.name, hot), 28), .Fill, t.ink, 15.0, FACE_BOLD, 19.0)
                 line_text(mut v, "doing", clip_text(hide(s, "statuses", "${doing_words(one)}${if known { " – ${short_age((s.now_ms - one.since) / 1000)}" } else { "" }}"), 38), .Fill, t.muted, 13.0, FACE_REGULAR, 17.0)
             }
-            if !one.image.is_empty() { picture_box(mut v, "image", picture(s, picture_key(one.image, FACE_PX * 2, false)), 24.0, 24.0, 8.0, t.button) }
+            if !activity_art(s, one).is_empty() { picture_box(mut v, "image", picture(s, picture_key(activity_art(s, one), FACE_PX * 2, false)), 24.0, 24.0, 8.0, t.button) }
         }
         let shown: u64 = 0
         for i in 0..card.doing.len() {
@@ -83,7 +83,7 @@ fn active_card(s: AppState, card: ActiveCard, t: Chrome, mut v: ui.View<Action>)
             shown += 1
             let pad = v.style(ui.Style { pad: ui.Insets { left: 17.0, right: 16.0, top: 16.0, bottom: 16.0 } })
             v.row("detail-${i}", ui.Box { style: pad, align: .Center, gap: 12.0 }) { mut v =>
-                if !each.image.is_empty() { picture_box(mut v, "image", picture(s, picture_key(each.image, FACE_PX * 2, false)), 32.0, 32.0, 8.0, t.button) }
+                if !activity_art(s, each).is_empty() { picture_box(mut v, "image", picture(s, picture_key(activity_art(s, each), FACE_PX * 2, false)), 32.0, 32.0, 8.0, t.button) }
                 else {
                     let tile = v.style(ui.Style { bg: .Some(t.accent), radius: 8.0 })
                     v.row("image", ui.Box { w: .Fixed(32.0), h: .Fixed(32.0), style: tile, align: .Center, justify: .Center }) { mut v => line_text(mut v, "letter", capitals(initials(each.name)), .Hug, rgb(0xffffff), 13.0, FACE_BOLD, 17.0) }

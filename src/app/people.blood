@@ -245,7 +245,8 @@ fn apply_reply(mut s: AppState, reply: bloodycord.social.Reply) needs { sql.Db }
             .Games { games, apps } => { for id in games { s.profiles.games.insert(id.clone(), bloodycord.discord.Game { id: id.clone() }) }; for id in apps { s.profiles.games.insert(id.clone(), bloodycord.discord.Game { id: id.clone() }) } }
             .Wishlist(id) => s.profiles.failed.insert("wishlist:${id}", reason.clone())
             // A card without its effect is still whole.
-            .Effect(_) => ()
+            .Cosmetic(_) => ()
+            .ActivityPage { .. } => s.info = "That button did not open. ${reason}"
             .Memo { .. } => s.info = "The note was not saved. ${reason}"
             .Save { .. } => { s.editor.busy = false; s.editor.error = reason.clone() }
             .Links => { s.options.asked = false; s.options.error = reason.clone() }
@@ -259,7 +260,7 @@ fn apply_reply(mut s: AppState, reply: bloodycord.social.Reply) needs { sql.Db }
         }
         .Games(list) => for one in list { s.profiles.games.insert(one.id.clone(), one.clone()) }
         .Wishlist { id, items } => { s.profiles.failed.remove("wishlist:${id}"); s.profiles.wishes.insert(id.clone(), items.clone()) }
-        .Effect { id, still } => s.profiles.effects.insert(id.clone(), still.clone())
+        .Cosmetic { id, look } => s.profiles.cosmetics.insert(id.clone(), look.clone())
         .Saved(found) => {
             keep_profile(mut s, found)?
             s.editor.busy = false
@@ -268,6 +269,7 @@ fn apply_reply(mut s: AppState, reply: bloodycord.social.Reply) needs { sql.Db }
         .Links { links, grants } => { s.options.links = links.clone(); s.options.grants = grants.clone(); s.options.ready = true; s.options.asked = false; s.options.error = "" }
         .Message { ask, message } => { apply_event(mut s, if ask is .EditMessage { .. } { .MessageEdited { id: message.id, content: message.content.clone(), media: message.media.clone(), raw: message.raw.clone(), pinned: message.pinned } } else { .MessageAdded(message.clone()) })?; deed_done(mut s, ask)? }
         .Pins { channel, messages } => keep_pins(mut s, channel, messages)?
+        .Outside(page) => if is_web(page) { s.leaving = page.clone() }
         .Page(page) => { s.options.waiting = ""; s.options.page = page.clone() }
     }
 }

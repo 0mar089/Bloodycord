@@ -256,7 +256,7 @@ fn known_people(mut s: bloodycord.AppState) needs { sql.Db, std.sys.Env } fails 
     there.member = bloodycord.discord.Membership { server: REF + 21, joined: "2025-08-14" }
     bloodycord.apply_notice(mut s, .Social(.Profile(there)))?
     bloodycord.apply_notice(mut s, .Social(.Games(games)))?
-    bloodycord.apply_notice(mut s, .Social(.Effect { id: "9", still: art("effect") }))?
+    bloodycord.apply_notice(mut s, .Social(.Cosmetic { id: "9", look: bloodycord.discord.Cosmetic { still: art("effect") } }))?
     bloodycord.apply_notice(mut s, .Social(.Wishlist { id: "77", items: [bloodycord.discord.Wish { id: "1", name: "Nitro" }, bloodycord.discord.Wish { id: "2", name: "Moon frame", image: art("ring") }, bloodycord.discord.Wish { id: "3", name: "Late shift" }, bloodycord.discord.Wish { id: "4", name: "Neon plate", image: art("plate") }] }))?
     let alice = who(1, "Alice")
     alice.avatar = art("alice")

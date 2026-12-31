@@ -285,7 +285,7 @@ fn profile_sample(s: AppState, base: Chrome, mut v: ui.View<Action>) {
                 v.col("face-place", ui.Box { style: inset }) { mut v =>
                     v.stack("face-stack", ui.Box { w: .Fixed(80.0), h: .Fixed(80.0) }) { mut v =>
                         plain_avatar(s, mut v, "face", name, face_picture(s, face, PROFILE_PX), 80.0, "", t.user_panel, t, 1)
-                        adorn(s, mut v, 1, 80.0)
+                        adorn(s, mut v, 1, 80.0, false)
                         let status = member_status(s, 1)
                         if !status.is_empty() { status_corner(mut v, 80.0, status, t.user_panel) }
                     }

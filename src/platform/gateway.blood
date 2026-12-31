@@ -49,6 +49,13 @@ pub fn watch(server: i64, channel: i64) -> str {
     "{\"op\":37,\"d\":{\"subscriptions\":{\"${server}\":{\"typing\":true,\"activities\":true,\"threads\":true,${list}}}}}"
 }
 
+/// Op 8. What these people are in a server. Discord answers with `GUILD_MEMBERS_CHUNK`.
+pub fn members(server: i64, people: Vec<i64>) -> str {
+    let ids: Vec<str> = []
+    for id in people { ids.push("\"${id}\"") }
+    "{\"op\":8,\"d\":{\"guild_id\":[\"${server}\"],\"user_ids\":[${std.text.join(ids, ",")}],\"presences\":false}}"
+}
+
 /// Op 3. Each connection says for itself how the account shows.
 pub fn presence(own: bloodycord.own_status.Own) -> str {
     let out = std.bytes.Bytes.new()

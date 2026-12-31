@@ -41,6 +41,8 @@ pub struct AppState {
     /// Pictures in GPU memory, by `picture_key`. An empty id is one that could not be loaded.
     pub pictures: Map<str, Picture> = Map.new(),
     /// Open picture: message and place in its media.
+    /// A page that waits for a yes before it opens, or empty.
+    pub leaving: str = "",
     pub viewing: Option<(i64, u64)> = .None,
     /// Set while the file dialog should open.
     pub choose: bool = false,
@@ -110,6 +112,10 @@ pub struct AppState {
     /// Last pointer press, where menus and profile cards open.
     pub press_x: f32 = 0.0,
     pub press_y: f32 = 0.0,
+    /// Where the press was that opened the profile card, and whether it was on a message.
+    pub card_x: f32 = 0.0,
+    pub card_y: f32 = 0.0,
+    pub card_by: bool = false,
     pub tip: str = "",
     pub tip_y: f32 = 0.0,
     /// Last message of each direct conversation.
@@ -120,6 +126,7 @@ pub struct AppState {
     pub cache_start: i64 = 0,
     pub revisions: u64 = 0,
     pub hovered_message: i64 = 0,
+    pub stage: Stage = Stage {},
     pub highlight: i64 = 0,
     pub friend_tab: u64 = 0,
     pub voice: i64 = 0,
@@ -200,7 +207,10 @@ pub fn person_name(s: AppState, id: i64) -> str {
         if bloodycord.discord.is_synced(real) {
             // A nickname that the reader gave comes before the person's own name.
             let given = if real == s.me { "" } else { preference(s, "nickname:${real}", "") }
-            return if given.is_empty() { s.names.lookup(real) ?? "Unknown user" } else { given }
+            if !given.is_empty() { return given }
+            // The own name is the same everywhere in the bottom bar and the settings.
+            let there = if id == 1 { "" } else { member_here(s, real).nick }
+            return if there.is_empty() { s.names.lookup(real) ?? "Unknown user" } else { there }
         }
     }
     let name = match id {
@@ -220,7 +230,8 @@ pub fn person_avatar(s: AppState, id: i64) -> str {
     let real = if id == 1 && linked(s) { s.me } else { id }
     if !linked(s) && id == 1 { return preference(s, "avatar_file", "") }
     if !linked(s) || !bloodycord.discord.is_synced(real) { return "" }
-    let found = s.avatars.lookup(real) ?? ""
+    let found = if id == 1 { "" } else { member_here(s, real).avatar }
+    if found.is_empty() { found = s.avatars.lookup(real) ?? "" }
     if found.is_empty() { bloodycord.discord.default_face(real) } else { found }
 }
 
