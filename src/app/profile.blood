@@ -212,7 +212,7 @@ pub const PRONOUNS_MOST: u64 = 40
 pub const BIO_MOST: u64 = 190
 
 /// The four texts of the editor.
-pub struct Fields { pub name: str = "", pub pronouns: str = "", pub bio: str = "", pub color: str = "" }
+pub struct Fields { pub name: str = "", pub pronouns: str = "", pub bio: str = "", pub color: str = "", pub top: str = "", pub end: str = "" }
 
 pub struct Editor {
     /// Server whose profile is edited, or 0 for the main one.
@@ -220,6 +220,12 @@ pub struct Editor {
     /// The fields hold the profile. Until then they are empty and cannot be changed.
     pub ready: bool = false,
     pub name: str = "", pub pronouns: str = "", pub bio: str = "", pub color: str = "",
+    /// The two colors of the profile's theme.
+    pub top: str = "", pub end: str = "",
+    /// The color whose picker is open: 1 for the first, 2 for the second.
+    pub pad: u64 = 0, pub pad_at: Drop = Drop {}, pub hsv: Hsv = Hsv {},
+    /// The tab of the servers is open and none was chosen yet.
+    pub choice: bool = false,
     /// What the fields said at first, to tell what changed.
     pub was: Fields = Fields {},
     pub avatar: bloodycord.social.Art = .Keep, pub banner: bloodycord.social.Art = .Keep,
@@ -229,9 +235,11 @@ pub struct Editor {
     pub error: str = "",
     /// Somebody tried to leave with unsaved changes.
     pub nudged: bool = false,
+    /// When that was, and how far the bar stands from its place while it shakes.
+    pub nudged_at: u64 = 0, pub shake: f32 = 0.0,
 }
 
-pub enum EditAct { Server(i64), Name(str), Pronouns(str), Bio(str), Color(str), Choose(u64), Clear(u64), Undo, Save }
+pub enum EditAct { Server(i64), Name(str), Pronouns(str), Bio(str), Color(str), Top(str), End(str), Pad(u64, Drop), Hsv(Hsv), Servers, Choose(u64), Clear(u64), Undo, Save }
 
 pub fn hex_text(color: Option<u32>) -> str {
     let .Some(value) = color else { return "" }
@@ -249,16 +257,46 @@ pub fn start_editor(mut s: AppState, server: i64) {
     let pronouns = if server == 0 { p.pronouns.clone() } else { p.member.pronouns.clone() }
     let bio = if server == 0 { p.bio.clone() } else { p.member.bio.clone() }
     let color = if server == 0 { hex_text(p.accent) } else { "" }
+    let (top, end) = if server == 0 && p.theme.len() == 2 { (hex_text(.Some(p.theme[0])), hex_text(.Some(p.theme[1]))) } else { ("", "") }
     s.editor.ready = true
-    s.editor.was = Fields { name: name.clone(), pronouns: pronouns.clone(), bio: bio.clone(), color: color.clone() }
+    s.editor.was = Fields { name: name.clone(), pronouns: pronouns.clone(), bio: bio.clone(), color: color.clone(), top: top.clone(), end: end.clone() }
+    s.editor.top = top
+    s.editor.end = end
     s.editor.name = name
     s.editor.pronouns = pronouns
     s.editor.bio = bio
     s.editor.color = color
 }
 
+/// The theme as written: empty without colors, and one alone is used for both. Nothing when a color can't be read.
+pub fn theme_written(e: Editor) -> Option<Vec<u32>> {
+    if e.top.is_empty() && e.end.is_empty() { return .Some([]) }
+    let top = parse_hex(if e.top.is_empty() { e.end } else { e.top })
+    let end = parse_hex(if e.end.is_empty() { e.top } else { e.end })
+    if top is .Some(a) && end is .Some(b) { .Some([a, b]) } else { .None }
+}
+
+const SHAKE_NS: u64 = 60_000_000
+const RED_NS: u64 = 1_200_000_000
+
+/// Somebody tried to leave with unsaved changes, so the bar turns red and shakes.
+pub fn nudge(mut s: AppState) { s.editor.nudged = true; s.editor.nudged_at = 0 }
+
+/// Moves the shaking bar. Returns true when the picture changes.
+pub fn settle_shake(mut s: AppState, now: u64) -> bool {
+    if !s.editor.nudged { return false }
+    if s.editor.nudged_at == 0 { s.editor.nudged_at = now }
+    let past = now - s.editor.nudged_at
+    if past >= RED_NS { s.editor.nudged = false; s.editor.shake = 0.0; return true }
+    let step = past / SHAKE_NS
+    let next: f32 = if step >= 6 || enabled(s, "reduced_motion") { 0.0 } else if step % 2 == 0 { -6.0 } else { 6.0 }
+    if next == s.editor.shake { return false }
+    s.editor.shake = next
+    true
+}
+
 pub fn is_dirty(e: Editor) -> bool {
-    e.ready && (e.name != e.was.name || e.pronouns != e.was.pronouns || e.bio != e.was.bio || e.color != e.was.color || !(e.avatar is .Keep) || !(e.banner is .Keep))
+    e.ready && (e.name != e.was.name || e.pronouns != e.was.pronouns || e.bio != e.was.bio || e.color != e.was.color || e.top != e.was.top || e.end != e.was.end || !(e.avatar is .Keep) || !(e.banner is .Keep))
 }
 
 /// Discord keeps banners, moving avatars and server profiles for accounts with Nitro.
@@ -272,6 +310,7 @@ pub fn editor_problem(s: AppState) -> str {
     if std.text.char_count(e.pronouns) > PRONOUNS_MOST { return "The pronouns can have up to ${PRONOUNS_MOST} characters." }
     if std.text.char_count(e.bio) > BIO_MOST { return "The text about you can have up to ${BIO_MOST} characters." }
     if !e.color.is_empty() && parse_hex(e.color) is .None { return "Write the banner color as #RRGGBB." }
+    if theme_written(e) is .None { return "Write the theme colors as #RRGGBB." }
     if e.avatar is .File(path) && !can_style(s) && std.text.ascii_lower_str(path).ends_with(".gif") { return "Discord accepts moving avatars only with Nitro." }
     ""
 }
@@ -282,6 +321,7 @@ pub fn editor_changes(e: Editor) -> bloodycord.social.Edit {
     if e.pronouns != e.was.pronouns { out.pronouns = .Some(e.pronouns.trim()) }
     if e.bio != e.was.bio { out.bio = .Some(e.bio.trim()) }
     if e.color != e.was.color { out.accent = parse_hex(e.color) }
+    if e.top != e.was.top || e.end != e.was.end { out.theme = theme_written(e) }
     out
 }
 
@@ -289,7 +329,8 @@ pub fn change_editor(mut s: AppState, move act: EditAct) needs { sql.Db } fails 
     if s.editor.busy { return }
     match move act {
         .Server(id) => {
-            if is_dirty(s.editor) { s.editor.nudged = true; return }
+            s.options.drop = Drop {}
+            if is_dirty(s.editor) { nudge(mut s); return }
             start_editor(mut s, id)
             ask_profile(mut s, 1, id)
         }
@@ -297,6 +338,23 @@ pub fn change_editor(mut s: AppState, move act: EditAct) needs { sql.Db } fails 
         .Pronouns(text) => s.editor.pronouns = move text
         .Bio(text) => s.editor.bio = move text
         .Color(text) => s.editor.color = move text
+        .Top(text) => s.editor.top = move text
+        .End(text) => s.editor.end = move text
+        .Pad(which, at) => {
+            s.editor.pad = which
+            s.editor.pad_at = at
+            s.editor.hsv = to_hsv(((parse_hex(if which == 2 { s.editor.end } else { s.editor.top }) ?? 0x5865f2) << 8) | 255)
+        }
+        .Hsv(hsv) => {
+            s.editor.hsv = hsv
+            let text = hex_text(.Some(from_hsv(hsv) >> 8))
+            if s.editor.pad == 2 { s.editor.end = text } else { s.editor.top = text }
+        }
+        .Servers => {
+            if s.editor.server != 0 || s.editor.choice { return }
+            if is_dirty(s.editor) { nudge(mut s); return }
+            s.editor = Editor { choice: true }
+        }
         .Choose(which) => { s.editor.choosing = which; s.choose = true }
         .Clear(which) => { if which == 1 { s.editor.avatar = .Clear } else { s.editor.banner = .Clear } }
         .Undo => start_editor(mut s, s.editor.server)
@@ -308,6 +366,7 @@ pub fn change_editor(mut s: AppState, move act: EditAct) needs { sql.Db } fails 
                 if !s.online { s.editor.error = "Offline. Nothing was saved."; return }
                 s.editor.busy = true
                 s.editor.nudged = false
+                s.editor.shake = 0.0
                 s.outbox.push(.Social(.Save { me: s.me, edit: editor_changes(s.editor) }))
                 return
             }

@@ -202,7 +202,7 @@ pub fn theme_floats(s: AppState, t: Chrome, mut v: ui.View<Action>) {
     float_panel(mut v, editor.at, 240.0, 246.0, t, .Themes(.Picker(.None, Drop {}))) { mut v =>
         let pad = v.style(ui.Style { pad: ui.Insets.all(4.0) })
         v.col("pad", ui.Box { style: pad, gap: 14.0 }) { mut v =>
-            color_pad(mut v, editor.hsv)
+            color_pad(mut v, editor.hsv, |hsv| .Themes(.Hsv(hsv)))
             let wrong = parse_color(editor.words[i]) is .None
             color_field(mut v, "code", editor.words[i], .Fill, 40.0, wrong, t, |move text| .Themes(.Color(i, move text)))
         }
@@ -222,7 +222,7 @@ fn float_line(mut v: ui.View<Action>, key: str, name: str, mark: Icon, t: Chrome
 const PAD_W: f32 = 218.0
 
 /// Saturation and value in the square, hue in the strip.
-fn color_pad(mut v: ui.View<Action>, hsv: Hsv) {
+fn color_pad(mut v: ui.View<Action>, hsv: Hsv, send: |Hsv| -> Action) {
     v.col("color-pad", ui.Box { w: .Fixed(PAD_W), h: .Fixed(170.0), gap: 10.0 }) { mut v =>
         let pure = tint(from_hsv(Hsv { h: hsv.h, s: 1.0, v: 1.0 }))
         let across = v.style(ui.Style { gradient: .Some(ui.Gradient { from: rgb(0xffffff), to: pure }), radius: 8.0, clip_children: true })
@@ -234,10 +234,10 @@ fn color_pad(mut v: ui.View<Action>, hsv: Hsv) {
             v.describe_label("Saturation and brightness")
             v.on_drag(|event| {
                 if event.kind is .Cancel { return .None }
-                .Some(.Themes(.Hsv(Hsv {
+                .Some(send(Hsv {
                     h: hsv.h, s: std.num.clamp((event.x - event.rect.x) / std.num.max(1.0, event.rect.w), 0.0, 1.0),
                     v: 1.0 - std.num.clamp((event.y - event.rect.y) / std.num.max(1.0, event.rect.h), 0.0, 1.0),
-                })))
+                }))
             })
         }
         v.stack("hue", ui.Box { w: .Fixed(PAD_W), h: .Fixed(10.0) }) { mut v =>
@@ -253,7 +253,7 @@ fn color_pad(mut v: ui.View<Action>, hsv: Hsv) {
             v.describe_label("Hue")
             v.on_drag(|event| {
                 if event.kind is .Cancel { return .None }
-                .Some(.Themes(.Hsv(Hsv { h: std.num.clamp((event.x - event.rect.x) / std.num.max(1.0, event.rect.w), 0.0, 1.0) * 360.0, s: hsv.s, v: hsv.v })))
+                .Some(send(Hsv { h: std.num.clamp((event.x - event.rect.x) / std.num.max(1.0, event.rect.w), 0.0, 1.0) * 360.0, s: hsv.s, v: hsv.v }))
             })
         }
     }

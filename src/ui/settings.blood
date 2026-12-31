@@ -17,7 +17,7 @@ pub fn settings_modal(s: AppState, t: Chrome, mut v: ui.View<Action>) {
     let layer = v.style(ui.Style { overlay: true, fade_enter: t.motion, fade_exit: t.motion })
     v.stack("overlay", ui.Box { h: .Fill, style: layer }) { mut v =>
         if s.options.recording is .Some(_) { record_keys(mut v) }
-        else { v.key(.Escape, ui.Mods {}, if s.options.drop.key.is_empty() { .Close } else { .Options(.Drop(Drop {})) }) }
+        else { v.key(.Escape, ui.Mods {}, if s.options.drop.key.is_empty() || s.editor.pad != 0 { .Close } else { .Options(.Drop(Drop {})) }) }
         backdrop(mut v, 0.7, .Close)
         let place = v.style(ui.Style { blocks_input: false, pad: ui.Insets.all(SETTINGS_MARGIN) })
         v.col("place", ui.Box { h: .Fill, style: place, align: .Center, justify: .Center }) { mut v =>
@@ -32,6 +32,7 @@ pub fn settings_modal(s: AppState, t: Chrome, mut v: ui.View<Action>) {
         }
         pick_list(s, t, mut v)
         theme_floats(s, t, mut v)
+        profile_floats(s, t, mut v)
     }
 }
 

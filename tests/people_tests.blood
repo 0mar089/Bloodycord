@@ -148,9 +148,19 @@ test "the profile editor sends only what changed and keeps it when Discord refus
         assert s.editor.ready && s.editor.bio == "Before" && !is_dirty(s.editor)
         update(mut s, .Editor(.Bio("After")), mut effects)?
         assert is_dirty(s.editor)
-        // Leaving needs a second press.
-        update(mut s, .Close, mut effects)?
+        // Nothing leaves the page until the changes are saved or undone. The bar is red for a moment.
+        for _i in 0..2 { update(mut s, .Close, mut effects)? }
         assert s.panel == .Settings && s.editor.nudged
+        update(mut s, .Editor(.Servers), mut effects)?
+        assert !s.editor.choice && settle_shake(mut s, 1_000_000_000) && s.editor.shake != 0.0
+        assert settle_shake(mut s, 2_300_000_000) && !s.editor.nudged && s.editor.shake == 0.0
+        // Theme colors: one alone counts for both, and a wrong code stops the save.
+        update(mut s, .Editor(.Top("#102030")), mut effects)?
+        assert editor_changes(s.editor).theme == .Some([0x102030u32, 0x102030])
+        update(mut s, .Editor(.End("#12")), mut effects)?
+        assert !editor_problem(s).is_empty()
+        update(mut s, .Editor(.Top("")), mut effects)?
+        update(mut s, .Editor(.End("")), mut effects)?
         s.outbox = []
         update(mut s, .Editor(.Save), mut effects)?
         assert asked(s, 0) == .Some(.Save { me: s.me, edit: bloodycord.social.Edit { bio: .Some("After") } }) && s.editor.busy
@@ -181,6 +191,9 @@ test "profile changes go out in Discord's two parts" {
     provide { std.sys.Host } {
         let (person, more) = bloodycord.social.bodies(bloodycord.social.Edit { name: .Some("O \"x\""), bio: .Some("a\nb"), banner: .Clear })?
         assert person == r#"{"global_name":"O \"x\""}"# && more == r#"{"bio":"a\nb","banner":null}"#
+        let (_, colors) = bloodycord.social.bodies(bloodycord.social.Edit { theme: .Some([1u32, 2]) })?
+        let (_, away) = bloodycord.social.bodies(bloodycord.social.Edit { theme: .Some([]) })?
+        assert colors == "{\"theme_colors\":[1,2]}" && away == "{\"theme_colors\":null}"
         let (nick, none) = bloodycord.social.bodies(bloodycord.social.Edit { server: 5, name: .Some("") })?
         assert nick == r#"{"nick":null}"# && none == "{}"
         let refused = try { bloodycord.social.bodies(bloodycord.social.Edit { avatar: .File("README.md") })?; false } catch { why => why is .Refused(_) }

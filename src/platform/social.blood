@@ -17,6 +17,8 @@ pub struct Edit {
     pub server: i64 = 0,
     pub name: Option<str> = .None, pub pronouns: Option<str> = .None, pub bio: Option<str> = .None,
     pub accent: Option<u32> = .None,
+    /// The two theme colors, or an empty list to take them away.
+    pub theme: Option<Vec<u32>> = .None,
     pub avatar: Art = .Keep, pub banner: Art = .Keep,
 }
 
@@ -295,6 +297,7 @@ pub fn bodies(edit: Edit) -> (str, str) needs { std.sys.Fs } fails { Problem } {
     if edit.pronouns is .Some(text) { more.push(("pronouns", quoted(text))) }
     if edit.bio is .Some(text) { more.push(("bio", quoted(text))) }
     if edit.accent is .Some(color) { more.push(("accent_color", "${color}")) }
+    if edit.theme is .Some(ends) { more.push(("theme_colors", if ends.len() == 2 { "[${ends[0]},${ends[1]}]" } else { "null" })) }
     if art(edit.banner)? is .Some(data) { more.push(("banner", data)) }
     (object(person), object(more))
 }

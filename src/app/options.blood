@@ -61,7 +61,7 @@ pub fn option_on(s: AppState, key: str) -> bool { preference(s, key, if starts_o
 pub fn open_section(mut s: AppState, section: Section) {
     s.account = false
     s.device = 0
-    if s.panel == .Settings && s.options.section == .Profiles && section != .Profiles && is_dirty(s.editor) { s.editor.nudged = true; return }
+    if s.panel == .Settings && s.options.section == .Profiles && section != .Profiles && is_dirty(s.editor) { nudge(mut s); return }
     if section == .Profiles && (s.panel != .Settings || s.options.section != .Profiles) {
         start_editor(mut s, 0)
         ask_profile(mut s, 1, 0)

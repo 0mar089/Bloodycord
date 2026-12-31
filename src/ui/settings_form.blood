@@ -110,6 +110,12 @@ pub fn pick_list(s: AppState, t: Chrome, mut v: ui.View<Action>) {
         float_list(mut v, at, theme_starts(s), s.themes.editor.start, t, .Options(.Drop(Drop {})), |id| .Themes(.Start(id.clone())))
         return
     }
+    if at.key == "profile-server" {
+        let servers: Vec<(str, str)> = []
+        for server in s.servers { if server.id > 0 { servers.push(("${server.id}", server.name.clone())) } }
+        float_list(mut v, at, servers, "${s.editor.server}", t, .Options(.Drop(Drop {})), |id| .Editor(.Server(std.num.parse_i64(id) catch { _ => 0 })))
+        return
+    }
     for card in cards(s, s.options.section) {
         for entry in card.entries {
             if entry.key != at.key { continue }

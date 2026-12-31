@@ -256,7 +256,7 @@ fn apply_reply(mut s: AppState, reply: bloodycord.social.Reply) needs { sql.Db }
         .Profile(found) => {
             keep_profile(mut s, found)?
             // The settings page was waiting for this one.
-            if found.who.id == s.me && !s.editor.ready && s.editor.server == found.member.server { start_editor(mut s, found.member.server) }
+            if found.who.id == s.me && !s.editor.ready && !s.editor.choice && s.editor.server == found.member.server { start_editor(mut s, found.member.server) }
         }
         .Games(list) => for one in list { s.profiles.games.insert(one.id.clone(), one.clone()) }
         .Wishlist { id, items } => { s.profiles.failed.remove("wishlist:${id}"); s.profiles.wishes.insert(id.clone(), items.clone()) }

@@ -48,6 +48,8 @@ fn keep_typed(mut s: AppState, msg: Action) {
         .Editor(.Pronouns(text)) => if !s.editor.busy { s.editor.pronouns = text.clone() }
         .Editor(.Bio(text)) => if !s.editor.busy { s.editor.bio = text.clone() }
         .Editor(.Color(text)) => if !s.editor.busy { s.editor.color = text.clone() }
+        .Editor(.Top(text)) => if !s.editor.busy { s.editor.top = text.clone() }
+        .Editor(.End(text)) => if !s.editor.busy { s.editor.end = text.clone() }
         .Options(.Filter(text)) => s.options.filter = text.clone()
         _ => {}
     }
@@ -250,6 +252,7 @@ fn show_account(mut win: ui.Window, mut shelf: Shelf, folder: str, first: bool, 
         }
         let changed = settle_tip(scene, mut app.state, pointer_x, pointer_y)
         if settle_fly(scene, mut app.state, pointer_x, pointer_y) { changed = true }
+        if settle_shake(mut app.state, std.perf.now_ns()) { changed = true }
         if app.state.writing.focused {
             let now = std.perf.now_ns()
             if app.state.writing.moved_at == 0 { app.state.writing.moved_at = now }

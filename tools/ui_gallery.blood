@@ -2,14 +2,14 @@
 /// Usage: DIRECTORY [SECTION...]. GALLERY_SIZE=960x600 changes the size of the window.
 namespace bloodycord.ui_gallery
 
-const SECTIONS: [str; 105] = [
+const SECTIONS: [str; 109] = [
     "chat", "hover", "context-menu", "profile", "emoji", "gifs", "stickers", "settings", "accessibility", "themes", "friends",
     "add-friend", "pending", "direct", "search", "switcher", "voice", "composer", "browse", "delete", "unread", "media", "account", "status", "around", "around-direct",
     "status-emoji", "device", "blocked", "no-match", "person-menu", "nickname", "add-error", "full", "own-card", "long-expanded",
     "set-account", "set-discord", "set-apps", "set-games", "set-voice", "set-messages", "set-notifications", "set-sounds", "set-keybinds", "set-language",
     "set-appearance", "set-window", "set-advanced", "set-about", "set-search", "around-profile", "around-full",
     // The same people and states as the fake Discord of the reference, for side by side comparisons.
-    "ref-friends", "ref-friends-online", "ref-friends-blocked", "ref-friends-add", "ref-requests", "ref-spam", "ref-dm", "ref-write", "ref-bio", "ref-account", "ref-status",
+    "ref-friends", "ref-friends-online", "ref-friends-blocked", "ref-friends-add", "ref-requests", "ref-spam", "ref-dm", "ref-write", "ref-bio", "ref-profiles", "ref-profiles-red", "ref-profiles-theme", "ref-profiles-servers", "ref-account", "ref-status",
     "ref-full", "ref-person-menu", "ref-set-account", "ref-set-discord", "ref-set-messages", "ref-set-appearance", "ref-set-notifications", "ref-set-search",
     "ref-set-accessibility", "ref-set-language", "ref-set-themes", "ref-set-theme-editor", "ref-set-theme-color", "ref-set-window", "ref-set-streamer", "ref-set-advanced", "ref-set-about", "ref-set-light",
     "ref-hover", "ref-menu", "ref-edit", "ref-delete", "ref-pins", "ref-no-pins", "ref-forward", "ref-react", "ref-general", "ref-hidden",
@@ -85,6 +85,10 @@ fn prepare(mut s: bloodycord.AppState, section: str) needs { sql.Db, std.sys.Fs,
         "ref-requests" => [.Home, .FriendTab(2)]
         "ref-spam" => [.Home, .FriendTab(2), .People(.Spam)]
         "ref-write" => [.Channel(REF + 41), .Area(.Draft, .Type("First line\nA second one that is long enough to need the next row too, because the conversation is not that wide\n\nThe last")), .Area(.Draft, .Go(6, false, 0)), .Area(.Draft, .Press(30, true, 0))]
+        "ref-profiles" => [.Settings(.Profiles)]
+        "ref-profiles-red" => [.Settings(.Profiles), .Editor(.Pronouns("she/her")), .Close]
+        "ref-profiles-theme" => [.Pref("nitro", "1"), .Settings(.Profiles), .Editor(.Top("#204060")), .Editor(.End("#a04080")), .Editor(.Pad(1, bloodycord.Drop { key: "theme", x: 370.0, y: 610.0, w: 24.0, h: 24.0 }))]
+        "ref-profiles-servers" => [.Settings(.Profiles), .Editor(.Servers)]
         "ref-bio" => [.Settings(.Profiles), .Area(.Bio, .Type("Nights, coffee and small tools.\nA second line that is quite a bit longer than the box, so it has to wrap somewhere")), .Area(.Bio, .Focus(true))]
         "ref-dm" => [.Channel(REF + 41)]
         "ref-account" => [.Home, .Account, .AccountStates]

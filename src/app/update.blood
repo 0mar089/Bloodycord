@@ -191,7 +191,8 @@ fn change(mut s: AppState, move msg: Action, mut cmds: ui.Cmds<Action>) needs { 
             else if s.device != 0 { s.device = 0 }
             else if s.account { s.account = false }
             else if s.picker != .Closed { s.picker = .Closed; s.deeds.react_to = 0 }
-            else if s.panel == .Settings && s.options.section == .Profiles && is_dirty(s.editor) && !s.editor.nudged { s.editor.nudged = true }
+            else if s.panel == .Settings && s.options.section == .Profiles && s.editor.pad != 0 { s.editor.pad = 0 }
+            else if s.panel == .Settings && s.options.section == .Profiles && is_dirty(s.editor) { nudge(mut s) }
             else if s.panel != .Chat && s.panel != .Friends {
                 s.profiles.menu = false
                 s.panel = s.under
