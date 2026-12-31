@@ -121,6 +121,8 @@ pub fn address(name: str, side: u32, moving: bool, at: bloodycord.tls_ws.Endpoin
     let source = if whole { name[5..name.len()].clone() } else { name.clone() }
     if source.starts_with("https://") {
         for host in ["https://cdn.discordapp.com/", "https://media.discordapp.net/", "https://images-ext-1.discordapp.net/", "https://images-ext-2.discordapp.net/"] {
+            // A test server answers for its own stickers, so nothing goes to Discord.
+            if at.loopback && source.starts_with("https://media.discordapp.net/stickers/") { return .Some("${at.cdn}/${source[29..source.len()]}") }
             if source.starts_with(host) { return .Some(source.clone()) }
         }
         if is_provider(source) { return .Some(source.clone()) }

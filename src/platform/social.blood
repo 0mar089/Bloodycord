@@ -43,6 +43,8 @@ pub enum Ask {
     React { channel: i64, id: i64, emoji: str, added: bool },
     Pin { channel: i64, id: i64, pinned: bool },
     Pins(i64),
+    /// No answers takes the vote back.
+    Vote { channel: i64, id: i64, answers: Vec<i64> },
     Forward { server: i64, channel: i64, id: i64, to: i64 },
     /// What the full profile shows of games, applications and wishes, and what an effect or a frame is made of.
     Games { games: Vec<str>, apps: Vec<str> },
@@ -180,6 +182,11 @@ fn answer(at: bloodycord.tls_ws.Endpoints, token: str, ask: Ask) -> Reply needs 
         .Pins(channel) => {
             let body = call(at, token, .Get, "/channels/${channel}/messages/pins?limit=50", "")?
             return .Pins { channel, messages: bloodycord.discord.pins(body.view_of()) catch { _ => fail .Unavailable } }
+        }
+        .Vote { channel, id, answers } => {
+            let list: Vec<str> = []
+            for one in answers { list.push("${one}") }
+            let _ = call(at, token, .Put, "/channels/${channel}/polls/${id}/answers/@me", "{\"answer_ids\":[${std.text.join(list, ",")}]}")?
         }
         .Forward { server, channel, id, to } => {
             let from = object([("type", "1"), ("guild_id", if server > 0 { "\"${server}\"" } else { "null" }), ("channel_id", "\"${channel}\""), ("message_id", "\"${id}\"")])

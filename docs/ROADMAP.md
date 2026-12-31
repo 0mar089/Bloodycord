@@ -17,9 +17,11 @@ Sign-in, chat, profile pictures, server icons, stickers and GIFs worked with a r
 
 ## Discord features
 
-- Threads, polls and the "View Reactions" window.
+- Threads, server events, creating and closing polls, who voted, bot buttons and lists, and the "View Reactions" window.
 - Editing profile decorations, effects, frames and name styles. Neon and gradient names.
-- GIF favorites and search suggestions. Animated server icons.
+- Search on Discord, with a results panel.
+- Notification settings, invites, channel management and leaving a server from its menu.
+- Favorite emoji, stickers and GIFs from the account, sticker packs by name, and GIF search suggestions. Animated server icons.
 - Paste or drop files into the chat, and save downloaded pictures on disk.
 - Members beyond the first 100, and Discord's unread state.
 - Audio library and calls. The device menus of the bottom bar, the Voice & Video page, sounds and the soundboard wait for them.
@@ -32,7 +34,7 @@ Sign-in, chat, profile pictures, server icons, stickers and GIFs worked with a r
 - `discord://` links, proxy and an update service.
 - Try the tray on KDE and GNOME panels, and the global shortcuts with a desktop that has the portal.
 - What Yapfast has and Bloodycord does not yet: the floating profile editor, custom shortcuts, marketplace previews, the search filters popover, and plugins pages. [Differences](UI_PARITY.md).
-- Color emoji inside the text field and real italics, which depend on what Blood's text engine supports.
+- Color emoji inside the text field and right-to-left text, which depend on what Blood's text engine supports.
 - Plugins, after deciding on a sandbox and permissions.
 - Remaining offline Markdown, media and forum flows.
 

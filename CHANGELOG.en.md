@@ -15,6 +15,11 @@
 - `tools/yapfast/reference.py` runs Yapfast with its own made-up people and takes captures, to compare both programs. It never uses an account.
 - The composer, the box that edits a message and "About me" take several lines: Shift+Enter adds one, long lines wrap, and the box grows up to half the window. Selection with the mouse and the keyboard, word steps, copy, cut, paste, undo and redo work in all three, and an emoji goes where the caret is. Text from an input method is shown while it is composed, but its candidate window does not follow the caret.
 - The conversation follows Yapfast: the header of a direct message with the person's activity, the welcome at its start, dividers, and the spacing between messages. The bar over a message no longer vanishes when the pointer reaches its buttons.
+- A second comparison with Yapfast, live and at two window sizes, fixed the messages: titles, quotes, lists, nested marks, real italics, dates, named links, mentions with the current name, full link cards, spoiler pictures, and Chinese, Japanese, Korean, Thai and Devanagari letters, which were blank. Replies show who and what they answer, and can stop notifying. The channel topic is in the header, and a "NEW" line marks where you left off.
+- Discord polls, which showed as empty messages, can be read and voted in. Messages that bots build from parts show their text, pictures and buttons, but only links can be pressed. You can't create or close polls yet.
+- The GIF, emoji and sticker picker follows Yapfast, and Discord's own stickers load now. Before, they never did.
+- The quick switcher lists the places you opened and those with mentions, finds by kind (`@`, `#`, `!`, `*`) and works with the arrow keys. Servers and channels have a real menu instead of sample settings. Muting there only counts on this device. With an account, "Events" and "Browse Channels" no longer show, because they only held samples.
+- Pinned messages keep their format, and notices no longer reveal spoilers. All of this was checked with unit tests and the local fake server, not with the real Discord.
 
 **License**
 

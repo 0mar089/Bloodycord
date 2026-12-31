@@ -50,6 +50,7 @@ pub fn message_menu(s: AppState, t: Chrome, mut v: ui.View<Action>) {
     let copies = option_on(s, "developer")
     let link = if linked(s) { "https://discord.com/channels/${if s.server > 0 { "${s.server}" } else { "@me" }}/${row.channel_id}/${id}" } else { "bloodycord://message/${id}" }
     let height: f32 = 20.0 + 36.0 * 4.0
+    if !s.menu_link.is_empty() { height += 36.0 * 2.0 + 17.0 }
     if reacts { height += 48.0 + 36.0 }
     if own { height += 36.0 }
     if writes { height += 36.0 }
@@ -93,6 +94,11 @@ pub fn message_menu(s: AppState, t: Chrome, mut v: ui.View<Action>) {
                         for i in 0..signs.len() { quick_react(s, id, signs[i], if digits { "${i + 1}" } else { "" }, t, mut v) }
                     }
                     action_row(mut v, "react", "Add reaction", .Emoji, "A", false, t, .Deed(.AddReaction(id)))
+                }
+                if !s.menu_link.is_empty() {
+                    action_row(mut v, "open-page", "Open Link", .External, "", false, t, .Leave(s.menu_link.clone()))
+                    action_row(mut v, "copy-page", "Copy Link", .Link, "", false, t, .Copy(s.menu_link.clone()))
+                    action_line(mut v, "line-link", t)
                 }
                 if own { action_row(mut v, "edit", "Edit message", .Edit, "E", false, t, .Edit(id)) }
                 if writes { action_row(mut v, "reply", "Reply", .Reply, "R", false, t, .Reply(id)) }
@@ -422,7 +428,9 @@ fn pins_body(s: AppState, t: Chrome, mut v: ui.View<Action>) {
                             line_text(mut v, "when", when_text(s, one.at), .Hug, t.muted, 12.0, FACE_REGULAR, 16.0)
                         }
                         let (text, files) = split_files(one.content)
-                        if !text.is_empty() { rich_text(s, mut v, "body", hidden_words(s, clip_lines(text, 8, 500)), t.ink, 15.0, 20.0) }
+                        let said = hidden_words(s, clip_lines(text, 8, 500))
+                        if is_hidden(said) { rich_text(s, mut v, "body", said, t.ink, 15.0, 20.0) }
+                        else if !text.is_empty() { v.col("body", ui.Box {}) { mut v => markdown_view(s, said, one.id, s.reveal == one.id, 320.0, t, mut v) } }
                         if !files.is_empty() { line_text(mut v, "files", std.text.join(files, ", "), .Fill, t.muted, 13.0, FACE_REGULAR, 18.0) }
                     }
                 }
@@ -471,7 +479,7 @@ pub fn forward_dialog(s: AppState, t: Chrome, mut v: ui.View<Action>) {
             v.row("quote", ui.Box { h: .Fixed(20.0), gap: 10.0, align: .Center }) { mut v =>
                 let bar = surface(mut v, t.edge, 0.0, 1.5)
                 v.rect("bar", ui.Box { w: .Fixed(3.0), h: .Fixed(20.0), style: bar })
-                let said = if row_of(s, s.selected) is .Some(row) { plain_text(row.content) } else { "" }
+                let said = if row_of(s, s.selected) is .Some(row) { bare_text(s, row.content) } else { "" }
                 line_text(mut v, "text", clip_text(said, 54), .Fill, t.dim, 15.0, FACE_REGULAR, 20.0)
             }
             let spec = field_style(mut v, t, s.deeds.note.is_empty())

@@ -102,7 +102,8 @@ pub fn area_offset(stops: AreaStops, wraps: bool, x: f32) -> u64 {
 }
 
 pub fn text_area(s: AppState, mut v: ui.View<Action>, key: str, area: Area, hint: str, width: f32, look: AreaLook, keys: AreaKeys) {
-    let font = ui.Font.sized(look.size, FACE_REGULAR)
+    let face = script_face(area_text(s, area), FACE_REGULAR)
+    let font = ui.Font.sized(look.size, face)
     let mine = s.writing.area == area
     let caret = area_caret(s, area)
     let (from, to) = area_span(s, area)
@@ -142,7 +143,7 @@ pub fn text_area(s: AppState, mut v: ui.View<Action>, key: str, area: Area, hint
                     if b > a { moved(mut v, "chosen", a, 0.0) { mut v => v.rect("fill", ui.Box { w: .Fixed(b - a), h: .Fixed(look.line), style: fill }) } }
                 }
                 if text.is_empty() { line_text(mut v, "hint", hint, .Fill, look.hint, look.size, FACE_REGULAR, look.line) }
-                else if row.to > row.from { line_text(mut v, "text", text[row.from..row.to].clone(), .Hug, look.ink, look.size, FACE_REGULAR, look.line) }
+                else if row.to > row.from { line_text(mut v, "text", text[row.from..row.to].clone(), .Hug, look.ink, look.size, face, look.line) }
                 if i == here {
                     let ink = v.style(ui.Style { bg: .Some(look.ink), blocks_input: false })
                     if !marked.is_empty() {

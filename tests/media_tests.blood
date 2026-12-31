@@ -33,7 +33,7 @@ test "emoji are found in text and custom ones survive Markdown" {
     for piece in found { if !piece.source.is_empty() { sources.push(piece.source.clone()) } }
     assert sources == ["emoji:👨‍👩‍👧", "emoji:1️⃣"]
     assert bloodycord.only_glyphs("🔥 ❤️", []) && !bloodycord.only_glyphs("ok 🔥", [])
-    assert bloodycord.plain_text("x <:cat:5>") == "x :cat:"
+    assert bloodycord.plain_text(bloodycord.AppState { servers: [], channels: [] }, "x <:cat:5>") == "x :cat:"
 }
 
 test "a square is cut from the middle" {

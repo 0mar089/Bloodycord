@@ -1,0 +1,75 @@
+/// Ported from Yapfast (yapfast-iced: polls.rs), GPL-3.0-or-later. See THIRD-PARTY-NOTICES.md.
+/// Polls of Discord: voting, the results and how long they stay open.
+namespace bloodycord
+
+const POLL_W: f32 = 480.0
+
+pub fn poll_view(s: AppState, id: i64, item: bloodycord.models.CachedMedia, room: f32, t: Chrome, mut v: ui.View<Action>) {
+    let poll = bloodycord.discord.Poll.read(item.note, item.more)
+    let ends = iso_time(poll.expiry)
+    let left = ends - s.now_ms.to_i64() / 1000
+    let closed = poll.closed || ends > 0 && left <= 0
+    let voted = false
+    let total: i64 = 0
+    let most: i64 = 0
+    for one in poll.answers { if one.mine { voted = true }; total += one.votes; most = std.num.max(most, one.votes) }
+    let looking = s.deeds.results.contains(id)
+    let results = closed || voted || looking
+    let picks: Vec<i64> = if s.deeds.poll == id { s.deeds.picks.clone() } else { [] }
+    let card = v.style(ui.Style { bg: .Some(t.panel), border: .Some(t.card_line), border_w: 1.0, radius: 8.0, pad: ui.Insets.all(16.0) })
+    v.spacer("poll-gap", .Fill, .Fixed(4.0))
+    v.col("poll", ui.Box { w: .Fixed(std.num.min(POLL_W, room)), style: card, gap: 8.0 }) { mut v =>
+        let font = ui.Font.sized(17.0, script_face(item.name, FACE_BOLD))
+        font.line_height = 22.0
+        font.trim_line_height = false
+        let question = v.style(ui.Style { color: .Some(t.ink), font })
+        v.text("question", item.name, question)
+        if !closed { line_text(mut v, "prompt", if poll.many { "Select one or more answers" } else { "Select one answer" }, .Fill, t.muted, 13.0, FACE_REGULAR, 17.0) }
+        for one in poll.answers {
+            let on = if results { one.mine } else { picks.contains(one.id) }
+            let percent = if total == 0 { 0i64 } else { (one.votes * 100 + total / 2) / total }
+            let face = v.style(ui.Style { bg: .Some(t.raised), hover_bg: .Some(if results { t.raised } else { t.selected }), radius: 8.0, clip_children: true, border: .Some(if on { t.accent } else { ui.Color.clear() }), border_w: 2.0 })
+            v.stack("answer-${one.id}", ui.Box { h: .Fixed(44.0), style: face }) { mut v =>
+                if !results { v.on_click(.Deed(.Pick(id, one.id))) }
+                v.describe_label(if results { "${one.text}: ${votes_words(one.votes)}" } else { one.text })
+                if results && percent > 0 {
+                    let fill = surface(mut v, if one.votes == most { t.mention_bg } else { ui.Color.mix_srgb(t.raised, t.ink, 0.06) }, 0.0, 8.0)
+                    let wide = std.num.min(POLL_W, room) - 34.0
+                    v.rect("share", ui.Box { w: .Fixed(wide * std.num.min(percent, 100i64).to_f32() / 100.0), h: .Fill, style: fill })
+                }
+                let inner = v.style(ui.Style { pad: ui.Insets.xy(12.0, 0.0), blocks_input: false })
+                v.row("line", ui.Box { h: .Fill, style: inner, align: .Center, gap: 10.0 }) { mut v =>
+                    if !one.emoji.is_empty() { v.row("emoji", ui.Box { w: .Hug, h: .Fixed(24.0), align: .Center }) { mut v => note_line(s, mut v, "sign", one.emoji, 60, t.ink, 18.0, 24.0) } }
+                    line_text(mut v, "text", clip_text(one.text, 56), .Fill, t.ink, 15.0, FACE_SEMIBOLD, 20.0)
+                    if results {
+                        if one.mine { icon(mut v, "mine", .Check, 16.0, t.accent) }
+                        line_text(mut v, "votes", votes_words(one.votes), .Hug, t.dim, 13.0, FACE_REGULAR, 18.0)
+                        v.row("percent", ui.Box { w: .Fixed(44.0), h: .Fixed(20.0), justify: .End }) { mut v => line_text(mut v, "text", "${percent}%", .Hug, t.ink, 15.0, FACE_BOLD, 20.0) }
+                    } else {
+                        let mark = v.style(ui.Style { bg: .Some(if on { t.accent } else { ui.Color.clear() }), border: .Some(if on { t.accent } else { t.control_line }), border_w: 2.0, radius: if poll.many { 4.0 } else { 10.0 } })
+                        v.row("mark", ui.Box { w: .Fixed(20.0), h: .Fixed(20.0), style: mark, align: .Center, justify: .Center }) { mut v => if on { icon(mut v, "check", .Check, 14.0, t.on_accent) } }
+                    }
+                }
+            }
+        }
+        v.row("foot", ui.Box { h: .Fixed(32.0), align: .Center, gap: 6.0 }) { mut v =>
+            line_text(mut v, "total", votes_words(total), .Hug, t.dim, 14.0, FACE_REGULAR, 18.0)
+            line_text(mut v, "dot", "•", .Hug, t.muted, 14.0, FACE_REGULAR, 18.0)
+            line_text(mut v, "left", if closed { "Poll closed" } else { left_words(left) }, .Fill, t.dim, 14.0, FACE_REGULAR, 18.0)
+            let free = !s.deeds.busy.contains(id)
+            if closed { () }
+            else if voted { control(mut v, "remove", "Remove Vote", .Hug, t, false, .Deed(.Vote(id, false))) }
+            else if looking { control(mut v, "back", "Back to vote", .Hug, t, false, .Deed(.Results(id))) }
+            else {
+                control(mut v, "results", "Show results", .Hug, t, false, .Deed(.Results(id)))
+                push_button(mut v, "vote", "Vote", .Primary, .Hug, 32.0, .None, free && !picks.is_empty(), t, .Deed(.Vote(id, true)))
+            }
+        }
+    }
+}
+
+fn votes_words(n: i64) -> str { if n == 1 { "1 vote" } else { "${n} votes" } }
+
+fn left_words(seconds: i64) -> str {
+    if seconds >= 86_400 { "${seconds / 86_400}d left" } else if seconds >= 3600 { "${seconds / 3600}h left" } else if seconds >= 60 { "${seconds / 60}m left" } else { "< 1m left" }
+}

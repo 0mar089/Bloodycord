@@ -78,6 +78,13 @@ pub fn prepare_local() needs { sql.Db } fails { sql.Error } {
                 CREATE TRIGGER messages_reactions AFTER DELETE ON messages BEGIN DELETE FROM reactions WHERE message_id=OLD.id; END;",
         },
     ])?
+    let _ = sql.migrate([
+        sql.Migration {
+            version: 9,
+            name: "answers_and_cards",
+            up: "ALTER TABLE media ADD COLUMN more TEXT NOT NULL DEFAULT ''; CREATE TABLE quotes(id INTEGER PRIMARY KEY, channel_id INTEGER NOT NULL, author_id INTEGER NOT NULL, content TEXT NOT NULL, pictured INTEGER NOT NULL);",
+        },
+    ])?
 }
 
 pub fn refresh_navigation(mut s: AppState) needs { sql.Db } fails { sql.Error } {
@@ -135,6 +142,8 @@ pub fn select_channel(mut s: AppState, id: i64) needs { sql.Db } fails { sql.Err
     for channel in s.channels {
         if channel.id == id {
             s.server = if channel.server_id < 0 { 0i64 } else { channel.server_id }
+            // Opened again before its messages came: the news are still the same.
+            let again = s.channel == id && s.deeds.seen != 0
             s.channel = id
             s.panel = .Chat
             s.draft = preference(s, "draft:${id}", "")
@@ -151,10 +160,12 @@ pub fn select_channel(mut s: AppState, id: i64) needs { sql.Db } fails { sql.Err
             s.uploads = []
             s.viewing = .None
             s.follow = true
+            if !again { s.deeds.seen = if linked(s) && channel_unread(s, id) { s.deeds.known.lookup(id) ?? 0 } else { 0i64 } }
             mark_read(mut s, id)?
             s.cache_start = 0
             save_pref(mut s, if bloodycord.discord.is_synced(id) { "synced_channel" } else { "channel" }, "${id}")?
             read_window(mut s, std.i64.MAX, true)?
+            find_news(mut s)?
             request_history(mut s, id)
             ask_side(mut s)
             read_channel(mut s, id)?
@@ -186,16 +197,18 @@ pub fn read_window(mut s: AppState, position: i64, invalidate: bool) needs { sql
 
 fn load_media(mut s: AppState) needs { sql.Db } fails { sql.Error } {
     s.media = Map.new()
+    s.quotes = Map.new()
     s.reactions = Map.new()
     s.pinned = Set.new()
     if s.rows.is_empty() { return }
     let channel = s.channel
     let first = s.rows[0].id
     let last = s.rows[s.rows.len() - 1].id
-    for item in sql"SELECT a.message_id,a.kind,a.name,a.note,a.url,a.page,a.w,a.h FROM media a JOIN messages m ON m.id=a.message_id WHERE m.channel_id=$channel AND a.message_id BETWEEN $first AND $last ORDER BY a.message_id,a.position".query_as<bloodycord.models.CachedMedia>()? {
+    for item in sql"SELECT a.message_id,a.kind,a.name,a.note,a.url,a.page,a.w,a.h,a.more FROM media a JOIN messages m ON m.id=a.message_id WHERE m.channel_id=$channel AND a.message_id BETWEEN $first AND $last ORDER BY a.message_id,a.position".query_as<bloodycord.models.CachedMedia>()? {
         s.media.push_entry(item.message_id, item.clone())
     }
     if !linked(s) { return }
+    for quote in sql"SELECT id,author_id,content,pictured FROM quotes WHERE channel_id=$channel".query_as<bloodycord.models.CachedQuote>()? { s.quotes.insert(quote.id, quote.clone()) }
     for item in sql"SELECT r.message_id,r.name,r.emoji_id,r.animated,r.count,r.mine FROM reactions r JOIN messages m ON m.id=r.message_id WHERE m.channel_id=$channel AND r.message_id BETWEEN $first AND $last ORDER BY r.message_id,r.rowid".query_as<bloodycord.models.CachedReaction>()? {
         s.reactions.push_entry(item.message_id, item.clone())
     }

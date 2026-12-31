@@ -8,7 +8,9 @@ pub fn overlay(s: AppState, t: Chrome, mut v: ui.View<Action>) {
         .FullProfile => full_profile(s, t, mut v)
         .Nickname => dialog(s, "Nickname for ${s.names.lookup(s.selected) ?? person_name(s, s.selected)}", 440.0, 320.0, t, mut v) { mut v => nickname_form(s, t, mut v) }
         .RailMenu => rail_menu(s, t, mut v)
-        .Switcher => search_popout(s, "Where would you like to go?", t, mut v)
+        .ServerSettings if linked(s) => server_menu(s, s.server, t, mut v)
+        .ChannelSettings if linked(s) => channel_menu(s, s.selected, t, mut v)
+        .Switcher => switcher_view(s, t, mut v)
         .Search => search_popout(s, "Search messages", t, mut v)
         .Delete => delete_dialog(s, t, mut v)
         .Pins => pins_popover(s, t, mut v)
@@ -56,6 +58,7 @@ fn panel_title(s: AppState) -> str {
         .Create => "Local ${s.create_kind}"
         .Help => "Keyboard shortcuts"
         .Browse => "Browse channels"
+        .Topic => "#${channel_name(s, s.channel)}"
         .Discovery => "Server discovery"
         .ServerSettings => "Server settings"
         .ChannelSettings => "Channel settings"
@@ -93,6 +96,7 @@ fn dialog_content(s: AppState, t: Chrome, mut v: ui.View<Action>) {
             control(mut v, "customize", "Customize shortcuts", .Hug, t, false, .Settings(.Keybinds))
         }
         .Browse => browse_channels(s, t, mut v)
+        .Topic => markdown_view(s, preference(s, "topic:${s.channel}", ""), 0, true, std.num.min(512.0, v.vp().w - 96.0), t, mut v)
         .Events => {
             heading(mut v, "name", "Night shift meetup", t)
             caption(mut v, "description", "A sample scheduled event in the local workspace.", t)
@@ -102,14 +106,15 @@ fn dialog_content(s: AppState, t: Chrome, mut v: ui.View<Action>) {
             for server in s.servers {
                 control(mut v, "discover-${server.id}", server.name, .Fill, t, false, .Server(server.id))
             }
-            control(mut v, "create-server", "Create local server", .Hug, t, true, .Create("server"))
+            if !linked(s) { control(mut v, "create-server", "Create local server", .Hug, t, true, .Create("server")) }
+            else { control(mut v, "discover-page", "Find servers on Discord…", .Hug, t, false, .Leave("https://discord.com/servers")) }
         }
         .ServerSettings => server_settings(s, t, mut v)
         .ChannelSettings => channel_settings(s, t, mut v)
         .Peek => {
             if s.results.is_empty() { caption(mut v, "empty-peek", "No cached messages.", t) }
             for row in s.results {
-                let said = hidden_words(s, clip_text(row.content, 150))
+                let said = hidden_words(s, clip_text(bare_text(s, row.content), 150))
                 line_text(mut v, "peek-${row.id}", if is_hidden(said) { said } else { "${unless_hidden(hide(s, "names", person_name(s, row.author_id)), "Someone")}  ${said}" }, .Fill, t.ink, 14.0, FACE_REGULAR, 18.0)
             }
         }
@@ -117,7 +122,7 @@ fn dialog_content(s: AppState, t: Chrome, mut v: ui.View<Action>) {
     }
 }
 
-/// Quick switcher and message search share one 500 px card.
+/// Message search, in a 500 px card.
 fn search_popout(s: AppState, hint: str, t: Chrome, mut v: ui.View<Action>) {
     let layer = v.style(ui.Style { overlay: true, fade_enter: t.motion, fade_exit: t.motion })
     v.stack("overlay", ui.Box { h: .Fill, style: layer }) { mut v =>
@@ -129,10 +134,10 @@ fn search_popout(s: AppState, hint: str, t: Chrome, mut v: ui.View<Action>) {
             v.col("dialog", ui.Box { w: .Fixed(500.0), h: .Fixed(std.num.min(400.0, v.vp().h - 48.0)), style: card, gap: 12.0 }) { mut v =>
                 let spec = field_style(mut v, t, s.query.is_empty())
                 v.field("query", hint, s.query, spec, |move text| .Query(move text))
-                if s.panel == .Search { search_filters_view(s, t, mut v) }
+                search_filters_view(s, t, mut v)
                 v.scroll("dialog-scroll", ui.Box { h: .Fill }) { mut v =>
                     v.col("dialog-content", ui.Box { gap: 2.0 }) { mut v =>
-                        if s.panel == .Search { search_results(s, t, mut v) } else { switcher(s, t, mut v) }
+                        search_results(s, t, mut v)
                     }
                 }
             }
@@ -178,7 +183,7 @@ fn search_results(s: AppState, t: Chrome, mut v: ui.View<Action>) {
     }
     for i in 0..std.num.min(s.results.len(), 16u64) {
         let row = s.results[i]
-        result_row(mut v, "result-${row.id}", .Message, hidden_words(s, clip_text(row.content, 52)),
+        result_row(mut v, "result-${row.id}", .Message, hidden_words(s, clip_text(bare_text(s, row.content), 52)),
             "${unless_hidden(hide(s, "names", person_name(s, row.author_id)), "Someone")} · ${channel_name(s, row.channel_id)}", t, .Jump(row.id))
     }
     if s.search_page > 0 || s.results.len() > 16 {
@@ -187,26 +192,6 @@ fn search_results(s: AppState, t: Chrome, mut v: ui.View<Action>) {
             if s.results.len() > 16 { control(mut v, "next", "Next", .Hug, t, false, .SearchPage(1)) }
         }
     }
-}
-
-fn switcher(s: AppState, t: Chrome, mut v: ui.View<Action>) {
-    let wanted = std.text.ascii_lower_str(s.query)
-    let shown: u64 = 0
-    for server in s.servers {
-        if shown >= 40 { break }
-        if std.text.ascii_lower_str(server.name).contains(wanted) {
-            result_row(mut v, "go-server-${server.id}", .Compass, hide(s, "servers", server.name), "", t, .Server(server.id))
-            shown += 1
-        }
-    }
-    for channel in s.channels {
-        if shown >= 40 { break }
-        if channel.channel_type != "category" && std.text.ascii_lower_str(channel.name).contains(wanted) {
-            result_row(mut v, "go-channel-${channel.id}", channel_icon(s, channel.id, channel.channel_type), channel.name, "", t, .Channel(channel.id))
-            shown += 1
-        }
-    }
-    if shown == 0 { caption(mut v, "nothing", "Nothing matches that name.", t) }
 }
 
 fn create_view(s: AppState, t: Chrome, mut v: ui.View<Action>) {

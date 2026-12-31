@@ -68,6 +68,12 @@ pub fn tile_key(item: bloodycord.models.CachedMedia) -> str {
     picture_key(resized(item.url, (w * scale).round(), (h * scale).round()), TILE_PX, true)
 }
 
+/// A few pixels of a covered picture. Drawn large they are its colors and nothing else.
+pub fn cover_key(item: bloodycord.models.CachedMedia) -> str {
+    let (w, h) = fit(item.w, item.h, 16.0, 16.0)
+    picture_key(resized(item.url, w, h), 16, false)
+}
+
 pub fn viewer_key(item: bloodycord.models.CachedMedia) -> str {
     if item.kind == "gif" { return media_key(item, PICTURE_W, PICTURE_H) }
     media_key(item, VIEWER_PX.to_f32() / 2.0, VIEWER_PX.to_f32() / 2.0)
@@ -178,7 +184,10 @@ fn add_row(mut out: Vec<str>, s: AppState, row: bloodycord.models.CachedMessage)
             let many: u64 = 0
             for item in items { if is_picture(item) { many += 1 } }
             for item in items {
-                if item.url.is_empty() || (item.note == "spoiler" && s.reveal != row.id) { continue }
+                if item.kind == "words" || item.kind == "embed" || item.kind == "card" { add_glyphs(mut out, item.note) }
+                if item.kind == "poll" { for one in bloodycord.discord.Poll.read(item.note, item.more).answers { add_note(mut out, one.emoji) } }
+                if item.url.is_empty() { continue }
+                if item.note == "spoiler" && s.reveal != row.id { if item.kind == "image" { out.push(cover_key(item)) }; continue }
                 out.push(match item.kind {
                     "sticker" => sticker_key(item.url)
                     "embed" => media_key(item, EMBED_PICTURE_W, 300.0)

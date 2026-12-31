@@ -172,6 +172,7 @@ fn change(mut s: AppState, move msg: Action, mut cmds: ui.Cmds<Action>) needs { 
             s.device = 0
             s.note_open = false
             s.query = ""
+            s.quick = 0
             s.search_page = 0
             s.picker = .Closed
             if panel == .Search { search(mut s)? }
@@ -268,7 +269,9 @@ fn change(mut s: AppState, move msg: Action, mut cmds: ui.Cmds<Action>) needs { 
         .Pick(picker) => {
             s.deeds.react_to = 0
             s.picker = if s.picker == picker { .Closed } else { picker }
+            if s.picker != .Closed { cmds.focus(ui.key("root").child("picker-layer").child("picker-place").child("picker").child("picker-head").child("picker-filter")) }
             s.picker_filter = ""
+            s.picker_over = ""
             s.picker_top = 0.0
             if picker == .Gif && linked(s) { search_gifs(mut s, "") }
             if picker == .Sticker && linked(s) && s.online && !s.stickers_asked {
@@ -294,6 +297,7 @@ fn change(mut s: AppState, move msg: Action, mut cmds: ui.Cmds<Action>) needs { 
             tell_typing(mut s)
             note_recent(mut s, token)?
         }
+        .PickerOver(source, inside) => if inside { s.picker_over = move source } else if s.picker_over == source { s.picker_over = "" }
         .PickerJump(section) => s.picker_jump = .Some(section)
         .SendGif(place) => send_gif(mut s, place)
         .GifSearch(query) => {
@@ -327,6 +331,7 @@ fn change(mut s: AppState, move msg: Action, mut cmds: ui.Cmds<Action>) needs { 
         .Query(text) => {
             s.query = move text
             s.search_page = 0
+            s.quick = 0
             if s.panel == .Search { search(mut s)? }
         }
         .SearchPage(delta) => {
@@ -334,9 +339,12 @@ fn change(mut s: AppState, move msg: Action, mut cmds: ui.Cmds<Action>) needs { 
             search(mut s)?
         }
         .SortSearch => { s.search_oldest = !s.search_oldest; search(mut s)? }
-        .Menu(id) => { s.selected = id; s.input = message_text(id)?; s.panel = .Menu }
+        .LinkMenu(id, page) => { s.selected = id; s.input = message_text(id)?; s.menu_link = page.clone(); s.panel = .Menu }
+        .Menu(id) => { s.menu_link = ""; s.selected = id; s.input = message_text(id)?; s.panel = .Menu }
+        .Reply(-1) => s.reply_ping = !s.reply_ping
         .Reply(id) => {
             s.reply = id
+            s.reply_ping = option_on(s, "reply_ping")
             s.reply_text = if id == 0 { "" } else { message_text(id)? }
             s.edit = 0
             s.panel = .Chat
@@ -507,7 +515,7 @@ fn change(mut s: AppState, move msg: Action, mut cmds: ui.Cmds<Action>) needs { 
         }
         .FlushEffects | .Quit | .CloseWindow | .Minimize | .Maximize => {}
         .OpenPage(_) => ()
-        .Copy(_) => { if s.panel == .Menu { s.panel = .Chat } }
+        .Copy(_) => if s.panel == .Menu || s.panel == .PersonMenu || s.panel == .RailMenu || s.panel == .ServerSettings || s.panel == .ChannelSettings { s.panel = s.under }
         .ReadServer(id) => {
             s.panel = if s.channel == 0 { .Friends } else { .Chat }
             let channels: Vec<i64> = []
@@ -515,6 +523,26 @@ fn change(mut s: AppState, move msg: Action, mut cmds: ui.Cmds<Action>) needs { 
             for channel in channels { mark_read(mut s, channel)?; read_channel(mut s, channel)? }
             save_pref(mut s, "unread_server:${id}", "0")?
             if s.server == id { s.unread = 0 }
+        }
+        .QuickStep(down) => {
+            let (list, _split) = spots(s)
+            if !list.is_empty() { s.quick = (std.num.min(s.quick, list.len() - 1) + (if down { 1u64 } else { list.len() - 1 })) % list.len() }
+        }
+        .QuickGo => {
+            let (list, _split) = spots(s)
+            if list.is_empty() { return }
+            let one = list[std.num.min(s.quick, list.len() - 1)]
+            update(mut s, if one.kind == "server" { .Server(one.id) } else { .Channel(one.id) }, mut cmds)?
+        }
+        .Quiet(key, on) => { save_pref(mut s, key, if on { "1" } else { "0" })?; s.panel = s.under }
+        .ReadChannel(id) => { mark_read(mut s, id)?; read_channel(mut s, id)?; if s.channel == id { s.unread = 0 }; s.panel = s.under }
+        .ViewServer(id) => {
+            s.panel = s.under
+            for server in s.servers {
+                if server.id != id { continue }
+                s.media.insert(FACE_SHOWN, [bloodycord.models.CachedMedia { message_id: FACE_SHOWN, kind: "image", name: server.name.clone(), note: "", url: server.icon_url.clone(), page: "", w: 0, h: 0 }])
+                s.viewing = .Some((FACE_SHOWN, 0))
+            }
         }
         .RailMenu(id) => { s.selected = id; s.panel = .RailMenu }
         .ToggleFolder => s.folder_open = !s.folder_open

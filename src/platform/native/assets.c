@@ -22,6 +22,9 @@ static const unsigned char bold[] = {
 static const unsigned char italic[] = {
 #embed "../../../assets/fonts/DMSans-Italic.ttf"
 };
+static const unsigned char bold_italic[] = {
+#embed "../../../assets/fonts/DMSans-BoldItalic.ttf"
+};
 static const unsigned char icons[] = {
 #embed "../../../assets/fonts/BloodycordIcons.ttf"
 };
@@ -91,6 +94,7 @@ uint32_t bloodycord_font_path(uint32_t which, uint8_t *out, size_t cap) {
         { style_mainframe, sizeof style_mainframe },
         { style_headbang, sizeof style_headbang },
         { style_journal, sizeof style_journal },
+        { bold_italic, sizeof bold_italic },
     };
     enum { COUNT = sizeof fonts / sizeof *fonts };
     static int files[COUNT];
@@ -112,7 +116,7 @@ uint32_t bloodycord_font_path(uint32_t which, uint8_t *out, size_t cap) {
 int64_t bloodycord_utc_offset(void) { return 0; }
 
 uint32_t bloodycord_font_path(uint32_t which, uint8_t *out, size_t cap) {
-    (void)which; (void)out; (void)cap; (void)regular; (void)medium; (void)semibold; (void)bold; (void)italic; (void)icons;
+    (void)which; (void)out; (void)cap; (void)regular; (void)medium; (void)semibold; (void)bold; (void)italic; (void)bold_italic; (void)icons;
     (void)style_sakura; (void)style_jellybean; (void)style_modern; (void)style_medieval; (void)style_8bit; (void)style_vampyre; (void)style_tempo; (void)style_monkeybars; (void)style_mainframe; (void)style_headbang; (void)style_journal;
     return 0;
 }

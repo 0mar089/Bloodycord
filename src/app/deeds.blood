@@ -7,10 +7,16 @@ pub struct Deeds {
     pub access: Map<i64, bloodycord.discord.Access> = Map.new(),
     /// Messages that wait for Discord.
     pub busy: Map<i64, bool> = Map.new(),
+    /// The last message that was read when the open channel was opened with news, or 0.
+    pub seen: i64 = 0,
     /// Text of the message that is being edited, and why the last try failed.
     pub text: str = "",
     pub before: str = "",
     pub error: str = "",
+    /// The poll where the reader is choosing, and what is chosen. `results` are the ones open without a vote.
+    pub poll: i64 = 0,
+    pub picks: Vec<i64> = [],
+    pub results: Set<i64> = Set.new(),
     /// The message that the emoji picker reacts to, or 0.
     pub react_to: i64 = 0,
     /// Pinned messages of one channel.
@@ -36,7 +42,7 @@ pub struct Deeds {
 
 pub struct Pinned { pub id: i64, pub author: i64, pub content: str, pub at: i64 }
 
-pub enum DeedAct { Text(str), Save, Cancel, AddReaction(i64), Erase(i64), Find(str), Choose(i64), Note(str), Send, PinsAgain, EditEmoji }
+pub enum DeedAct { Text(str), Save, Cancel, AddReaction(i64), Erase(i64), Find(str), Choose(i64), Note(str), Send, PinsAgain, EditEmoji, Pick(i64, i64), Results(i64), Vote(i64, bool) }
 
 /// In place of a message, for the emoji that go into the text being edited.
 pub const IN_EDIT: i64 = -1
@@ -333,6 +339,21 @@ pub fn change_deeds(mut s: AppState, move act: DeedAct) needs { sql.Db } fails {
         .Note(text) => s.deeds.note = move text
         .Send => send_forward(mut s)?
         .PinsAgain => open_pins(mut s)?
+        .Pick(id, answer) => {
+            if s.deeds.poll != id { s.deeds.poll = id; s.deeds.picks = [] }
+            let kept: Vec<i64> = []
+            let many = false
+            for item in s.media.lookup(id) ?? [] { if item.kind == "poll" { many = bloodycord.discord.Poll.read(item.note, item.more).many } }
+            for one in s.deeds.picks { if many && one != answer { kept.push(one) } }
+            if !s.deeds.picks.contains(answer) { kept.push(answer) }
+            s.deeds.picks = kept
+        }
+        .Results(id) => { let _ = if s.deeds.results.contains(id) { s.deeds.results.remove(id) } else { s.deeds.results.insert(id) } }
+        .Vote(id, votes) => {
+            if !start_deed(mut s, id) { return }
+            let _ = s.deeds.results.remove(id)
+            s.outbox.push(.Social(.Vote { channel: s.channel, id, answers: if votes { s.deeds.picks.clone() } else { [] } }))
+        }
     }
 }
 
@@ -363,6 +384,16 @@ fn deed_done(mut s: AppState, ask: bloodycord.social.Ask) needs { sql.Db } fails
             load_media(mut s)?
             s.revisions += 1
         }
+        .Vote { id, answers, .. } => {
+            s.deeds.busy.remove(id)
+            s.deeds.picks = []
+            for item in s.media.lookup(id) ?? [] {
+                if item.kind != "poll" { continue }
+                for one in bloodycord.discord.Poll.read(item.note, item.more).answers {
+                    if one.mine != answers.contains(one.id) { apply_event(mut s, .PollVoted { message: id, who: s.me, answer: one.id, added: !one.mine })? }
+                }
+            }
+        }
         .Forward { to, .. } => forwarded(mut s, to, true)
         .Read(list) => for (channel, id) in list { s.deeds.known.insert(channel, id) }
         _ => ()
@@ -374,6 +405,7 @@ fn deed_failed(mut s: AppState, ask: bloodycord.social.Ask, reason: str) {
         .EditMessage { id, .. } => { s.deeds.busy.remove(id); if s.edit == id { s.deeds.error = reason.clone() } else { s.info = "The message was not edited. ${reason}" } }
         .DeleteMessage { id, .. } => { s.deeds.busy.remove(id); s.info = "The message was not deleted. ${reason}" }
         .React { id, .. } => { s.deeds.busy.remove(id); s.info = "The reaction did not change. ${reason}" }
+        .Vote { id, .. } => { s.deeds.busy.remove(id); s.info = "Your vote did not change. ${reason}" }
         .Pin { id, .. } => { s.deeds.busy.remove(id); s.info = "The pin did not change. ${reason}" }
         .Pins(channel) => if channel == s.deeds.pins_of { s.deeds.pins_busy = false; s.deeds.pins_error = reason.clone() }
         .Forward { to, .. } => { s.deeds.error = "Not forwarded to ${channel_name(s, to)}. ${reason}"; forwarded(mut s, to, false) }
@@ -409,6 +441,13 @@ pub fn flush_reads(mut s: AppState, now: u64) {
     s.deeds.reads = later
     s.deeds.due = now + READ_DELAY_NS
     if !list.is_empty() { s.outbox.push(.Social(.Read(list))) }
+}
+
+/// Puts the "new" line over the first message of someone else that was not read when the channel was opened.
+pub fn find_news(mut s: AppState) needs { sql.Db } fails { sql.Error } {
+    let (channel, seen, me) = (s.channel, s.deeds.seen, s.me)
+    if seen == 0 || s.deeds.held == channel { return }
+    s.unread = sql"SELECT min(id) FROM messages WHERE channel_id=$channel AND id>$seen AND author_id<>$me AND author_id<>1".scalar_opt<i64>() catch { _ => .None } ?? 0
 }
 
 /// The channel counts as unread from this message on, here and on Discord.
@@ -475,5 +514,9 @@ fn apply_readings(mut s: AppState, list: Vec<bloodycord.discord.Reading>) needs 
         }?
         s.prefs = sql"SELECT key,value FROM ui_preferences ORDER BY key".query_as<Preference>()?
     }
-    if s.channel != 0 && s.panel == .Chat && s.follow { mark_read(mut s, s.channel)?; note_read(mut s)? }
+    if s.channel != 0 && s.panel == .Chat && s.follow {
+        if channel_unread(s, s.channel) { s.deeds.seen = s.deeds.known.lookup(s.channel) ?? 0 }
+        mark_read(mut s, s.channel)?
+        note_read(mut s)?
+    }
 }

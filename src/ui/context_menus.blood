@@ -41,6 +41,7 @@ pub fn rail_menu(s: AppState, t: Chrome, mut v: ui.View<Action>) {
         }
         return
     }
+    if linked(s) { server_menu(s, id, t, mut v); return }
     context_menu(s, 90.0, t, mut v) { mut v =>
         menu_item(mut v, "read", "Mark As Read", .Check, false, t, .ReadServer(id))
         if enabled(s, "folder-member:${id}") {
@@ -48,5 +49,37 @@ pub fn rail_menu(s: AppState, t: Chrome, mut v: ui.View<Action>) {
         } else {
             menu_item(mut v, "folder-server", "Move To Folder", .Folder, false, t, .MoveToFolder(id))
         }
+    }
+}
+
+/// What an account can do with a server from here. Muting only counts in Bloodycord.
+fn server_menu(s: AppState, id: i64, t: Chrome, mut v: ui.View<Action>) {
+    let muted = enabled(s, "mute:${id}")
+    let copies = option_on(s, "developer")
+    let pictured = false
+    for server in s.servers { if server.id == id && !server.icon_url.is_empty() { pictured = true } }
+    context_menu(s, 198.0 + (if pictured { 36.0 } else { 0.0 }) + (if copies { 45.0 } else { 0.0 }), t, mut v) { mut v =>
+        menu_item(mut v, "read", "Mark as read", .Check, false, t, .ReadServer(id))
+        menu_line(mut v, "line-a", t)
+        menu_item(mut v, "mute", if muted { "Unmute server" } else { "Mute server" }, if muted { .Bell } else { .BellOff }, false, t, .Quiet("mute:${id}", !muted))
+        if enabled(s, "folder-member:${id}") { menu_item(mut v, "folder", "Leave Folder", .Folder, false, t, .Pref("folder-member:${id}", "0")) }
+        else { menu_item(mut v, "folder", "Move To Folder", .Folder, false, t, .MoveToFolder(id)) }
+        menu_item(mut v, "fold", if s.sidebar_folded { "Keep the channel list open" } else { "Fold the channel list" }, .List, false, t, .ToggleSidebar)
+        if pictured { menu_item(mut v, "icon", "View Server Icon", .Image, false, t, .ViewServer(id)) }
+        if copies { menu_line(mut v, "line-b", t); menu_item(mut v, "copy-id", "Copy server ID", .IdCard, false, t, .Copy("${id}")) }
+    }
+}
+
+fn channel_menu(s: AppState, id: i64, t: Chrome, mut v: ui.View<Action>) {
+    let muted = enabled(s, "mute_channel:${id}")
+    let copies = option_on(s, "developer")
+    let server = server_of(s, id)
+    let link = "https://discord.com/channels/${if server < 0 { "@me" } else { "${server}" }}/${id}"
+    context_menu(s, 162.0 + (if copies { 45.0 } else { 0.0 }), t, mut v) { mut v =>
+        menu_item(mut v, "read", "Mark as read", .Check, false, t, .ReadChannel(id))
+        menu_line(mut v, "line-a", t)
+        menu_item(mut v, "mute", if server < 0 { if muted { "Unmute conversation" } else { "Mute conversation" } } else if muted { "Unmute channel" } else { "Mute channel" }, if muted { .Bell } else { .BellOff }, false, t, .Quiet("mute_channel:${id}", !muted))
+        menu_item(mut v, "copy-link", "Copy link", .Link, false, t, .Copy(link.clone()))
+        if copies { menu_line(mut v, "line-b", t); menu_item(mut v, "copy-id", "Copy channel ID", .IdCard, false, t, .Copy("${id}")) }
     }
 }

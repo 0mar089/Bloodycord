@@ -264,6 +264,8 @@ fn show_account(mut win: ui.Window, mut shelf: Shelf, folder: str, first: bool, 
             let _ = win.present(mut scene, frame, active)
             if frame != ui.engine.FrameKind.Idle && !same {
                 let settled = settle_scroll(mut scene, mut app.state, mut memo) catch { _ => false }
+                let near = app.state.unread != 0 && row_visible(scene, app.state.unread)
+                if near != app.state.unread_near { app.state.unread_near = near; settled = true }
                 if settle_picker(mut scene, mut app.state) { settled = true }
                 stock(mut win, mut app.state, mut shelf, jobs)
                 cast(scene, app.state, mut shelf, pointer_x, pointer_y)
@@ -297,8 +299,12 @@ fn show_account(mut win: ui.Window, mut shelf: Shelf, folder: str, first: bool, 
             }
             if event.kind == ui.engine.EV_DOWN && event.t_ns >= press {
                 press = event.t_ns
-                app.state.press_x = event.a.to_f32() / 16.0
-                app.state.press_y = event.b.to_f32() / 16.0
+                // An open menu stays where it was opened.
+                let held = match app.state.panel { .Menu | .PersonMenu | .RailMenu | .ServerSettings | .ChannelSettings | .Pins => true, _ => false }
+                if !held {
+                    app.state.press_x = event.a.to_f32() / 16.0
+                    app.state.press_y = event.b.to_f32() / 16.0
+                }
             }
         }
         if touched { used_at = std.perf.now_ns() }
@@ -366,7 +372,6 @@ fn show_account(mut win: ui.Window, mut shelf: Shelf, folder: str, first: bool, 
                 if action is .Copy(value) {
                     app.state.account = false
                     if win.clipboard_write(value) { app.state.info = "Copied to clipboard." }
-                    continue
                 }
                 if action is .Themes(.Paste) { ui.dispatch(mut scene, mut app, .Themes(.Pasted(win.clipboard_read() ?? ""))); continue }
                 if action is .Themes(.CopyFile) {

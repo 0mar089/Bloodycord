@@ -11,7 +11,7 @@ pub fn chat(s: AppState, t: Chrome, mut v: ui.View<Action>) {
             v.col("conversation", ui.Box { h: .Fill }) { mut v =>
                 if channel_kind(s, s.channel) == "voice" { voice_stage(s, t, mut v) }
                 else {
-                    if s.unread != 0 { unread_bar(s, t, mut v) }
+                    if s.unread != 0 && !s.unread_near { unread_bar(s, t, mut v) }
                     message_window(s, t, mut v)
                     composer(s, t, mut v)
                 }
@@ -85,7 +85,11 @@ pub fn workspace_header(s: AppState, t: Chrome, mut v: ui.View<Action>) {
         } else if !topic.is_empty() {
             let dot = surface(mut v, t.muted, 0.0, 2.0)
             v.rect("dot", ui.Box { w: .Fixed(4.0), h: .Fixed(4.0), style: dot })
-            line_text(mut v, "topic", clip_text(topic, 60), .Fill, t.muted, 14.0, FACE_REGULAR, 18.0)
+            v.row("topic-place", ui.Box { h: .Fixed(24.0), align: .Center }) { mut v =>
+                v.on_click(.Open(.Topic))
+                v.describe_label("Show the whole topic")
+                note_line(s, mut v, "topic", unmarked(s, topic), 100, t.muted, 14.0, 18.0)
+            }
         } else { v.space() }
         v.row("tools", ui.Box { w: .Hug, align: .Center, gap: 10.0 }) { mut v =>
             icon_button(mut v, "pins", .Pin, 20.0, "Pinned messages", t, s.panel == .Pins, .Open(.Pins))
@@ -333,19 +337,29 @@ fn no_faces(s: AppState) -> bool { enabled(s, "hide_avatars") || enabled(s, "com
 
 pub fn message_row(s: AppState, msg: bloodycord.models.CachedMessage, first: bool, above: f32, below: f32, t: Chrome, mut v: ui.View<Action>) {
     let id = msg.id
-    let mentioned = msg.content.contains("@${person_name(s, 1)}")
-    let bg = if s.highlight == id { ui.Color.mix_srgb(t.base, t.accent, 0.15) } else if mentioned { t.mention } else if s.edit == id { t.message_hover } else { ui.Color.clear() }
+    let mentioned = calls_me(s, msg.content)
+    let bg = if s.highlight == id { ui.Color.mix_srgb(t.base, t.accent, 0.15) } else if mentioned { t.mention } else if s.edit == id || s.hovered_message == id { t.message_hover } else { ui.Color.clear() }
     let hot = s.hovered_message == id
     let line = v.style(ui.Style {
         bg: .Some(bg), hover_bg: .Some(if mentioned { t.mention } else { t.message_hover }),
         pad: ui.Insets { left: 16.0, top: above, right: end_room(s, v.vp().w), bottom: below },
     })
+    let edge = v.style(ui.Style { bg: .Some(rgb(bloodycord.tokens.MENTIONED_ROW)), blocks_input: false })
     let hide_avatars = no_faces(s)
+    // What sits on the row takes its ground for its own washes.
+    let t = t
+    t.base = if mentioned { t.mention } else if bg == ui.Color.clear() { t.base } else { bg }
+    let answers = preference(s, "reply:${id}", "0") != "0"
     v.stack("message-${id}", ui.Box {}) { mut v =>
         v.row("line", ui.Box { gap: 16.0, style: line }) { mut v =>
             v.on_right_click(.Menu(id))
             if !hide_avatars {
-                if first { status_avatar(s, mut v, "avatar", person_name(s, msg.author_id), bloodycord.tokens.AVATAR_CHAT, "", t.base, t, msg.author_id, "group-${id}") }
+                if first && answers {
+                    v.col("avatar-place", ui.Box { w: .Fixed(40.0) }) { mut v =>
+                        v.stack("spine", ui.Box { w: .Fixed(40.0), h: .Fixed(24.0) }) { mut v => reply_spine(t, mut v) }
+                        status_avatar(s, mut v, "avatar", person_name(s, msg.author_id), bloodycord.tokens.AVATAR_CHAT, "", t.base, t, msg.author_id, "group-${id}")
+                    }
+                } else if first { status_avatar(s, mut v, "avatar", person_name(s, msg.author_id), bloodycord.tokens.AVATAR_CHAT, "", t.base, t, msg.author_id, "group-${id}") }
                 else {
                     v.row("gutter", ui.Box { w: .Fixed(40.0), h: .Fixed(19.5), align: .Center, justify: .Center }) { mut v =>
                         if hot { line_text(mut v, "time", clock_text(s, msg.timestamp), .Hug, t.muted, 10.0, FACE_REGULAR, 19.5) }
@@ -354,6 +368,7 @@ pub fn message_row(s: AppState, msg: bloodycord.models.CachedMessage, first: boo
             }
             v.col("text", ui.Box {}) { mut v => message_body(s, msg, first, t, mut v) }
         }
+        if mentioned { v.rect("edge", ui.Box { w: .Fixed(2.0), h: .Fill, style: edge }) }
         if hot { hover_bar(s, id, t, mut v) }
     }
     v.on_input_masked(ui.InputMask.of(.Move).with(.Leave), |move ev| {
@@ -369,20 +384,24 @@ fn message_body(s: AppState, msg: bloodycord.models.CachedMessage, first: bool, 
     let id = msg.id
     let reply = std.num.parse_i64(preference(s, "reply:${id}", "0")) catch { _ => 0i64 }
     if reply != 0 {
-        let quiet = v.style(ui.Style { bg: .Some(ui.Color.clear()) })
-        v.row("reply", ui.Box { h: .Fixed(22.0), style: quiet, align: .Center, gap: 4.0 }) { mut v =>
-            v.on_click(.Jump(reply))
-            v.describe_label("Jump to the original message")
-            reply_spine(t, mut v)
-            line_text(mut v, "source", hide(s, "messages", reply_source(s, reply)), .Fill, t.dim, 14.0, FACE_REGULAR, 18.0)
-        }
+        reply_line(s, reply, t, mut v)
     }
     if first {
         v.row("byline", ui.Box { h: .Fixed(bloodycord.tokens.LINE_LIST + 2.0), gap: 8.0 }) { mut v =>
-            line_text(mut v, "author", hide_row(s, "names", person_name(s, msg.author_id), s.hovered_message == id), .Hug, name_color(s, msg.author_id, t.ink), t.size, name_face(s, msg.author_id, person_name(s, msg.author_id), FACE_MEDIUM), 20.0)
-            v.row("tag-place", ui.Box { w: .Hug, h: .Fixed(20.0), align: .Center, gap: 8.0 }) { mut v => tag_chip(s, mut v, msg.author_id, 11.5, 16.0, t); if worn(s, msg.author_id).bot { app_tag(mut v) } }
+            let name = person_name(s, msg.author_id)
+            let ink = name_color(s, msg.author_id, t.ink)
+            let lit = v.hover_within(v.scope_id().child("author"))
+            v.row("author", ui.Box { w: .Hug, h: .Fixed(20.0) }) { mut v =>
+                v.on_click(.Profile(msg.author_id))
+                v.on_right_click(.People(.Menu(msg.author_id)))
+                v.describe_label("Open the profile of ${unless_hidden(hide(s, "names", name), "this person")}")
+                line_text(mut v, "name", hide_row(s, "names", name, s.hovered_message == id), .Hug, ink, t.size, name_face(s, msg.author_id, name, FACE_MEDIUM), 20.0)
+                if lit { let w = v.measure_text(name, ui.Font.sized(t.size, name_face(s, msg.author_id, name, FACE_MEDIUM))); let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(0.0, 17.0, w, 1.0), fill: ink }) }
+            }
+            if !worn(s, msg.author_id).tag.is_empty() || worn(s, msg.author_id).bot {
+                v.row("tag-place", ui.Box { w: .Hug, h: .Fixed(20.0), align: .Center, gap: 8.0 }) { mut v => tag_chip(s, mut v, msg.author_id, 11.5, 16.0, t); if worn(s, msg.author_id).bot { app_tag(mut v) } }
+            }
             line_text(mut v, "timestamp", when_text(s, msg.timestamp), .Hug, t.muted, 12.0, FACE_REGULAR, 20.0)
-            if is_pinned(s, id) { v.row("pin-place", ui.Box { w: .Hug, h: .Fixed(20.0), align: .Center }) { mut v => icon(mut v, "pin", .Pin, 12.0, t.muted) } }
         }
     }
     if preference(s, "forward:${id}", "0") != "0" {
@@ -416,7 +435,7 @@ fn covered_message(s: AppState, said: str, id: i64, t: Chrome, mut v: ui.View<Ac
     let (text, files) = split_files(said[1..said.len()].clone())
     let line = t.size * 1.375
     if !text.is_empty() {
-        let shown = "${said[0..1]}${plain_text(text)}"
+        let shown = "${said[0..1]}${plain_text(s, text)}"
         veil(mut v, "covered", shown, .Fill, t.ink, t.size, line, words_width(s, v.vp().w), true) { mut v, plain => body_text(mut v, "plain", plain, t.ink, t.size, line) }
         v.on_right_click(.Menu(id))
     }
@@ -453,16 +472,43 @@ fn shown_media(s: AppState, id: i64) -> Vec<bloodycord.models.CachedMedia> {
 }
 
 /// The elbow that runs from the avatar to the message being answered.
+/// From over the avatar to the words that the message answers, with a rounded corner.
 fn reply_spine(t: Chrome, mut v: ui.View<Action>) {
-    v.stack("spine", ui.Box { w: .Fixed(0.0), h: .Fixed(22.0) }) { mut v =>
-        let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(-36.0, 10.0, 32.0, 2.0), fill: t.spine, radius: 1.0 })
-        let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(-36.0, 10.0, 2.0, 12.0), fill: t.spine, radius: 1.0 })
+    let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(26.0, 10.0, 27.0, 2.0), fill: t.spine })
+    let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(20.0, 16.0, 2.0, 7.0), fill: t.spine })
+    for i in 0..13u64 {
+        let turn = i.to_f32() / 12.0 * 1.5708
+        let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(26.0 - 5.0 * turn.cos(), 16.0 - 5.0 * turn.sin(), 2.0, 2.0), fill: t.spine, radius: 1.0 })
     }
 }
 
-fn reply_source(s: AppState, id: i64) -> str {
-    for row in s.rows { if row.id == id { return "${unless_hidden(hide(s, "names", person_name(s, row.author_id)), "Someone")}: ${clip_text(plain_text(row.content), 60)}" } }
-    "an earlier message"
+/// The message that this one answers: who wrote it and how it starts.
+fn reply_line(s: AppState, reply: i64, t: Chrome, mut v: ui.View<Action>) {
+    let quiet = v.style(ui.Style { bg: .Some(ui.Color.clear()) })
+    v.row("reply", ui.Box { h: .Fixed(22.0), style: quiet, align: .Center, gap: 6.0 }) { mut v =>
+        let .Some((author, content, pictured)) = answered(s, reply) else {
+            line_text(mut v, "source", "Original message was deleted", .Fill, t.dim, 13.0, FACE_REGULAR, 18.0)
+            return
+        }
+        v.on_click(.Jump(reply))
+        v.describe_label("Jump to the original message")
+        let name = person_name(s, author)
+        plain_avatar(s, mut v, "face", name, face_picture(s, person_avatar(s, author), FACE_PX), 16.0, "", t.base, t, author)
+        line_text(mut v, "name", if is_hidden(hide(s, "names", name)) { hide(s, "names", name) } else { "@${clip_text(name, 32)}" }, .Hug, name_color(s, author, t.dim), 14.0, FACE_MEDIUM, 18.0)
+        if pictured { icon(mut v, "picture", .Image, 16.0, t.dim) }
+        let (text, files) = split_files(content)
+        let shown = clip_text(text, 120)
+        if shown.is_empty() { shown = if !files.is_empty() { files[0].clone() } else if pictured { "Click to see attachment" } else { "" } }
+        let covered = hide(s, "messages", plain_text(s, shown))
+        if is_hidden(covered) { line_text(mut v, "source", covered, .Fill, t.ink, 13.0, FACE_REGULAR, 18.0) }
+        else { note_line(s, mut v, "source", unmarked(s, shown), 120, t.ink, 13.0, 18.0) }
+    }
+}
+
+/// The author and words of a message that another one answers, and whether it has pictures.
+fn answered(s: AppState, id: i64) -> Option<(i64, str, bool)> {
+    for row in s.rows { if row.id == id { return .Some((row.author_id, row.content.clone(), !shown_media(s, id).is_empty())) } }
+    if s.quotes.lookup(id) is .Some(quote) { .Some((quote.author_id, quote.content.clone(), quote.pictured != 0)) } else { .None }
 }
 
 /// Separates `[file: name]`, `[sticker: name]` and `[attachment: name]` markers from the message text.

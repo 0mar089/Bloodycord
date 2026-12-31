@@ -27,6 +27,7 @@ pub struct AppState {
     pub avatars: Map<i64, str> = Map.new(),
     /// Pictures and files of the loaded rows, by message.
     pub media: Map<i64, Vec<bloodycord.models.CachedMedia>> = Map.new(),
+    pub quotes: Map<i64, bloodycord.models.CachedQuote> = Map.new(),
     /// Reactions of the loaded rows, by message, and which of them are pinned on Discord.
     pub reactions: Map<i64, Vec<bloodycord.models.CachedReaction>> = Map.new(),
     pub pinned: Set<i64> = Set.new(),
@@ -42,12 +43,22 @@ pub struct AppState {
     pub pictures: Map<str, Picture> = Map.new(),
     /// Open picture: message and place in its media.
     /// A page that waits for a yes before it opens, or empty.
+    /// Whether the reply being written notifies its author.
+    pub reply_ping: bool = true,
     pub leaving: str = "",
+    /// The link under the pointer when the menu of a message opened, or empty.
+    pub menu_link: str = "",
     pub viewing: Option<(i64, u64)> = .None,
     /// Set while the file dialog should open.
     pub choose: bool = false,
     /// Scroll offset of the picker, and the section to go to.
     pub picker_top: f32 = 0.0,
+    /// The chosen row of the quick switcher.
+    pub quick: u64 = 0,
+    /// Whether the first unread message is on screen.
+    pub unread_near: bool = false,
+    /// The picture under the pointer.
+    pub picker_over: str = "",
     pub picker_jump: Option<u64> = .None,
     /// Usernames, by person.
     pub handles: Map<i64, str> = Map.new(),
@@ -128,7 +139,7 @@ pub struct AppState {
     pub hovered_message: i64 = 0,
     pub stage: Stage = Stage {},
     pub highlight: i64 = 0,
-    pub friend_tab: u64 = 0,
+    pub friend_tab: u64 = 1,
     pub voice: i64 = 0,
     pub profile: i64 = 100,
     pub history: Vec<i64> = [],

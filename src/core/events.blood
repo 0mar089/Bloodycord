@@ -1,7 +1,7 @@
 namespace bloodycord
 
 @derive(Copy, Eq)
-pub enum Panel { Chat, Friends, Settings, Search, Pins, Inbox, Switcher, Profile, Menu, Delete, Create, Help, Browse, Events, Discovery, ServerSettings, ChannelSettings, RailMenu, Peek, PersonMenu, Nickname, FullProfile }
+pub enum Panel { Chat, Friends, Settings, Search, Pins, Inbox, Switcher, Profile, Menu, Delete, Create, Help, Browse, Events, Discovery, ServerSettings, ChannelSettings, RailMenu, Peek, PersonMenu, Nickname, FullProfile, Topic }
 
 @derive(Copy, Eq)
 pub enum Picker { Closed, Emoji, Gif, Sticker }
@@ -11,8 +11,8 @@ pub enum Action {
     ToggleSidebar, SidebarHover(bool), SidebarHoverElapsed(u64, bool), MessageHover(i64, bool), Point(str, bool),
     Area(Area, AreaAct), AreaClip(Area, bool), AreaPaste(Area),
     Draft(str), Insert(str), Send, Page(i64), Jump(i64), Present, LoadOlder, OpenDm(i64), Members, MemberFilterToggle, MemberFilter(str),
-    Pick(Picker), PickerFilter(str), PickEmoji(str), PickerJump(u64), SendSticker(i64), SendGif(u64), GifSearch(str), Attach, Unattach(u64), ViewPicture(i64, u64), ViewFace(i64), Leave(str), StayHere, PressActivity(i64, u64, u64), ComposerTools, Preview, Query(str), SearchPage(i64), SortSearch,
-    Menu(i64), Reply(i64), Edit(i64), Pin(i64), Delete(i64), Forward(i64), React(i64, str), Deed(DeedAct), Reveal(i64), Expand(i64), Unread(i64),
+    Pick(Picker), PickerFilter(str), PickEmoji(str), PickerJump(u64), QuickStep(bool), QuickGo, Quiet(str, bool), ReadChannel(i64), ViewServer(i64), PickerOver(str, bool), SendSticker(i64), SendGif(u64), GifSearch(str), Attach, Unattach(u64), ViewPicture(i64, u64), ViewFace(i64), Leave(str), StayHere, PressActivity(i64, u64, u64), ComposerTools, Preview, Query(str), SearchPage(i64), SortSearch,
+    Menu(i64), LinkMenu(i64, str), Reply(i64), Edit(i64), Pin(i64), Delete(i64), Forward(i64), React(i64, str), Deed(DeedAct), Reveal(i64), Expand(i64), Unread(i64),
     Profile(i64), FriendTab(u64), Settings(Section), FullProfile(i64, Tab), Reconnect, Device(u64),
     People(PeopleAct), Person(ProfileAct), Editor(EditAct), Options(OptionAct),
     Pref(str, str), Themes(ThemeAct), RestoreTheme,

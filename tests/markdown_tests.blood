@@ -1,13 +1,42 @@
 namespace bloodycord
 
 test "markdown classifies runs without splitting Unicode" {
-    let parts = markdown("**luz** ||áé|| @Omar `local`")
-    assert parts[0].mark == .Bold && parts[0].text == "luz"
-    assert parts[2].mark == .Spoiler && parts[2].text == "áé"
-    assert parts[4].mark == .Mention && parts[4].text == "@Omar"
-    assert parts[6].mark == .Code
-    let link = markdown("ver https://example.com/a_b_c ya")
-    assert link.len() == 3 && link[1].mark == .Link && link[1].text == "https://example.com/a_b_c"
-    let broken = markdown("夜 **")
+    let parts = runs_of("**luz** ||áé|| `local`")
+    assert parts[0].ink.bold && parts[0].text == "luz"
+    assert parts[2].ink.hidden && parts[2].text == "áé"
+    assert parts[4].ink.code && parts[4].text == "local"
+    let link = runs_of("ver https://example.com/a_b_c ya")
+    assert link.len() == 3 && link[1].link == "https://example.com/a_b_c" && !link[1].ink.italic
+    let broken = runs_of("夜 **")
     assert broken.len() == 1 && broken[0].text == "夜 **"
+}
+
+test "markdown nests marks and keeps the address of a named link" {
+    let both = runs_of("***luz***")
+    assert both.len() == 1 && both[0].ink.bold && both[0].ink.italic
+    let named = runs_of("[aquí](https://example.com/x)")
+    assert named.len() == 1 && named[0].text == "aquí" && named[0].link == "leave:https://example.com/x"
+}
+
+test "markdown splits a message into titles, quotes, small text and code" {
+    let blocks = blocks_of("# Uno\n> dos\n-# tres\n```rust\nlet x = 1\n```")
+    assert blocks.len() == 4
+    assert blocks[0].shape == .Heading(1) && blocks[0].text == "Uno"
+    assert blocks[1].quoted && blocks[1].text == "dos"
+    assert blocks[2].shape == .Subtext && blocks[2].text == "tres"
+    assert blocks[3].shape == .Code && blocks[3].text.contains("let x = 1")
+}
+
+test "a mention is written with the name that the person has now" {
+    let s = AppState { servers: [], channels: [] }
+    assert readable(s, "hi <@100>").contains("@Mara")
+    assert unmarked(s, "**hi** <@100>\n> yes").contains("@Mara")
+}
+
+test "a poll keeps its answers and its votes as text" {
+    let poll = bloodycord.discord.Poll { many: true, expiry: "2027-01-01T00:00:00Z", answers: [
+        bloodycord.discord.Answer { id: 1, text: "Pizza", emoji: "🍕", votes: 3, mine: true }, bloodycord.discord.Answer { id: 2, text: "Ramen" },
+    ] }
+    let (note, more) = poll.packed()
+    assert bloodycord.discord.Poll.read(note, more) == poll
 }

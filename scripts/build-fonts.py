@@ -213,4 +213,5 @@ if __name__ == "__main__":
         for name, weight in (("Regular", 400), ("Medium", 500), ("SemiBold", 600), ("Bold", 700)):
             instance(sys.argv[2], OUT / f"DMSans-{name}.ttf", {"wght": weight, "opsz": 14})
         instance(sys.argv[3], OUT / "DMSans-Italic.ttf", {"wght": 400, "opsz": 14})
+        instance(sys.argv[3], OUT / "DMSans-BoldItalic.ttf", {"wght": 700, "opsz": 14})
     else: sys.exit(__doc__)

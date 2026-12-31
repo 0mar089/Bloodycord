@@ -1,0 +1,126 @@
+/// Ported from Yapfast (yapfast-iced: switcher.rs), GPL-3.0-or-later. See THIRD-PARTY-NOTICES.md.
+/// The quick switcher: the places opened before, or those that match a name.
+namespace bloodycord
+
+const SPOT_H: f32 = 40.0
+const SPOTS_MOST: u64 = 40
+
+/// A place to go. Servers have the kind "server".
+@derive(Eq, Show)
+pub struct Spot { pub id: i64, pub kind: str, pub name: str, pub place: str }
+
+fn spot(s: AppState, channel: bloodycord.models.CachedChannel) -> Spot {
+    let place = if channel.server_id < 0 { "Direct message" } else { "Channel" }
+    for server in s.servers { if server.id == channel.server_id { place = server.name.clone() } }
+    Spot { id: channel.id, kind: channel.channel_type.clone(), name: channel.name.clone(), place }
+}
+
+fn wanted_kind(sign: str, kind: str) -> bool {
+    match sign {
+        "@" => kind == "dm" || kind == "group"
+        "#" => kind == "text" || kind == "forum" || kind == "thread"
+        "!" => kind == "voice"
+        "*" => kind == "server"
+        _ => true
+    }
+}
+
+/// What the switcher lists, and where the places with mentions begin.
+pub fn spots(s: AppState) -> (Vec<Spot>, u64) {
+    let out: Vec<Spot> = []
+    let query = std.text.ascii_lower_str(s.query.trim())
+    if query.is_empty() {
+        let seen: Set<i64> = Set.new()
+        seen.insert(s.channel)
+        for k in 0..s.history.len() {
+            let id = s.history[s.history.len() - 1 - k]
+            if seen.contains(id) || out.len() >= SPOTS_MOST { continue }
+            seen.insert(id)
+            for channel in s.channels { if channel.id == id { out.push(spot(s, channel)) } }
+        }
+        let split = out.len()
+        for channel in s.channels { if !seen.contains(channel.id) && channel.waiting == 0 && channel_mentions(s, channel.id) > 0 { out.push(spot(s, channel)) } }
+        return (out, split)
+    }
+    let sign = ""
+    for one in ["@", "#", "!", "*"] { if query.starts_with(one) { sign = one.clone() } }
+    let name = query[sign.len()..query.len()].trim()
+    // Names that start with the text go first.
+    for first in [true, false] {
+        for channel in s.channels {
+            if channel.channel_type == "category" || channel.waiting != 0 || !wanted_kind(sign, channel.channel_type) || !can_see(s, channel.id) { continue }
+            let known = std.text.ascii_lower_str(channel.name)
+            if known.contains(name) && known.starts_with(name) == first && out.len() < SPOTS_MOST { out.push(spot(s, channel)) }
+        }
+        for server in s.servers {
+            let known = std.text.ascii_lower_str(server.name)
+            if wanted_kind(sign, "server") && known.contains(name) && known.starts_with(name) == first && out.len() < SPOTS_MOST {
+                out.push(Spot { id: server.id, kind: "server", name: server.name.clone(), place: "Server" })
+            }
+        }
+    }
+    let end = out.len()
+    (out, end)
+}
+
+fn switcher_view(s: AppState, t: Chrome, mut v: ui.View<Action>) {
+    let (list, split) = spots(s)
+    let bare = s.query.trim().is_empty()
+    let layer = v.style(ui.Style { overlay: true, fade_enter: t.motion, fade_exit: t.motion })
+    v.stack("overlay", ui.Box { h: .Fill, style: layer }) { mut v =>
+        v.key(.Escape, ui.Mods {}, .Close)
+        v.key(.Down, ui.Mods {}, .QuickStep(true))
+        v.key(.Up, ui.Mods {}, .QuickStep(false))
+        v.key(.Enter, ui.Mods {}, .QuickGo)
+        backdrop(mut v, 0.7, .Close)
+        let place = v.style(ui.Style { blocks_input: false })
+        v.col("place", ui.Box { h: .Fill, style: place, align: .Center, justify: .Center }) { mut v =>
+            let card = card_style(mut v, t.raised, t, 12.0, 16.0)
+            v.col("dialog", ui.Box { w: .Fixed(std.num.min(570.0, v.vp().w - 48.0)), h: .Fixed(std.num.min(440.0, v.vp().h - 48.0)), style: card, gap: 12.0 }) { mut v =>
+                let face = v.style(ui.Style {
+                    bg: .Some(t.input), color: .Some(if s.query.is_empty() { t.placeholder } else { t.ink }), caret_ink: .Some(t.ink), radius: 8.0,
+                    border: .Some(t.accent), border_w: 1.0, pad: ui.Insets.xy(14.0, 14.0), font: ui.Font.sized(20.0, FACE_REGULAR),
+                })
+                v.field("query", "Where would you like to go?", s.query, ui.FieldSpec { style: face, h: .Fixed(52.0) }, |move text| .Query(move text))
+                if bare && split > 0 { line_text(mut v, "before", "PREVIOUS CHANNELS", .Fill, t.muted, 12.0, FACE_BOLD, 16.0) }
+                v.scroll("dialog-scroll", ui.Box { h: .Fill }) { mut v =>
+                    v.col("dialog-content", ui.Box {}) { mut v =>
+                        for i in 0..list.len() {
+                            if bare && i == split { v.row("mentions", ui.Box { h: .Fixed(SPOT_H), align: .Center }) { mut v => line_text(mut v, "text", "MENTIONS", .Fill, t.muted, 12.0, FACE_BOLD, 16.0) } }
+                            spot_row(s, list[i], i == s.quick, t, mut v)
+                        }
+                        if list.is_empty() { caption(mut v, "nothing", if bare { "The places you open will be here." } else { "Nothing goes by that name." }, t) }
+                    }
+                }
+                line_text(mut v, "hint", "Start a search with @ for people, # for text channels, ! for voice channels or * for servers.", .Fill, t.muted, 12.0, FACE_REGULAR, 16.0)
+            }
+        }
+    }
+}
+
+fn spot_row(s: AppState, one: Spot, on: bool, t: Chrome, mut v: ui.View<Action>) {
+    let server = one.kind == "server"
+    let direct = one.kind == "dm" || one.kind == "group"
+    let style = v.style(ui.Style { bg: .Some(if on { t.selected } else { ui.Color.clear() }), hover_bg: .Some(if on { t.selected } else { t.row_hover }), radius: 6.0, pad: ui.Insets.xy(8.0, 0.0) })
+    let shown = if server { hide(s, "servers", one.name) } else if direct { hide(s, "names", one.name) } else { one.name.clone() }
+    let fresh = !server && channel_unread(s, one.id)
+    v.row("go-${one.kind}-${one.id}", ui.Box { h: .Fixed(SPOT_H), style, align: .Center, gap: 10.0 }) { mut v =>
+        v.on_click(if server { .Server(one.id) } else { .Channel(one.id) })
+        v.describe_label("${unless_hidden(shown, "Hidden")}, ${unless_hidden(hide(s, if direct || server { "" } else { "servers" }, one.place), "Server")}")
+        v.row("face", ui.Box { w: .Fixed(24.0), h: .Fixed(24.0), align: .Center, justify: .Center }) { mut v =>
+            if server || direct {
+                let picture = ""
+                for known in s.servers { if server && known.id == one.id { picture = known.icon_url.clone() } }
+                for channel in s.channels { if direct && channel.id == one.id { picture = channel.icon.clone() } }
+                if direct && one.kind == "group" && picture.is_empty() { icon(mut v, "mark", .Members, 20.0, t.faint) }
+                else if veiled_face(s, mut v, "mark", if server { "servers" } else { "avatars" }, 24.0, 24.0, if server { 8.0 } else { 12.0 }, t) { }
+                else if face_picture(s, picture, FACE_PX) is .Some(found) { picture_box(mut v, "mark", .Some(found), 24.0, 24.0, if server { 8.0 } else { 12.0 }, t.raised) }
+                else { icon(mut v, "mark", if server { .Compass } else { .User }, 20.0, t.faint) }
+            } else { icon(mut v, "mark", channel_icon(s, one.id, one.kind), 20.0, t.faint) }
+        }
+        line_text(mut v, "name", if is_hidden(shown) { shown } else { clip_text(shown, 40) }, .Hug, if on || fresh { t.ink } else { t.dim }, 16.0, if fresh { FACE_BOLD } else { FACE_MEDIUM }, 20.0)
+        line_text(mut v, "place", if server || direct { one.place.clone() } else { hide(s, "servers", one.place) }, .Fill, t.muted, 13.0, FACE_REGULAR, 17.0)
+        let count = if server { 0i64 } else { channel_mentions(s, one.id) }
+        if count > 0 { count_badge(mut v, "mentions", count, t) }
+    }
+}

@@ -15,6 +15,11 @@
 - `tools/yapfast/reference.py` ejecuta Yapfast con sus propias personas inventadas y hace capturas, para comparar los dos programas. Nunca usa una cuenta.
 - La barra de escribir, el cuadro que edita un mensaje y «About me» admiten varias líneas: Mayús+Intro añade una, las largas saltan solas y el cuadro crece hasta media ventana. En los tres funcionan la selección con ratón y teclado, el paso por palabras, copiar, cortar, pegar, deshacer y rehacer, y un emoji va donde está el cursor. El texto de un método de entrada se ve mientras se compone, pero su ventana de candidatos no sigue al cursor.
 - La conversación sigue a Yapfast: la cabecera de un mensaje directo con la actividad de la persona, la bienvenida al principio, los separadores y el espacio entre mensajes. La barra sobre un mensaje ya no desaparece cuando el puntero llega a sus botones.
+- Una segunda comparación con Yapfast, en vivo y con dos tamaños de ventana, corrigió los mensajes: títulos, citas, listas, marcas anidadas, cursiva real, fechas, enlaces con nombre, menciones con el nombre actual, tarjetas de enlace completas, imágenes con spoiler y letras chinas, japonesas, coreanas, tailandesas y devanagari, que salían en blanco. Las respuestas enseñan a quién y a qué responden y pueden dejar de avisar. El tema del canal está en la cabecera y una línea «NEW» marca dónde lo dejaste.
+- Las encuestas de Discord, que salían como mensajes vacíos, se leen y se votan. Los mensajes que los bots hacen por piezas enseñan su texto, imágenes y botones, pero solo se pulsan los enlaces. Todavía no se crean ni se cierran encuestas.
+- El selector de GIF, emoji y stickers sigue a Yapfast, y los stickers de Discord ya cargan. Antes no lo hacían nunca.
+- El buscador rápido enseña los sitios que abriste y los que tienen menciones, filtra por tipo (`@`, `#`, `!`, `*`) y funciona con las flechas. Los servidores y los canales tienen un menú real en vez de ajustes de muestra. Silenciar ahí solo cuenta en este equipo. Con una cuenta ya no salen «Events» ni «Browse Channels», porque solo tenían datos de muestra.
+- Los mensajes fijados conservan su formato y los avisos ya no destapan los spoilers. Todo esto se comprobó con pruebas unitarias y el servidor falso local, no con el Discord real.
 
 **Licencia**
 

@@ -46,3 +46,58 @@ pub fn iso_time(text: str) -> i64 {
 }
 
 fn digits(text: str) -> i64 { std.num.parse_i64(text) catch { _ => 0i64 } }
+
+const DAYS: [str; 7] = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"]
+
+/// A time that a message names, in one of Discord's forms.
+pub fn stamp_words(s: AppState, seconds: i64, form: str) -> str {
+    if form == "R" { return since_words(seconds - s.now_ms.to_i64() / 1000) }
+    let local = seconds + s.utc_offset
+    let day = (local - wrapped(local, 86_400)) / 86_400
+    let clock = short_clock(s, seconds)
+    match form {
+        "t" => clock
+        "T" => long_clock(s, seconds)
+        "d" => short_date(s, day)
+        "D" => long_date(s, day)
+        "F" => "${DAYS[wrapped(day + 4, 7).to_u64()]}, ${long_date(s, day)} ${clock}"
+        "s" => "${short_date(s, day)} ${clock}"
+        "S" => "${short_date(s, day)} ${long_clock(s, seconds)}"
+        _ => "${long_date(s, day)} ${clock}"
+    }
+}
+
+fn two_digits(n: i64) -> str { if n < 10 { "0${n}" } else { "${n}" } }
+
+fn short_clock(s: AppState, seconds: i64) -> str {
+    let at = wrapped(seconds + s.utc_offset, 86_400)
+    let hour = at / 3600
+    let minute = two_digits(at / 60 % 60)
+    if enabled(s, "twelve_hour") { "${if hour % 12 == 0 { 12i64 } else { hour % 12 }}:${minute} ${if hour < 12 { "AM" } else { "PM" }}" } else { "${two_digits(hour)}:${minute}" }
+}
+
+fn long_clock(s: AppState, seconds: i64) -> str {
+    let tail = ":${two_digits(wrapped(seconds + s.utc_offset, 60))}"
+    let short = short_clock(s, seconds)
+    if enabled(s, "twelve_hour") { let parts = short.split(" "); "${parts[0]}${tail} ${parts[1]}" } else { "${short}${tail}" }
+}
+
+/// "in 5 minutes" or "2 days ago", each unit rounded as Discord does.
+fn since_words(seconds: i64) -> str {
+    let span = (if seconds < 0 { -seconds } else { seconds }).to_f64()
+    let days = span / 86_400.0
+    let words = if span < 59.5 { "a few seconds" }
+        else if rounded(span / 60.0) < 60 { some(rounded(span / 60.0), "minute", "a") }
+        else if rounded(span / 3600.0) < 22 { some(rounded(span / 3600.0), "hour", "an") }
+        else if rounded(days) < 26 { some(rounded(days), "day", "a") }
+        else if rounded(days / 30.436875) < 11 { some(rounded(days / 30.436875), "month", "a") }
+        else { some(rounded(days / 365.2425), "year", "a") }
+    if seconds >= 0 { "in ${words}" } else { "${words} ago" }
+}
+
+fn some(n: i64, unit: str, one: str) -> str { if n <= 1 { "${one} ${unit}" } else { "${n} ${unit}s" } }
+
+fn rounded(n: f64) -> i64 { (n + 0.5).to_i64() }
+
+/// The rest of a division, never below zero.
+fn wrapped(n: i64, by: i64) -> i64 { ((n % by) + by) % by }

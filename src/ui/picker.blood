@@ -30,6 +30,39 @@ fn cell_name(s: AppState, cell: Cell) -> str {
     match cell { .Unicode(i) => EMOJI[i].name.clone(), .Emote(i) => ":${s.emotes[i].name}:", .Sticker(i) => s.stickers[i].name.clone(), .Gif(i) => s.gifs[i].name.clone() }
 }
 
+/// The line at the bottom: what is under the pointer, or what a press does.
+fn picker_foot(s: AppState, t: Chrome, mut v: ui.View<Action>) {
+    let style = v.style(ui.Style { bg: .Some(t.panel), pad: ui.Insets.xy(14.0, 0.0) })
+    v.row("picker-foot", ui.Box { h: .Fixed(if s.picker == .Sticker { 46.0 } else { 48.0 }), style, align: .Center, gap: 10.0 }) { mut v =>
+        for (cell, _y) in shown_cells(s) {
+            if cell_source(s, cell) != s.picker_over { continue }
+            if !(cell is .Sticker(_)) {
+                if picture(s, picture_key(s.picker_over, BIG_GLYPH_PX, false)) is .Some(p) { v.image("mark", ui.Size { w: 26.0, h: 26.0 }, p.id) }
+            }
+            line_text(mut v, "name", clip_text(cell_name(s, cell), 44), .Fill, t.ink, 15.0, FACE_BOLD, 20.0)
+            return
+        }
+        let hint = if s.picker == .Sticker { "Click a sticker to send it." } else if s.note_open { "Pick an emoji for your status." } else if s.deeds.react_to > 0 { "Pick an emoji to react with." } else { "Pick an emoji for your message." }
+        line_text(mut v, "name", hint, .Fill, t.muted, 15.0, FACE_REGULAR, 20.0)
+    }
+}
+
+/// The picture of a section, on the rail and before its title.
+fn section_mark(s: AppState, row: PickerRow, side: f32, t: Chrome, mut v: ui.View<Action>) {
+    if s.picker == .Emoji && row.section >= 1 && row.section <= 8 {
+        if picture(s, picture_key("emoji:${GROUP_MARKS[row.section - 1]}", BIG_GLYPH_PX, false)) is .Some(p) { v.image("mark", ui.Size { w: side, h: side }, p.id) }
+        return
+    }
+    if s.picker == .Emoji && row.section == 0 { icon(mut v, "mark", if s.picker_filter.is_empty() { .Clock } else { .Search }, side, t.dim); return }
+    for server in s.servers {
+        if server.name != row.title { continue }
+        if face_picture(s, server.icon_url, FACE_PX) is .Some(p) { picture_box(mut v, "mark", .Some(p), side, side, side / 5.0, t.raised) }
+        else if side > 20.0 { line_text(mut v, "mark", short_name(server.name), .Hug, t.ink, 11.0, FACE_SEMIBOLD, 14.0) }
+        return
+    }
+    icon(mut v, "mark", .Sticker, side, t.dim)
+}
+
 /// What the choice does. Recent emoji are saved with the same text.
 fn cell_action(s: AppState, cell: Cell) -> Action {
     match cell {
@@ -107,7 +140,7 @@ fn picker_rows(s: AppState) -> Vec<PickerRow> {
     let section: u64 = 9
     for server in s.servers {
         let cells: Vec<Cell> = []
-        for i in 0..s.emotes.len() { if s.emotes[i].server_id == server.id && can_use(s, s.emotes[i]) { cells.push(.Emote(i)) } }
+        for i in 0..s.emotes.len() { if s.emotes[i].server_id == server.id { cells.push(.Emote(i)) } }
         if cells.is_empty() { continue }
         add_rows(mut out, section, server.name, cells, 7, 56.0)
         section += 1
@@ -155,7 +188,11 @@ fn picker_grid(s: AppState, t: Chrome, mut v: ui.View<Action>) {
         if !near { if first { above += row.h } else { below += row.h }; continue }
         if first { v.spacer("above", .Fill, .Fixed(above)); first = false }
         if !row.title.is_empty() {
-            v.row("title-${i}", ui.Box { h: .Fixed(HEADING), align: .Center }) { mut v => line_text(mut v, "name", row.title, .Fill, t.dim, 12.0, FACE_SEMIBOLD, 16.0) }
+            let low = v.style(ui.Style { pad: ui.Insets { left: if s.picker == .Emoji { 10.0 } else { 0.0 }, top: 8.0, bottom: 2.0 } })
+            v.row("title-${i}", ui.Box { h: .Fixed(HEADING), style: low, align: .Center, gap: 6.0 }) { mut v =>
+                section_mark(s, row, 16.0, t, mut v)
+                line_text(mut v, "name", clip_text(row.title, 46), .Fill, t.dim, 13.0, FACE_BOLD, 17.0)
+            }
             continue
         }
         v.row("row-${i}", ui.Box { h: .Fixed(row.h) }) { mut v =>
@@ -169,11 +206,20 @@ fn picker_cell(s: AppState, k: u64, cell: Cell, t: Chrome, mut v: ui.View<Action
     let sticker = cell is .Sticker(_)
     let side: f32 = if sticker { 96.0 } else { 56.0 }
     let name = cell_name(s, cell)
-    let style = v.style(ui.Style { bg: .Some(ui.Color.clear()), hover_bg: .Some(t.selected), radius: 6.0 })
+    let usable = match cell { .Emote(i) => can_use(s, s.emotes[i]), _ => true }
+    let source = cell_source(s, cell)
+    let style = v.style(ui.Style { bg: .Some(ui.Color.clear()), hover_bg: .Some(if usable { t.selected } else { ui.Color.clear() }), radius: 6.0, opacity: if usable { 1.0 } else { 0.4 } })
     v.row("cell-${k}", ui.Box { w: .Fixed(side), h: .Fixed(side), style, align: .Center, justify: .Center }) { mut v =>
-        v.on_click(cell_action(s, cell))
-        v.describe_label(name)
-        let source = cell_source(s, cell)
+        if usable { v.on_click(cell_action(s, cell)) }
+        let mark = source.clone()
+        v.on_input_masked(ui.InputMask.of(.Move).with(.Leave), |move ev| {
+            match ev.kind {
+                .Move => .Send(.PickerOver(mark.clone(), true))
+                .Leave => .Send(.PickerOver(mark.clone(), false))
+                _ => .Pass
+            }
+        })
+        v.describe_label(if usable { name } else { "${name}: needs Nitro" })
         let found = if sticker { picture(s, sticker_key(source)) } else { picture(s, picture_key(source, BIG_GLYPH_PX, false)) }
         if found is .Some(p) {
             let most: f32 = if sticker { 88.0 } else { 36.0 }
@@ -256,34 +302,35 @@ fn gif_tile(s: AppState, tile: GifTile, t: Chrome, mut v: ui.View<Action>) {
 
 /// Jumps to a section. Unicode groups show one of their emoji.
 fn picker_rail(s: AppState, t: Chrome, mut v: ui.View<Action>) {
-    let bg = v.style(ui.Style { bg: .Some(t.sidebar), pad: ui.Insets.all(6.0) })
+    let bg = v.style(ui.Style { bg: .Some(t.panel), pad: ui.Insets { left: 6.0, right: 6.0, top: 4.0 } })
     v.scroll("picker-rail", ui.Box { w: .Fixed(PICKER_RAIL_W), h: .Fill, style: bg }) { mut v =>
         v.col("buttons", ui.Box { gap: 4.0 }) { mut v =>
             let seen: u64 = std.u64.MAX
+            let now = current_section(s)
             for row in picker_rows(s) {
                 if row.section == seen || row.title.is_empty() { continue }
                 seen = row.section
-                let style = v.style(ui.Style { bg: .Some(ui.Color.clear()), hover_bg: .Some(t.selected), radius: 6.0 })
+                let style = v.style(ui.Style { bg: .Some(if now == row.section { t.selected } else { ui.Color.clear() }), hover_bg: .Some(t.selected), radius: 6.0 })
                 v.row("to-${row.section}", ui.Box { w: .Fixed(36.0), h: .Fixed(36.0), style, align: .Center, justify: .Center }) { mut v =>
                     v.on_click(.PickerJump(row.section))
                     v.describe_label(row.title)
-                    if s.picker == .Emoji && row.section >= 1 && row.section <= 8 {
-                        if picture(s, picture_key("emoji:${GROUP_MARKS[row.section - 1]}", GLYPH_PX, false)) is .Some(p) { v.image("mark", ui.Size { w: 22.0, h: 22.0 }, p.id) }
-                    } else if s.picker == .Emoji && row.section == 0 { icon(mut v, "mark", .Clock, 20.0, t.dim) }
-                    else {
-                        let shown = false
-                        for server in s.servers {
-                            if server.name != row.title || shown { continue }
-                            shown = true
-                            if face_picture(s, server.icon_url, FACE_PX) is .Some(p) { picture_box(mut v, "mark", .Some(p), 24.0, 24.0, 7.0, t.raised) }
-                            else { line_text(mut v, "mark", short_name(server.name), .Hug, t.ink, 11.0, FACE_SEMIBOLD, 14.0) }
-                        }
-                        if !shown { icon(mut v, "mark", .Sticker, 20.0, t.dim) }
-                    }
+                    section_mark(s, row, 26.0, t, mut v)
                 }
             }
         }
     }
+}
+
+/// The section at the top of the visible part.
+fn current_section(s: AppState) -> u64 {
+    let y: f32 = 0.0
+    let now: u64 = 0
+    for row in picker_rows(s) {
+        if y > s.picker_top + 1.0 { break }
+        now = row.section
+        y += row.h
+    }
+    now
 }
 
 fn picker_scroll_id() -> ui.Id {

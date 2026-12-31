@@ -40,11 +40,17 @@ fn emote_of(inside: str) -> Option<Piece> {
     .Some(Piece { text: ":${parts[1]}:", source: "emojis/${parts[0]}${if parts[0].is_empty() { "" } else { "_" }}${id}" })
 }
 
+/// The tag that `lift_emotes` read.
+fn emote_tag(emote: Piece) -> str {
+    let id = emote.source[7..emote.source.len()].clone()
+    if id.starts_with("a_") { "<a${emote.text}${id[2..id.len()]}>" } else { "<${emote.text}${id}>" }
+}
+
 /// Text for places that cannot draw pictures, such as one-line previews.
-pub fn plain_text(text: str) -> str {
+pub fn plain_text(s: AppState, text: str) -> str {
     let (out, emotes) = lift_emotes(text)
     for i in 0..emotes.len() { out = out.replace(std.text.from_scalar(FIRST_PRIVATE + i.to_u32()), emotes[i].text) }
-    out
+    readable(s, out)
 }
 
 /// Emoji start at U+203C, apart from signs followed by a variation selector.
@@ -96,3 +102,6 @@ pub fn only_glyphs(text: str, emotes: Vec<Piece>) -> bool {
     }
     count > 0 && count <= 27
 }
+
+/// One line for notices and lists: no marks, spoilers covered and emoji by their names.
+pub fn bare_text(s: AppState, text: str) -> str { plain_text(s, unmarked(s, text)) }

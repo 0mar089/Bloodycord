@@ -1,7 +1,7 @@
 # Limitaciones de la alpha de interfaz
 
 - El inicio de sesión por QR funciona contra un servidor local. El propietario ha entrado con una cuenta real. Si Discord pide un CAPTCHA, el usuario lo completa en su navegador. Solo funciona en Linux. [Estado](QR_LOGIN.md).
-- Con una cuenta de Discord se envían mensajes de texto, respuestas, archivos y stickers. También se editan, borran, reaccionan, fijan y reenvían mensajes, y se marcan como leídos. Todo esto solo se ha probado contra un servidor local. No se ve quién reaccionó. No hay hilos ni encuestas.
+- Con una cuenta de Discord se envían mensajes de texto, respuestas, archivos y stickers. También se editan, borran, reaccionan, fijan y reenvían mensajes, y se marcan como leídos. Todo esto solo se ha probado contra un servidor local. No se ve quién reaccionó. No hay hilos. En las encuestas se vota y se ven los resultados, pero no se crean ni se cierran, ni se ve quién votó. De los botones de los bots solo funcionan los enlaces.
 - Un envío nunca se reintenta solo. Si falla, el texto vuelve al borrador.
 - Cada canal carga los 50 mensajes más recientes y **Load older messages** trae páginas anteriores. Al volver a abrir el canal o al reconectar, se queda otra vez con la última página.
 - Se adjuntan hasta diez archivos y 100 MB por mensaje. Discord puede poner un límite menor según la cuenta. No se pueden pegar ni arrastrar imágenes, y el diálogo de archivos necesita `zenity`.
@@ -26,10 +26,12 @@
 - Plugins QuickJS, Rich Presence, Matrix y auto-update no están implementados.
 - La lógica de aplicación, caché SQLite, tests y modo headless es portable entre Linux, macOS y Windows. La ventana nativa se verifica en Linux; macOS y Windows están automatizados como objetivos de build/test de CI y necesitan validación manual de cada backend gráfico.
 - Las métricas RSS/CPU usan `/proc` únicamente en Linux. En macOS y Windows se muestran como no disponibles hasta añadir proveedores nativos.
-- La UI offline incluye navegación, chat y ajustes persistentes. Lo que falta respecto a Yapfast está en [UI_PARITY.md](UI_PARITY.md). Markdown tiene un parser acotado y representación parcial de estilos. Queda pendiente el resaltado de sintaxis. Los GIF y stickers de la demo son ejemplos locales.
+- La UI offline incluye navegación, chat y ajustes persistentes. Lo que falta respecto a Yapfast está en [UI_PARITY.md](UI_PARITY.md). Queda pendiente el resaltado de sintaxis en los bloques de código. Los GIF y stickers de la demo son ejemplos locales.
 - El historial carga ventanas de filas desde SQLite y se desplaza por píxel. Falta medir el objetivo de 16 ms por frame.
 - **Emoji en el campo de texto.** Blood 0.0.28 dibuja el texto con un solo canal, así que los emoji en color son imágenes y solo aparecen en los mensajes. Al elegir uno, el campo muestra su nombre (`:thumbs_up:`) y se convierte al enviarlo. Los que se escriben con el teclado del sistema pueden verse en blanco o como un cuadro hasta enviarlos.
-- **Bloqueo: cursiva.** Blood no permite elegir la variante cursiva de una familia de fuentes. El énfasis usa un peso mayor.
+- **Escritura de derecha a izquierda.** Las letras árabes y hebreas se ven, pero sin unirse ni ordenarse de derecha a izquierda.
+- **Silenciar.** Silenciar un servidor o un canal solo cuenta en este equipo. Discord no lo recibe.
+- **Búsqueda de mensajes.** Solo encuentra lo que este equipo tiene guardado.
 - La interfaz sigue medidas escritas de Discord y no se ha comparado con capturas del cliente oficial. Sí se ha comparado con Yapfast. [Detalle](UI_PARITY.md).
 - Foros e hilos se representan como canales de demostración. Las fichas de foro con etiquetas/imagen, los formularios completos de roles y permisos siguen pendientes. Los ajustes de voz, sonido, juegos y plugins salen desactivados con su motivo. Los permisos avanzados son de demostración.
 - El catálogo de 12 idiomas traduce controles de navegación. Las vistas secundarias y parte del texto descriptivo siguen en inglés. Los atajos configurables cubren las acciones enumeradas en [KEYBINDS.md](KEYBINDS.md).

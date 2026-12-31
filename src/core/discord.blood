@@ -59,6 +59,7 @@ pub struct Channel {
     /// Its newest message, or 0.
     pub last: i64 = 0,
     pub rules: Vec<Rule> = [],
+    pub topic: str = "",
 }
 /// What a channel changes for a role, for a person or, with the server's id, for everyone.
 @derive(Copy, Eq, Show)
@@ -89,7 +90,21 @@ pub struct Media {
     /// Page that a click opens.
     pub page: str = "",
     pub w: i64 = 0, pub h: i64 = 0,
+    /// The rest of a link's card, as `Card` writes it.
+    pub more: str = "",
 }
+/// The message that another one answers.
+@derive(Eq, Show)
+pub struct Quote { pub author: i64, pub content: str, pub pictured: bool }
+/// A choice of a poll.
+@derive(Eq, Show)
+pub struct Answer { pub id: i64, pub text: str, pub emoji: str = "", pub votes: i64 = 0, pub mine: bool = false }
+/// `many` lets people choose several answers.
+@derive(Eq, Show)
+pub struct Poll { pub many: bool = false, pub closed: bool = false, pub expiry: str = "", pub answers: Vec<Answer> = [] }
+/// What a link's card shows besides its title, text and picture.
+@derive(Eq, Show)
+pub struct Card { pub color: u32 = 0, pub provider: str = "", pub author: str = "", pub footer: str = "", pub fields: Vec<(str, str, bool)> = [] }
 @derive(Eq, Show)
 pub struct Message {
     pub id: i64,
@@ -105,6 +120,9 @@ pub struct Message {
     pub reactions: Vec<Reaction> = [],
     /// What its author is in the server, when Discord says it.
     pub member: Option<Member> = .None,
+    pub answers: Option<Quote> = .None,
+    /// Whom its text names.
+    pub named: Vec<Person> = [],
 }
 /// `emoji_id` is 0 for an emoji of the standard set.
 @derive(Eq, Show)
@@ -136,6 +154,8 @@ pub enum Event {
     /// Somebody reacted, or took a reaction back.
     ReactionChanged { message: i64, who: i64, reaction: Reaction, added: bool },
     /// All the reactions of a message went away, or those with one emoji.
+    /// Someone voted in a poll or took the vote back.
+    PollVoted { message: i64, who: i64, answer: i64, added: bool },
     ReactionsCleared { message: i64, only: Option<Reaction> },
     /// The account read a channel, or marked it unread, here or on another device.
     Read(Reading),
@@ -279,7 +299,7 @@ fn server_channel(c: std.json.Cursor, server: i64, everyone_sees: bool) -> Optio
     .Some(Channel {
         id: id_of(c, "id")?, server, name: c.str_or("name", "channel")?, kind,
         position: c.i64_or("position", 0)?, parent: id_of(c, "parent_id")?, readers: readers(c, everyone_sees)?,
-        last: id_of(c, "last_message_id")?, rules: rules_of(c)?,
+        last: id_of(c, "last_message_id")?, rules: rules_of(c)?, topic: c.opt_str("topic")? ?? "",
     })
 }
 
@@ -432,13 +452,9 @@ fn readings_of(c: std.json.Cursor) -> Vec<Reading> fails { std.json.Bad } {
     out
 }
 
-/// Readable text for a message: mentions use names, and files and embeds become short lines.
+/// The text of a message, with its tags as Discord has them. Files and embeds become short lines.
 fn content(c: std.json.Cursor) -> str fails { std.json.Bad } {
     let text = c.opt_str("content")? ?? ""
-    each<std.json.Bad>(c, "mentions") { user =>
-        let who = person(user)?
-        text = text.replace("<@${who.id}>", "@${who.name}").replace("<@!${who.id}>", "@${who.name}")
-    }?
     each<std.json.Bad>(c, "attachments") { file =>
         if !text.is_empty() { text.push("\n") }
         text.push("[file: ${file.str_or("filename", "file")?}]")
@@ -498,16 +514,146 @@ fn proxied(c: std.json.Cursor) -> str fails { std.json.Bad } {
 fn size_text(bytes: i64) -> str {
     if bytes >= 1_048_576 { "${bytes / 1_048_576}.${bytes % 1_048_576 * 10 / 1_048_576} MB" }
     else if bytes >= 1024 { "${bytes / 1024} KB" }
-    else { "${bytes} bytes" }
+    else { "${bytes} B" }
+}
+
+/// Parts end with a character that no text holds.
+const PART: str = "\u{1f}"
+
+pub fn Card.packed(c: Card) -> str {
+    if c.color == 0 && c.provider.is_empty() && c.author.is_empty() && c.footer.is_empty() && c.fields.is_empty() { return "" }
+    let out = "${c.color}${PART}${c.provider.replace(PART, "")}${PART}${c.author.replace(PART, "")}${PART}${c.footer.replace(PART, "")}"
+    for (name, value, beside) in c.fields { out.push("${PART}${name.replace(PART, "")}${PART}${value.replace(PART, "")}${PART}${if beside { "1" } else { "0" }}") }
+    out
+}
+
+pub fn Card.read(text: str) -> Card {
+    let out = Card {}
+    let parts = text.split(PART)
+    if parts.len() < 4 { return out }
+    out.color = (std.num.parse_i64(parts[0]) catch { _ => 0i64 }).to_u32()
+    out.provider = parts[1].clone()
+    out.author = parts[2].clone()
+    out.footer = parts[3].clone()
+    let i: u64 = 4
+    while i + 2 < parts.len() { out.fields.push((parts[i].clone(), parts[i + 1].clone(), parts[i + 2] == "1")); i += 3 }
+    out
+}
+
+/// The two texts that keep a poll: how it works, and its answers.
+pub fn Poll.packed(p: Poll) -> (str, str) {
+    let answers = ""
+    for one in p.answers { answers.push("${one.id}${PART}${one.text.replace(PART, "")}${PART}${one.emoji}${PART}${one.votes}${PART}${if one.mine { "1" } else { "0" }}${PART}") }
+    ("${if p.many { "1" } else { "0" }}${PART}${if p.closed { "1" } else { "0" }}${PART}${p.expiry}", answers)
+}
+
+pub fn Poll.read(note: str, more: str) -> Poll {
+    let out = Poll {}
+    let how = note.split(PART)
+    if how.len() == 3 { out.many = how[0] == "1"; out.closed = how[1] == "1"; out.expiry = how[2].clone() }
+    let parts = more.split(PART)
+    let i: u64 = 0
+    while i + 4 < parts.len() {
+        out.answers.push(Answer { id: std.num.parse_i64(parts[i]) catch { _ => 0i64 }, text: parts[i + 1].clone(), emoji: parts[i + 2].clone(), votes: std.num.parse_i64(parts[i + 3]) catch { _ => 0i64 }, mine: parts[i + 4] == "1" })
+        i += 5
+    }
+    out
+}
+
+fn poll(c: std.json.Cursor) -> Option<Media> fails { std.json.Bad } {
+    let .Some(asked) = c.opt_field("poll")? else { return .None }
+    let out = Poll { many: asked.bool_or("allow_multiselect", false)?, expiry: asked.opt_str("expiry")? ?? "" }
+    each<std.json.Bad>(asked, "answers") { item =>
+        let media = item.field("poll_media")?
+        let sign = ""
+        if media.opt_field("emoji")? is .Some(found) {
+            let one = emoji_of(found)?
+            sign = if one.emoji_id == 0 { one.name.clone() } else { "<${if one.animated { "a" } else { "" }}:${one.name}:${one.emoji_id}>" }
+        }
+        out.answers.push(Answer { id: item.i64_or("answer_id", 0)?, text: media.opt_str("text")? ?? "", emoji: sign })
+    }?
+    if asked.opt_field("results")? is .Some(results) {
+        out.closed = results.bool_or("is_finalized", false)?
+        each<std.json.Bad>(results, "answer_counts") { item =>
+            let id = item.i64_or("id", 0)?
+            let votes = item.i64_or("count", 0)?
+            let mine = item.bool_or("me_voted", false)?
+            for i in 0..out.answers.len() { if out.answers[i].id == id { out.answers[i].votes = votes; out.answers[i].mine = mine } }
+        }?
+    }
+    let (note, more) = out.packed()
+    .Some(Media { kind: "poll", name: asked.field("question")?.opt_str("text")? ?? "Poll", note, more })
+}
+
+/// What a bot lays out under its message. Only a button that opens a page does something here.
+fn parts(c: std.json.Cursor, key: str, depth: u64, mut out: Vec<Media>) fails { std.json.Bad } {
+    if depth > 4 { return }
+    let list: Vec<Media> = []
+    each<std.json.Bad>(c, key) { item =>
+        match item.u64_or("type", 0)? {
+            1 | 9 | 17 => {
+                parts(item, "components", depth + 1, mut list)?
+                if item.opt_field("accessory")? is .Some(side) { one_part(side, mut list)? }
+            }
+            _ => one_part(item, mut list)?
+        }
+    }?
+    for found in list { if out.len() < 40 { out.push(found.clone()) } }
+}
+
+fn one_part(item: std.json.Cursor, mut out: Vec<Media>) fails { std.json.Bad } {
+    match item.u64_or("type", 0)? {
+        2 => {
+            let sign = ""
+            if item.opt_field("emoji")? is .Some(found) { let one = emoji_of(found)?; if one.emoji_id == 0 { sign = "${one.name} " } }
+            out.push(Media { kind: "button", name: "${sign}${item.opt_str("label")? ?? ""}", note: "${item.u64_or("style", 2)?}", page: item.opt_str("url")? ?? "" })
+        }
+        3 | 5 | 6 | 7 | 8 => {
+            let shown = item.opt_str("placeholder")? ?? "Make a selection"
+            each<std.json.Bad>(item, "options") { choice => if choice.bool_or("default", false)? { shown = choice.str_or("label", "")? } }?
+            out.push(Media { kind: "select", name: shown })
+        }
+        10 => out.push(Media { kind: "words", name: "", note: item.opt_str("content")? ?? "" })
+        11 => if item.opt_field("media")? is .Some(shown) { if part_picture(shown, item.bool_or("spoiler", false)?)? is .Some(found) { out.push(found) } }
+        12 => each<std.json.Bad>(item, "items") { one =>
+            if one.opt_field("media")? is .Some(shown) { if part_picture(shown, one.bool_or("spoiler", false)?)? is .Some(found) { out.push(found) } }
+        }?
+        13 => if item.opt_field("file")? is .Some(file) { out.push(Media { kind: "file", name: item.opt_str("name")? ?? "file", note: size_text(item.i64_or("size", 0)?), page: file.opt_str("url")? ?? "" }) }
+        _ => ()
+    }
+}
+
+fn part_picture(shown: std.json.Cursor, covered: bool) -> Option<Media> fails { std.json.Bad } {
+    let url = proxied(shown)?
+    if url.is_empty() { return .None }
+    let clip = (shown.opt_str("content_type")? ?? "").starts_with("video/")
+    .Some(Media { kind: if clip { "video" } else { "image" }, name: "picture", note: if covered { "spoiler" } else { "" }, url, page: shown.opt_str("url")? ?? "", w: shown.i64_or("width", 0) catch { _ => 0i64 }, h: shown.i64_or("height", 0) catch { _ => 0i64 } })
+}
+
+/// The notice that a poll closed carries its result as a card.
+fn poll_result(c: std.json.Cursor) -> Media fails { std.json.Bad } {
+    let question = ""
+    let winner = ""
+    let votes = ""
+    let total = ""
+    each<std.json.Bad>(c, "fields") { field =>
+        let value = field.str_or("value", "")?
+        match field.str_or("name", "")? { "poll_question_text" => question = value, "victor_answer_text" => winner = value, "victor_answer_votes" => votes = value, "total_votes" => total = value, _ => () }
+    }?
+    Media { kind: "embed", name: question, note: if winner.is_empty() { "The poll closed without a winner. ${total} votes" } else { "**${winner}** won with ${votes} of ${total} votes" } }
 }
 
 fn embed(c: std.json.Cursor) -> Option<Media> fails { std.json.Bad } {
     let kind = c.opt_str("type")? ?? "rich"
+    if kind == "poll_result" { return .Some(poll_result(c)?) }
     let page = c.opt_str("url")? ?? ""
     let title = c.opt_str("title")? ?? ""
-    if title.is_empty() { if c.opt_field("author")? is .Some(author) { title = author.opt_str("name")? ?? "" } }
-    if title.is_empty() { if c.opt_field("provider")? is .Some(provider) { title = provider.opt_str("name")? ?? "" } }
-    let found = Media { kind: "embed", name: title, note: c.opt_str("description")? ?? "", page }
+    let card = Card { color: (c.i64_or("color", 0)? % 0x1000000).to_u32() }
+    if c.opt_field("author")? is .Some(author) { card.author = author.opt_str("name")? ?? "" }
+    if c.opt_field("provider")? is .Some(provider) { card.provider = provider.opt_str("name")? ?? "" }
+    if c.opt_field("footer")? is .Some(footer) { card.footer = footer.opt_str("text")? ?? "" }
+    each<std.json.Bad>(c, "fields") { field => card.fields.push((field.str_or("name", "")?, field.str_or("value", "")?, field.bool_or("inline", false)?)) }?
+    let found = Media { kind: "embed", name: title, note: c.opt_str("description")? ?? "", page, more: card.packed() }
     let large = c.opt_field("image")?
     let shown = if large is .None { c.opt_field("thumbnail")? } else { large }
     if shown is .Some(view) {
@@ -527,7 +673,7 @@ fn embed(c: std.json.Cursor) -> Option<Media> fails { std.json.Bad } {
             }
         }
     }
-    if found.name.is_empty() && found.note.is_empty() && found.url.is_empty() { .None } else { .Some(found) }
+    if found.name.is_empty() && found.note.is_empty() && found.url.is_empty() && found.more.is_empty() { .None } else { .Some(found) }
 }
 
 fn media(c: std.json.Cursor) -> Vec<Media> fails { std.json.Bad } {
@@ -543,6 +689,12 @@ fn media(c: std.json.Cursor) -> Vec<Media> fails { std.json.Bad } {
         let note = if name.starts_with("SPOILER_") { "spoiler" } else { size_text(file.i64_or("size", 0)?) }
         out.push(Media { kind: shown, name, note, url, page: file.opt_str("url")? ?? "", w, h })
     }?
+    if poll(c)? is .Some(found) { out.push(found) }
+    // A message made only of these parts repeats its files among them.
+    let laid: Vec<Media> = []
+    parts(c, "components", 0, mut laid)?
+    if c.u64_or("flags", 0)? & 32768 != 0 && !laid.is_empty() { out = [] }
+    for found in laid { out.push(found.clone()) }
     for found in stickers(c, "sticker_items")? {
         out.push(Media { kind: "sticker", name: found.name.clone(), url: sticker_picture(found.id, found.format), w: 160, h: 160 })
     }
@@ -593,8 +745,18 @@ pub fn message(c: std.json.Cursor) -> Message fails { std.json.Bad } {
         }
     }?
     let author = person(c.field("author")?)?
+    let named: Vec<Person> = []
+    each<std.json.Bad>(c, "mentions") { user => named.push(person(user)?) }?
+    let answers: Option<Quote> = .None
+    if reply != 0 {
+        if c.opt_field("referenced_message")? is .Some(from) {
+            let who = person(from.field("author")?)?
+            named.push(who.clone())
+            answers = .Some(Quote { author: who.id, content: content(from)?, pictured: !media(from)?.is_empty() })
+        }
+    }
     let member: Option<Member> = match c.opt_field("member")? { .Some(found) => .Some(member_of(found, id_of(c, "guild_id")?, author.id)?), .None => .None }
-    Message { id: id_of(c, "id")?, channel: id_of(c, "channel_id")?, author, member, content: text, reply, media: carried, forwarded,
+    Message { id: id_of(c, "id")?, channel: id_of(c, "channel_id")?, author, member, named, answers, content: text, reply, media: carried, forwarded,
         raw: c.opt_str("content")? ?? "", pinned: c.bool_or("pinned", false)?, edited: c.opt_str("edited_timestamp")? is .Some(_), reactions: reactions(c)? }
 }
 
@@ -636,6 +798,7 @@ pub fn dispatch(name: str, data: std.json.Cursor, me: i64) -> Option<Event> fail
             .Some(.MessagesRemoved(ids))
         }
         "MESSAGE_REACTION_ADD" | "MESSAGE_REACTION_REMOVE" => .Some(.ReactionChanged { message: id_of(data, "message_id")?, who: id_of(data, "user_id")?, reaction: emoji_of(data.field("emoji")?)?, added: name == "MESSAGE_REACTION_ADD" })
+        "MESSAGE_POLL_VOTE_ADD" | "MESSAGE_POLL_VOTE_REMOVE" => .Some(.PollVoted { message: id_of(data, "message_id")?, who: id_of(data, "user_id")?, answer: data.i64_or("answer_id", 0)?, added: name == "MESSAGE_POLL_VOTE_ADD" })
         "MESSAGE_REACTION_REMOVE_ALL" => .Some(.ReactionsCleared { message: id_of(data, "message_id")?, only: .None })
         "MESSAGE_REACTION_REMOVE_EMOJI" => .Some(.ReactionsCleared { message: id_of(data, "message_id")?, only: .Some(emoji_of(data.field("emoji")?)?) })
         "MESSAGE_ACK" => .Some(.Read(Reading { channel: id_of(data, "channel_id")?, last: id_of(data, "message_id")?, mentions: data.i64_or("mention_count", 0)? }))

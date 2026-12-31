@@ -23,6 +23,10 @@ fn shown_size(item: bloodycord.models.CachedMedia, found: Option<Picture>, most_
 }
 
 pub fn media_view(s: AppState, id: i64, items: Vec<bloodycord.models.CachedMedia>, room: f32, t: Chrome, mut v: ui.View<Action>) {
+    for i in 0..items.len() {
+        if items[i].kind != "words" { continue }
+        v.col("words-${i}", ui.Box {}) { mut v => markdown_view(s, items[i].note, id, s.reveal == id, std.num.min(room, 480.0), t, mut v) }
+    }
     let places: Vec<u64> = []
     for i in 0..items.len() { if is_picture(items[i]) { places.push(i) } }
     if places.len() == 1 {
@@ -39,7 +43,12 @@ pub fn media_view(s: AppState, id: i64, items: Vec<bloodycord.models.CachedMedia
             v.row("tiles-${i}", ui.Box { h: .Fixed(side), gap: TILE_GAP }) { mut v =>
                 for k in i..std.num.min(i + 2, places.len()) {
                     let item = items[places[k]]
-                    shot(s, id, places[k], item, tile_key(item), side, side, t, mut v)
+                    // A picture smaller than its tile keeps its size.
+                    if item.w > 0 && item.h > 0 && item.w.to_f32() < side && item.h.to_f32() < side {
+                        v.row("small-${k}", ui.Box { w: .Fixed(side), h: .Fixed(side), align: .Center, justify: .Center }) { mut v =>
+                            shot(s, id, places[k], item, tile_key(item), item.w.to_f32(), item.h.to_f32(), t, mut v)
+                        }
+                    } else { shot(s, id, places[k], item, tile_key(item), side, side, t, mut v) }
                 }
             }
             i += 2
@@ -50,7 +59,10 @@ pub fn media_view(s: AppState, id: i64, items: Vec<bloodycord.models.CachedMedia
         match item.kind {
             "file" => file_card(mut v, "file-${i}", item.name, item.note, item.page, t)
             "sticker" => sticker_view(s, i, item, t, mut v)
-            "embed" | "card" => embed_view(s, i, item, room, t, mut v)
+            "button" => if i == 0 || items[i - 1].kind != "button" { bot_buttons(s, i, items, t, mut v) }
+            "select" => bot_select(mut v, i, item.name, t)
+            "poll" => poll_view(s, id, item, room, t, mut v)
+            "embed" | "card" => embed_view(s, id, i, item, room, t, mut v)
             _ => ()
         }
     }
@@ -59,15 +71,28 @@ pub fn media_view(s: AppState, id: i64, items: Vec<bloodycord.models.CachedMedia
 fn shot(s: AppState, id: i64, place: u64, item: bloodycord.models.CachedMedia, key: str, w: f32, h: f32, t: Chrome, mut v: ui.View<Action>) {
     let hidden = item.note == "spoiler" && s.reveal != id
     v.stack("shot-${place}", ui.Box { w: .Fixed(w), h: .Fixed(h) }) { mut v =>
-        picture_box(mut v, "face", if hidden { Option<Picture>.None } else { picture(s, key) }, w, h, 8.0, t.panel)
+        picture_box(mut v, "face", if hidden { picture(s, cover_key(item)) } else { picture(s, key) }, w, h, 4.0, t.panel)
+        if hidden { let shade = v.style(ui.Style { bg: .Some(ui.Color.from_rgb(0x000000, 0.45)), radius: 4.0, blocks_input: false }); v.rect("shade", ui.Box { w: .Fixed(w), h: .Fixed(h), style: shade }) }
         let clear = v.style(ui.Style { bg: .Some(ui.Color.clear()) })
         v.row("press", ui.Box { w: .Fixed(w), h: .Fixed(h), style: clear, align: .Center, justify: .Center }) { mut v =>
             v.on_click(if hidden { .Reveal(id) } else if item.kind == "video" && is_web(item.page) { .OpenPage(item.page.clone()) } else { .ViewPicture(id, place) })
             v.describe_label(if hidden { "Spoiler, click to reveal" } else { "Open ${item.name}" })
-            if hidden || item.kind == "video" {
-                let pill = v.style(ui.Style { bg: .Some(ui.Color.from_rgb(0x000000, 0.7)), radius: 16.0, pad: ui.Insets.xy(12.0, 0.0) })
-                v.row("pill", ui.Box { w: .Hug, h: .Fixed(32.0), style: pill, align: .Center, gap: 6.0 }) { mut v =>
-                    line_text(mut v, "text", if hidden { "SPOILER" } else { "Play in browser" }, .Hug, rgb(0xffffff), 14.0, FACE_SEMIBOLD, 18.0)
+            if !hidden && item.kind == "video" { play_badge(mut v) }
+            if hidden {
+                let pill = v.style(ui.Style { bg: .Some(ui.Color.from_rgb(0x000000, 0.9)), radius: 14.0, pad: ui.Insets.xy(12.0, 0.0) })
+                v.row("pill", ui.Box { w: .Hug, h: .Fixed(28.0), style: pill, align: .Center, gap: 6.0 }) { mut v =>
+                    line_text(mut v, "text", "SPOILER", .Hug, rgb(0xffffff), 14.0, FACE_SEMIBOLD, 18.0)
+                }
+            }
+        }
+        if !hidden && s.hovered_message == id && is_web(item.page) && w >= 64.0 && h >= 48.0 {
+            let corner = v.style(ui.Style { blocks_input: false, pad: ui.Insets.all(8.0) })
+            v.col("save-place", ui.Box { w: .Fixed(w), h: .Fixed(h), style: corner, align: .End }) { mut v =>
+                let dark = v.style(ui.Style { bg: .Some(ui.Color.from_rgb(0x000000, 0.75)), hover_bg: .Some(ui.Color.from_rgb(0x000000, 0.95)), radius: 6.0 })
+                v.row("save", ui.Box { w: .Fixed(32.0), h: .Fixed(32.0), style: dark, align: .Center, justify: .Center }) { mut v =>
+                    v.on_click(.OpenPage(item.page.clone()))
+                    v.describe_label("Open ${item.name} in the browser to save it")
+                    icon(mut v, "mark", .Download, 20.0, rgb(0xffffff))
                 }
             }
         }
@@ -83,56 +108,130 @@ fn sticker_view(s: AppState, i: u64, item: bloodycord.models.CachedMedia, t: Chr
 }
 
 pub fn file_card(mut v: ui.View<Action>, key: str, name: str, note: str, page: str, t: Chrome) {
-    let card = v.style(ui.Style { bg: .Some(t.panel), border: .Some(t.edge), border_w: 1.0, radius: 8.0, pad: ui.Insets.all(12.0) })
+    let card = v.style(ui.Style { bg: .Some(t.sidebar), border: .Some(t.edge), border_w: 1.0, radius: 8.0, pad: ui.Insets.all(12.0) })
     v.spacer("${key}-gap", .Fill, .Fixed(4.0))
     v.row(key, ui.Box { w: .Fixed(EMBED_W), h: .Fixed(58.0), style: card, align: .Center, gap: 12.0 }) { mut v =>
         if is_web(page) { v.on_click(.OpenPage(page.clone())); v.describe_label("Open ${name} in the browser") }
-        icon(mut v, "mark", .File, 30.0, t.dim)
+        icon(mut v, "mark", .File, 30.0, t.accent)
         v.col("texts", ui.Box {}) { mut v =>
-            line_text(mut v, "name", clip_text(name, 48), .Fill, if is_web(page) { t.link } else { t.ink }, 14.0, FACE_REGULAR, 18.0)
+            line_text(mut v, "name", clip_text(name, 48), .Fill, t.ink, 14.0, FACE_MEDIUM, 18.0)
             if !note.is_empty() { line_text(mut v, "note", note, .Fill, t.muted, 12.0, FACE_REGULAR, 16.0) }
         }
         if is_web(page) { icon(mut v, "open", .Download, 20.0, t.dim) }
     }
 }
 
-fn embed_view(s: AppState, i: u64, item: bloodycord.models.CachedMedia, room: f32, t: Chrome, mut v: ui.View<Action>) {
+/// Ported from Yapfast (yapfast-iced: message/embed.rs), GPL-3.0-or-later. See THIRD-PARTY-NOTICES.md.
+fn embed_view(s: AppState, id: i64, i: u64, item: bloodycord.models.CachedMedia, room: f32, t: Chrome, mut v: ui.View<Action>) {
     let width = std.num.min(EMBED_W, room)
-    let card = v.style(ui.Style { bg: .Some(t.panel), radius: 4.0, clip_children: true })
+    let more = bloodycord.discord.Card.read(item.more)
+    let thumb = item.kind == "card" && !item.url.is_empty()
+    let texts = width - 32.0 - (if thumb { 96.0 } else { 0.0 })
+    let small = t
+    small.size = 14.0
+    let card = v.style(ui.Style { bg: .Some(t.panel), border: .Some(t.edge), border_w: 1.0, radius: 4.0, clip_children: true })
     v.spacer("embed-gap-${i}", .Fill, .Fixed(4.0))
     v.row("embed-${i}", ui.Box { w: .Fixed(width), style: card }) { mut v =>
-        let bar = surface(mut v, t.edge, 0.0, 0.0)
+        let bar = surface(mut v, if more.color == 0 { t.edge } else { rgb(more.color) }, 0.0, 0.0)
         v.rect("bar", ui.Box { w: .Fixed(4.0), h: .Fill, style: bar })
-        let inner = v.style(ui.Style { pad: ui.Insets.all(12.0) })
-        v.row("body", ui.Box { style: inner, gap: 12.0 }) { mut v =>
-            v.col("texts", ui.Box { gap: 6.0 }) { mut v =>
+        let inner = v.style(ui.Style { pad: ui.Insets { left: 12.0, top: 10.0, right: 16.0, bottom: 16.0 } })
+        v.row("body", ui.Box { style: inner, gap: 16.0 }) { mut v =>
+            v.col("texts", ui.Box { gap: 8.0 }) { mut v =>
+                if !more.provider.is_empty() { line_text(mut v, "provider", clip_text(more.provider, 60), .Fill, t.ink, 12.0, FACE_REGULAR, 16.0) }
+                if !more.author.is_empty() { body_text(mut v, "author", more.author, t.ink, 14.0, 18.0) }
                 if !item.name.is_empty() {
                     let link = is_web(item.page)
-                    let title = v.style(ui.Style { color: .Some(if link { t.link } else { t.ink }), font: ui.Font.sized(15.0, FACE_SEMIBOLD) })
+                    let font = ui.Font.sized(16.0, script_face(item.name, FACE_SEMIBOLD))
+                    font.line_height = 21.0
+                    font.trim_line_height = false
+                    let title = v.style(ui.Style { color: .Some(if link { t.link } else { t.ink }), font })
                     v.col("title-box", ui.Box {}) { mut v =>
-                        if link { v.on_click(.OpenPage(item.page.clone())); v.describe_label("Open ${item.name} in the browser") }
+                        if link { v.on_click(.OpenPage(item.page.clone())); v.on_right_click(.LinkMenu(id, item.page.clone())); v.describe_label("Open ${item.name} in the browser") }
                         v.text("title", item.name, title)
                     }
                 }
                 if !item.note.is_empty() {
-                    let font = ui.Font.sized(14.0, FACE_REGULAR)
-                    font.line_height = 18.0
-                    font.trim_line_height = false
-                    let words = v.style(ui.Style { color: .Some(t.ink), font })
-                    let cut = item.note.floor_char_boundary(std.num.min(item.note.len(), 350))
-                    v.text("note", if cut < item.note.len() { "${item.note[0..cut]}…" } else { item.note.clone() }, words)
+                    let cut = item.note.floor_char_boundary(std.num.min(item.note.len(), 4000))
+                    v.col("note", ui.Box {}) { mut v => markdown_view(s, item.note[0..cut].clone(), id, s.reveal == id, texts, small, mut v) }
                 }
+                if !more.fields.is_empty() { embed_fields(s, id, more.fields, texts, small, mut v) }
                 if item.kind == "embed" && !item.url.is_empty() {
-                    let (w, h) = fit(item.w, item.h, width - 28.0, 300.0)
-                    picture_box(mut v, "picture", picture(s, media_key(item, EMBED_PICTURE_W, 300.0)), w, h, 4.0, t.raised)
+                    let (w, h) = fit(item.w, item.h, std.num.min(EMBED_PICTURE_W, texts), 300.0)
+                    v.stack("shown", ui.Box { w: .Fixed(w), h: .Fixed(h) }) { mut v =>
+                        picture_box(mut v, "picture", picture(s, media_key(item, EMBED_PICTURE_W, 300.0)), w, h, 4.0, t.raised)
+                        if more.provider == "YouTube" { v.col("play-place", ui.Box { h: .Fill, align: .Center, justify: .Center }) { mut v => play_badge(mut v) } }
+                        press_over(mut v, w, h, if more.provider == "YouTube" { .OpenPage(item.page.clone()) } else { .ViewPicture(id, i) }, "Open ${item.name}")
+                    }
                 }
+                if !more.footer.is_empty() { body_text(mut v, "footer", more.footer, t.ink, 12.0, 16.0) }
             }
-            if item.kind == "card" && !item.url.is_empty() {
+            if thumb {
                 let (w, h) = fit(item.w, item.h, 80.0, 80.0)
-                picture_box(mut v, "thumb", picture(s, media_key(item, 80.0, 80.0)), w, h, 4.0, t.raised)
+                v.stack("thumb", ui.Box { w: .Fixed(w), h: .Fixed(h) }) { mut v =>
+                    picture_box(mut v, "picture", picture(s, media_key(item, 80.0, 80.0)), w, h, 8.0, t.raised)
+                    press_over(mut v, w, h, .ViewPicture(id, i), "Open ${item.name}")
+                }
             }
         }
     }
+}
+
+/// Up to three fields share a row when they ask for it.
+fn embed_fields(s: AppState, id: i64, fields: Vec<(str, str, bool)>, room: f32, t: Chrome, mut v: ui.View<Action>) {
+    let i: u64 = 0
+    while i < fields.len() {
+        let many: u64 = 1
+        if fields[i].2 { while many < 3 && i + many < fields.len() && fields[i + many].2 { many += 1 } }
+        let wide = (room - 8.0 * (many - 1).to_f32()) / many.to_f32()
+        v.row("fields-${i}", ui.Box { gap: 8.0 }) { mut v =>
+            for k in i..i + many {
+                v.col("field-${k}", ui.Box { w: .Fixed(wide), gap: 2.0 }) { mut v =>
+                    v.col("name", ui.Box {}) { mut v => markdown_view(s, "**${fields[k].0}**", id, s.reveal == id, wide, t, mut v) }
+                    v.col("value", ui.Box {}) { mut v => markdown_view(s, fields[k].1, id, s.reveal == id, wide, t, mut v) }
+                }
+            }
+        }
+        i += many
+    }
+}
+
+/// The buttons that follow each other. Bots do not hear from Bloodycord, so only links work.
+fn bot_buttons(s: AppState, from: u64, items: Vec<bloodycord.models.CachedMedia>, t: Chrome, mut v: ui.View<Action>) {
+    v.spacer("buttons-gap-${from}", .Fill, .Fixed(4.0))
+    v.row("buttons-${from}", ui.Box { h: .Fixed(32.0), gap: 8.0, align: .Center }) { mut v =>
+        for i in from..std.num.min(items.len(), from + 5) {
+            let one = items[i]
+            if one.kind != "button" { break }
+            let link = is_web(one.page)
+            let style = v.style(ui.Style { bg: .Some(match one.note { "1" => t.accent, "3" => t.success, "4" => t.danger, _ => t.button }), radius: 8.0, opacity: if link { 1.0 } else { 0.5 }, pad: ui.Insets.xy(12.0, 0.0) })
+            v.row("button-${i}", ui.Box { w: .Hug, h: .Fixed(32.0), style, align: .Center, gap: 6.0 }) { mut v =>
+                if link { v.on_click(.Leave(one.page.clone())) }
+                v.describe_label(if link { "Open ${one.page}" } else { "${one.name}: use the official app to press it" })
+                if link { icon(mut v, "mark", .External, 14.0, t.ink) }
+                note_line(s, mut v, "text", one.name, 60, if one.note == "1" || one.note == "3" || one.note == "4" { rgb(0xffffff) } else { t.ink }, 14.0, 18.0)
+            }
+        }
+    }
+}
+
+fn bot_select(mut v: ui.View<Action>, i: u64, name: str, t: Chrome) {
+    let style = v.style(ui.Style { bg: .Some(t.field), border: .Some(t.field_line), border_w: 1.0, radius: 8.0, opacity: 0.6, pad: ui.Insets.xy(12.0, 0.0) })
+    v.spacer("select-gap-${i}", .Fill, .Fixed(8.0))
+    v.row("select-${i}", ui.Box { w: .Fixed(400.0), h: .Fixed(40.0), style, align: .Center }) { mut v =>
+        v.describe_label("${name}: use the official app to choose")
+        line_text(mut v, "text", clip_text(name, 48), .Fill, t.dim, 16.0, FACE_REGULAR, 20.0)
+        icon(mut v, "open", .ChevronDown, 16.0, t.dim)
+    }
+}
+
+fn press_over(mut v: ui.View<Action>, w: f32, h: f32, move action: Action, label: str) {
+    let clear = v.style(ui.Style { bg: .Some(ui.Color.clear()) })
+    v.row("press", ui.Box { w: .Fixed(w), h: .Fixed(h), style: clear }) { mut v => v.on_click(move action); v.describe_label(label) }
+}
+
+fn play_badge(mut v: ui.View<Action>) {
+    let round = v.style(ui.Style { bg: .Some(ui.Color.from_rgb(0x000000, 0.6)), radius: 24.0, blocks_input: false })
+    v.row("play", ui.Box { w: .Fixed(48.0), h: .Fixed(48.0), style: round, align: .Center, justify: .Center }) { mut v => icon(mut v, "mark", .Play, 20.0, rgb(0xffffff)) }
 }
 
 /// The open picture over everything else.

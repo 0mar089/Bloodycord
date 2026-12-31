@@ -329,7 +329,7 @@ fn thought(s: AppState, note: str, w: f32, shape: Shape, t: Chrome, mut v: ui.Vi
             let size: f32 = if full { 14.0 } else { 13.0 }
             let bubble = v.style(ui.Style { bg: .Some(t.popover), border: .Some(t.edge), border_w: 1.0, radius: if full { 16.0 } else { 14.0 }, pad: ui.Insets.xy(12.0, 7.0) })
             // The words of a status set how wide its bubble is.
-            let wide = v.measure_text(plain_text(note), ui.Font.sized(size, FACE_REGULAR)) + (if has_glyphs(note) { 50.0 } else { 34.0 })
+            let wide = v.measure_text(plain_text(s, note), ui.Font.sized(size, FACE_REGULAR)) + (if has_glyphs(note) { 50.0 } else { 34.0 })
             v.col("thought", ui.Box { w: .Fixed(std.num.min(wide, most)), style: bubble }) { mut v => note_line(s, mut v, "text", note, ((most - 24.0) / (size * 0.5)).to_u64(), t.ink, size, 18.0) }
         }
     }

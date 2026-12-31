@@ -456,7 +456,7 @@ fn converse(token: str, mut held: i64, mut conn: http.WsConn, commands: std.sync
             }
             .Ok(.Away(away)) => { if shown.away != away { shown.away = away; shown.stale = shown.told != 0 } }
             .Ok(.Gifs(query)) => tell(notices, .Gifs { query: query.clone(), found: bloodycord.api.gifs(at, token, query) })
-            .Ok(.Stickers) => tell(notices, .Stickers(bloodycord.api.sticker_packs(at)))
+            .Ok(.Stickers) => tell(notices, .Stickers(bloodycord.api.sticker_packs(at, token)))
             _ => ()
         }
         if link.found.try_recv() is .Ok(linked) { return .Asked(.Enter(linked)) }

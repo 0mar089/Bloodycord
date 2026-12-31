@@ -14,6 +14,25 @@ pub const FACE_CJK: u8 = 22
 const STYLE_FONTS: [u32; 11] = [3, 4, 6, 7, 8, 10, 12, 13, 14, 15, 16]
 const FACE_STYLE: u8 = 23
 
+pub const FACE_BOLD_ITALIC: u8 = 34
+const FACE_THAI: u8 = 35
+const FACE_DEVANAGARI: u8 = 36
+
+/// The usual face, or another one for letters that neither DM Sans nor the system's spare font has.
+pub fn script_face(text: str, usual: u8) -> u8 {
+    for i in 0..text.len() {
+        // Every script below starts at three bytes.
+        if text.byte(i) < 0xE0 { continue }
+        for letter in std.text.chars(text) {
+            if letter >= 0x2E80 && letter < 0xA4D0 || letter >= 0xAC00 && letter < 0xD7B0 || letter >= 0xFF00 && letter < 0xFFF0 { return FACE_CJK }
+            if letter >= 0x0E00 && letter < 0x0E80 { return FACE_THAI }
+            if letter >= 0x0900 && letter < 0x0980 { return FACE_DEVANAGARI }
+        }
+        return usual
+    }
+    usual
+}
+
 /// The face of a name that has a style, or the usual one. The fonts of the styles only have Latin letters.
 pub fn styled_face(font: u32, name: str, usual: u8) -> u8 {
     for letter in std.text.chars(name) { if letter > 0x17f { return usual } }
@@ -24,6 +43,10 @@ pub fn styled_face(font: u32, name: str, usual: u8) -> u8 {
 /// `family` is the font that the person chose, or empty.
 pub fn load_fonts(mut win: ui.Window, family: str) needs { ui.WindowHost, bloodycord.assets.Native } {
     for name in ["Noto Sans CJK SC", "Noto Sans CJK JP", "WenQuanYi Micro Hei", "Hiragino Sans", "Microsoft YaHei"] { if win.font(FACE_CJK, name, 0) { break } }
+    for name in ["Noto Sans Thai", "Leelawadee UI", "Thonburi"] { if win.font(FACE_THAI, name, 0) { break } }
+    for name in ["Noto Sans Devanagari", "Nirmala UI", "Kohinoor Devanagari"] { if win.font(FACE_DEVANAGARI, name, 0) { break } }
+    let slanted = bloodycord.assets.font_path(6 + STYLE_FONTS.len().to_u32())
+    if slanted.is_empty() || !win.font(FACE_BOLD_ITALIC, slanted, 0) { let _ = win.font(FACE_BOLD_ITALIC, "sans-serif", 3) }
     for i in 0..6u8 {
         if !family.is_empty() && i < 4 && win.font(FACE_REGULAR + i, family, i) { continue }
         let path = bloodycord.assets.font_path(i.to_u32())
@@ -184,7 +207,7 @@ pub fn line_text(mut v: ui.View<Action>, key: str, value: str, w: ui.Sizing, col
         veil(mut v, key, value, w, color, size, line, 0.0, false) { mut v, plain => line_text(mut v, "plain", plain, w, color, size, face, line) }
         return
     }
-    let font = ui.Font.sized(size, face)
+    let font = ui.Font.sized(size, script_face(value, face))
     font.line_height = line
     font.trim_line_height = false
     let style = v.style(ui.Style { color: .Some(color), font })

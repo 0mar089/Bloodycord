@@ -16,100 +16,200 @@ fn clock_text(s: AppState, timestamp: i64) -> str {
 }
 
 /// `source` names the picture of an emoji.
-struct Span { text: str, mark: Mark, width: f32, source: str = "" }
+struct Span { text: str, ink: Ink, link: str, tint: Option<ui.Color> = .None, width: f32, source: str = "", face: u8 = 0 }
 
-fn mark_font(mark: Mark, size: f32) -> ui.Font {
-    match mark {
-        .Bold => ui.Font.sized(size, FACE_BOLD)
-        .Emphasis => ui.Font.sized(size, FACE_ITALIC)
-        .Mention => ui.Font.sized(size, FACE_MEDIUM)
-        .Code | .CodeBlock => ui.Font.sized(size * 0.875, ui.FACE_MONO)
-        _ => ui.Font.sized(size, FACE_REGULAR)
-    }
+/// How the lines of one block are written.
+@derive(Copy)
+struct Script { size: f32, line: f32, glyph: f32, color: ui.Color, heavy: bool = false }
+
+fn run_font(ink: Ink, link: str, how: Script) -> ui.Font {
+    if ink.code { return ui.Font.sized(how.size, ui.FACE_MONO) }
+    let strong = ink.bold || how.heavy
+    let face = if strong && ink.italic { FACE_BOLD_ITALIC } else if strong { FACE_BOLD } else if ink.italic { FACE_ITALIC } else if pilled(link) { FACE_MEDIUM } else { FACE_REGULAR }
+    ui.Font.sized(how.size, face)
 }
 
-fn mark_pad(mark: Mark) -> f32 {
-    match mark { .Code => 4.0, .Mention | .Spoiler => 2.0, _ => 0.0 }
-}
+/// Whether what a link names shows on a ground of its own.
+fn pilled(link: str) -> bool { link == "everyone" || link.starts_with("user:") || link.starts_with("role:") || link.starts_with("channel:") || link.starts_with("command:") }
+
+fn run_pad(ink: Ink, link: str) -> f32 { if ink.code { 3.0 } else if pilled(link) || ink.hidden { 2.0 } else { 0.0 } }
 
 pub fn markdown_view(s: AppState, content: str, id: i64, revealed: bool, width: f32, t: Chrome, mut v: ui.View<Action>) {
     let pictures = has_glyphs(content)
     let (plain, emotes) = if pictures { lift_emotes(content) } else { (content.clone(), Vec.new<Piece>()) }
     let big = pictures && only_glyphs(plain, emotes)
-    let parts = markdown(plain)
-    let glyph = if big { 48.0 } else { (t.size * 1.375).round() }
+    let blocks = blocks_of(plain)
     let line_h = (t.size * 1.3).round()
     // Profiles write smaller than messages can.
     if t.size >= 15.0 { line_h = std.num.max(bloodycord.tokens.LINE_MESSAGE, line_h) }
-    if pictures { line_h = std.num.max(line_h, glyph + (if big { 4.0 } else { 1.0 })) }
-    if !pictures && parts.len() == 1 && parts[0].mark == .Text {
-        let font = ui.Font.sized(t.size, FACE_REGULAR)
-        font.line_height = line_h
+    let ratio = line_h / t.size
+    v.col("markdown", ui.Box {}) { mut v =>
+        for i in 0..blocks.len() {
+            let block = blocks[i]
+            let how = match block.shape {
+                .Heading(1) => Script { size: t.size * 1.5, line: 0.0, glyph: 0.0, color: t.ink, heavy: true }
+                .Heading(2) => Script { size: t.size * 1.25, line: 0.0, glyph: 0.0, color: t.ink, heavy: true }
+                .Heading(_) => Script { size: t.size, line: 0.0, glyph: 0.0, color: t.ink, heavy: true }
+                .Subtext => Script { size: t.size * 0.875, line: 0.0, glyph: 0.0, color: t.dim }
+                .Code => Script { size: t.size * 0.875, line: 0.0, glyph: 0.0, color: t.ink }
+                .Words => Script { size: t.size, line: 0.0, glyph: 0.0, color: if block.quoted { t.dim } else { t.ink } }
+            }
+            how.line = (how.size * ratio).round()
+            how.glyph = if big { 48.0 } else { (how.size * 1.375).round() }
+            let (above, inside) = block_space(blocks, i)
+            if above > 0.0 { v.spacer("gap-${i}", .Fill, .Fixed(above)) }
+            let most = if block.quoted { width - 16.0 } else { width }
+            if !block.quoted { block_view(s, mut v, "block-${i}", block, emotes, id, revealed, most, how, big, t); continue }
+            let starts_here = i == 0 || !blocks[i - 1].quoted
+            let ends_here = i + 1 == blocks.len() || !blocks[i + 1].quoted
+            let top: f32 = if starts_here { 2.0 } else { 0.0 }
+            let foot: f32 = if ends_here { 2.0 } else { 0.0 }
+            let bar = v.style(ui.Style { bg: .Some(t.spine), radii: .Some(ui.CornerRadii { tl: top, tr: top, br: foot, bl: foot }) })
+            v.row("quote-${i}", ui.Box { gap: 12.0 }) { mut v =>
+                v.rect("bar", ui.Box { w: .Fixed(4.0), h: .Fill, style: bar })
+                v.col("inside", ui.Box {}) { mut v =>
+                    if inside > 0.0 { v.spacer("gap", .Fill, .Fixed(inside)) }
+                    block_view(s, mut v, "block", block, emotes, id, revealed, most, how, big, t)
+                }
+            }
+        }
+    }
+}
+
+/// The room above a block, and above it inside its quote's bar.
+fn block_space(blocks: Vec<Block>, i: u64) -> (f32, f32) {
+    let block = blocks[i]
+    let opens = block.quoted && (i == 0 || !blocks[i - 1].quoted)
+    let first = i == 0 || opens
+    let top: f32 = match block.shape { .Heading(3) if first => 4.0, .Heading(_) if first => 8.0, .Heading(_) => 16.0, .Code => 6.0, _ => 0.0 }
+    let below: f32 = if i > 0 { match blocks[i - 1].shape { .Heading(_) => 8.0, _ => 0.0 } } else { 0.0 }
+    if i == 0 { return if block.quoted { (4.0, top) } else { (top, 0.0) } }
+    if opens { (std.num.max(4.0, below), top) }
+    else if block.quoted { (0.0, std.num.max(top, below)) }
+    else if blocks[i - 1].quoted { (std.num.max(4.0, top), 0.0) }
+    else { (std.num.max(top, below), 0.0) }
+}
+
+/// The parts of a word that fit on a line of their own.
+fn broken_word(word: str, font: ui.Font, width: f32, mut v: ui.View<Action>) -> Vec<str> {
+    let out: Vec<str> = []
+    if word.len() <= 24 || v.measure_text(word, font) <= width { out.push(word.clone()); return out }
+    let from: u64 = 0
+    while from < word.len() {
+        // Halves close in on the longest part that fits.
+        let low = from
+        let high = word.len()
+        while low < high {
+            let middle = word.floor_char_boundary((low + high + 1) / 2)
+            if middle <= low { break }
+            if v.measure_text(word[from..middle], font) <= width { low = middle } else { high = word.floor_char_boundary(middle - 1) }
+        }
+        let end = if low > from { low } else { std.text.next_grapheme(word, from) }
+        out.push(word[from..end].clone())
+        from = end
+    }
+    out
+}
+
+fn block_view(s: AppState, mut v: ui.View<Action>, key: str, block: Block, emotes: Vec<Piece>, id: i64, revealed: bool, width: f32, how: Script, big: bool, t: Chrome) {
+    if block.shape == .Code { code_block(mut v, key, block.text, how, t); return }
+    let runs = runs_of(block.text)
+    if runs.is_empty() || !has_glyphs(block.text) && runs.len() == 1 && runs[0].ink == (Ink {}) && runs[0].link.is_empty() && script_face(block.text, 0) == 0 {
+        let font = run_font(Ink {}, "", how)
+        font.line_height = how.line
         font.trim_line_height = false
-        let style = v.style(ui.Style { color: .Some(t.ink), font })
-        v.text("markdown", parts[0].text, style)
+        let style = v.style(ui.Style { color: .Some(how.color), font })
+        v.text(key, if runs.is_empty() { " " } else { runs[0].text }, style)
         return
     }
-    v.col("markdown", ui.Box {}) { mut v =>
+    v.col(key, ui.Box {}) { mut v =>
         let line: Vec<Span> = []
         let used: f32 = 0.0
         let row: u64 = 0
-        for part in parts {
-            if part.mark == .CodeBlock {
-                if !line.is_empty() { text_line(s, mut v, row, line, id, revealed, line_h, glyph, t); row += 1; line = []; used = 0.0 }
-                code_block(mut v, row, part.text.trim(), t)
-                row += 1
-                continue
-            }
-            let font = mark_font(part.mark, t.size)
-            let pad = mark_pad(part.mark) * 2.0
-            let segments = part.text.split("\n")
+        for part in runs {
+            let font = run_font(part.ink, part.link, how)
+            let pad = run_pad(part.ink, part.link) * 2.0
+            let words = if part.link.contains(":") { name_words(s, part.link, part.text) } else { part.text.clone() }
+            let tint: Option<ui.Color> = if part.link.starts_with("role:") { role_tint(s, part.link) } else { .None }
+            let segments = words.split("\n")
             for k in 0..segments.len() {
-                if k > 0 { text_line(s, mut v, row, line, id, revealed, line_h, glyph, t); row += 1; line = []; used = 0.0 }
+                if k > 0 { text_line(s, mut v, row, line, id, revealed, how, t); row += 1; line = []; used = 0.0 }
                 let run = ""
                 let run_w: f32 = 0.0
-                for piece in word_pieces(s, segments[k], emotes, if big { BIG_GLYPH_PX } else { GLYPH_PX }) {
+                let face: u8 = 0
+                for piece in if part.ink.code { code_words(segments[k]) } else { word_pieces(s, segments[k], emotes, if big { BIG_GLYPH_PX } else { GLYPH_PX }) } {
                     if !piece.source.is_empty() {
                         if !run.is_empty() {
-                            line.push(Span { text: run.clone(), mark: part.mark, width: run_w })
+                            line.push(Span { text: run.clone(), ink: part.ink, link: part.link.clone(), tint, width: run_w, face })
                             used += run_w + pad
                             run = ""
                             run_w = 0.0
                         }
-                        if used + glyph + 2.0 > width && used > 0.0 {
-                            text_line(s, mut v, row, line, id, revealed, line_h, glyph, t)
+                        if used + how.glyph + 2.0 > width && used > 0.0 {
+                            text_line(s, mut v, row, line, id, revealed, how, t)
                             row += 1
                             line = []
                             used = 0.0
                         }
-                        line.push(Span { text: piece.text.clone(), mark: part.mark, width: glyph + 2.0, source: piece.source.clone() })
-                        used += glyph + 2.0
+                        line.push(Span { text: piece.text.clone(), ink: part.ink, link: part.link.clone(), tint, width: how.glyph + 2.0, source: piece.source.clone() })
+                        used += how.glyph + 2.0
                         continue
                     }
-                    let word = piece.text
-                    let joined = "${run}${word}"
-                    let joined_w = v.measure_text(joined, font)
-                    if used + pad + joined_w > width && (used > 0.0 || !run.is_empty()) {
-                        if !run.is_empty() { line.push(Span { text: run.clone(), mark: part.mark, width: run_w }) }
-                        text_line(s, mut v, row, line, id, revealed, line_h, glyph, t)
-                        row += 1
-                        line = []
-                        used = 0.0
-                        run = word.clone()
-                        run_w = v.measure_text(run, font)
-                    } else {
-                        run = joined
-                        run_w = joined_w
+                    let script = script_face(piece.text, 0)
+                    if script != face && !run.is_empty() {
+                        line.push(Span { text: run.clone(), ink: part.ink, link: part.link.clone(), tint, width: run_w, face })
+                        used += run_w + pad
+                        run = ""
+                        run_w = 0.0
+                    }
+                    face = script
+                    let font = scripted(font, face)
+                    for word in broken_word(piece.text, font, width - pad, mut v) {
+                        let joined = "${run}${word}"
+                        let joined_w = v.measure_text(joined, font)
+                        if used + pad + joined_w > width + 0.5 && (used > 0.0 || !run.is_empty()) && !hangs(word) {
+                            if !run.is_empty() { line.push(Span { text: run.clone(), ink: part.ink, link: part.link.clone(), tint, width: run_w, face }) }
+                            text_line(s, mut v, row, line, id, revealed, how, t)
+                            row += 1
+                            line = []
+                            used = 0.0
+                            run = word.clone()
+                            run_w = v.measure_text(run, font)
+                        } else {
+                            run = joined
+                            run_w = joined_w
+                        }
                     }
                 }
                 if !run.is_empty() {
-                    line.push(Span { text: run, mark: part.mark, width: run_w })
+                    line.push(Span { text: run, ink: part.ink, link: part.link.clone(), tint, width: run_w, face })
                     used += run_w + pad
                 }
             }
         }
-        if !line.is_empty() { text_line(s, mut v, row, line, id, revealed, line_h, glyph, t) }
+        if !line.is_empty() { text_line(s, mut v, row, line, id, revealed, how, t) }
     }
+}
+
+fn scripted(font: ui.Font, face: u8) -> ui.Font {
+    let out = font
+    if face != 0 { out.face = face }
+    out
+}
+
+/// The mark after a mention or a link stays on its line.
+fn hangs(word: str) -> bool { let mark = word.trim(); mark.len() == 1 && ".,:;!?)".contains(mark) }
+
+/// Code keeps its emoji as text.
+fn code_words(text: str) -> Vec<Piece> {
+    let out: Vec<Piece> = []
+    for word in words_of(text) { out.push(Piece { text: word.clone() }) }
+    out
+}
+
+fn role_tint(s: AppState, link: str) -> Option<ui.Color> {
+    let id = std.num.parse_i64(link[5..link.len()]) catch { _ => return .None }
+    match s.around.roles.lookup(id) { .Some(role) if role.color != 0 => .Some(rgb(role.color)), _ => .None }
 }
 
 /// Words, with every emoji whose picture is ready on its own. Until then an emoji stays as text.
@@ -126,12 +226,13 @@ fn word_pieces(s: AppState, text: str, emotes: Vec<Piece>, side: u32) -> Vec<Pie
     out
 }
 
-/// Splits after each space, so every word keeps its trailing space.
+/// Splits after each space and slash, so every word keeps its trailing space.
 fn words_of(text: str) -> Vec<str> {
     let out: Vec<str> = []
     let from: u64 = 0
     for i in 0..text.len() {
-        if text.byte(i) == ' ' {
+        // An address may part after a slash.
+        if text.byte(i) == ' ' || (text.byte(i) == '/' && i > 0 && text.byte(i - 1) != '/' && i + 1 < text.len() && text.byte(i + 1) != '/') {
             out.push(text[from..i + 1].clone())
             from = i + 1
         }
@@ -140,42 +241,35 @@ fn words_of(text: str) -> Vec<str> {
     out
 }
 
-fn text_line(s: AppState, mut v: ui.View<Action>, row: u64, spans: Vec<Span>, id: i64, revealed: bool, line_h: f32, glyph: f32, t: Chrome) {
-    v.row("line-${row}", ui.Box { h: .Fixed(line_h), align: .Center }) { mut v =>
+fn text_line(s: AppState, mut v: ui.View<Action>, row: u64, spans: Vec<Span>, id: i64, revealed: bool, how: Script, t: Chrome) {
+    let tall = how.line
+    for span in spans { if !span.source.is_empty() { tall = std.num.max(tall, how.glyph + (if how.glyph > 40.0 { 4.0 } else { 1.0 })) } }
+    v.row("line-${row}", ui.Box { h: .Fixed(tall), align: .Center }) { mut v =>
         for i in 0..spans.len() {
             let span = spans[i]
-            let hidden = span.mark == .Spoiler && !revealed
-            let bg = match span.mark {
-                .Code => t.panel
-                .Mention => t.mention_bg
-                .Spoiler => if hidden { t.popover } else { t.selected }
-                _ => ui.Color.clear()
-            }
-            let color = match span.mark { .Mention => t.mention_text, .Link => t.link, .Spoiler => if hidden { t.popover } else { t.ink }, _ => t.ink }
-            let pad = mark_pad(span.mark)
-            let font = mark_font(span.mark, t.size)
-            font.line_height = line_h
+            let hidden = span.ink.hidden && !revealed
+            let pill = pilled(span.link)
+            let color = if hidden { ui.Color.clear() } else if pill { span.tint ?? t.mention_text } else if !span.link.is_empty() && !span.link.starts_with("time:") { t.link } else { how.color }
+            let bg = if hidden { t.popover } else if pill { match span.tint { .Some(tint) => ui.Color.mix_srgb(t.base, tint, 0.16), .None => ui.Color.mix_srgb(t.base, t.mention_text, 0.16) } }
+                else if span.ink.code { ui.Color.mix_srgb(t.base, t.ink, 0.07) } else if span.ink.hidden { t.selected } else { ui.Color.clear() }
+            let pad = run_pad(span.ink, span.link)
+            let font = scripted(run_font(span.ink, span.link, how), span.face)
+            font.line_height = how.line
             font.trim_line_height = false
-            let box = v.style(ui.Style { bg: .Some(bg), radius: 4.0, pad: ui.Insets.xy(pad, 0.0) })
+            let ground = std.num.min(tall, how.size * 1.375)
+            let box = v.style(ui.Style { bg: .Some(bg), radius: if pill { 4.0 } else { 3.0 }, pad: ui.Insets.xy(pad, 0.0), border: .Some(if span.ink.code && !hidden { ui.Color.mix_srgb(t.base, t.ink, 0.26) } else { ui.Color.clear() }), border_w: if span.ink.code { 1.0 } else { 0.0 } })
             let text = v.style(ui.Style { color: .Some(color), font })
-            v.row("span-${i}", ui.Box { w: .Fixed(span.width + pad * 2.0), h: .Fixed(line_h), style: box, align: .Center }) { mut v =>
-                if span.mark == .Underline {
-                    let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(0.0, line_h * 0.82, span.width, 1.0), fill: color })
-                }
-                if span.mark == .Strike {
-                    let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(0.0, line_h * 0.52, span.width, 1.0), fill: color })
-                }
-                if span.mark == .Spoiler {
+            v.row("span-${i}", ui.Box { w: .Fixed(span.width + pad * 2.0), h: .Fixed(if span.ink.code || pill || span.ink.hidden { ground } else { tall }), style: box, align: .Center }) { mut v =>
+                if !hidden && span.ink.underline { let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(pad, tall * 0.82, span.width, 1.0), fill: color }) }
+                if !hidden && span.ink.strike { let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(pad, tall * 0.52, span.width, 1.0), fill: color }) }
+                if span.ink.hidden {
                     v.on_click(.Reveal(id))
                     v.describe_label(if hidden { "Spoiler, click to reveal" } else { "Hide spoiler" })
                 }
-                if span.mark == .Link {
-                    v.on_click(.Copy(span.text.trim()))
-                    v.describe_label("Copy link")
-                }
-                if span.source.is_empty() { v.text_box("text", span.text, .Fill, .Fixed(line_h), text) }
+                if !hidden { follow(s, span.link, id, mut v) }
+                if span.source.is_empty() { v.text_box("text", span.text, .Fill, .Fixed(how.line), text) }
                 else if !hidden && picture(s, span.source) is .Some(found) {
-                    let scale = glyph / std.num.max(found.w, found.h)
+                    let scale = how.glyph / std.num.max(found.w, found.h)
                     v.image("glyph", ui.Size { w: found.w * scale, h: found.h * scale }, found.id)
                     v.describe_label(span.text)
                 }
@@ -184,12 +278,27 @@ fn text_line(s: AppState, mut v: ui.View<Action>, row: u64, spans: Vec<Span>, id
     }
 }
 
-fn code_block(mut v: ui.View<Action>, row: u64, code: str, t: Chrome) {
-    let frame = v.style(ui.Style { bg: .Some(t.panel), border: .Some(t.rail), border_w: 1.0, radius: 4.0, pad: ui.Insets.all(8.0) })
-    let font = ui.Font.sized(14.0, ui.FACE_MONO)
-    font.line_height = 18.0
+/// What a press on a link does. An address that the words do not show asks first.
+fn follow(s: AppState, link: str, id: i64, mut v: ui.View<Action>) {
+    if link.is_empty() { return }
+    let page = if link.starts_with("leave:") { link[6..link.len()].clone() } else { link.clone() }
+    if is_web(page) {
+        v.on_click(if link == page { .OpenPage(page.clone()) } else { .Leave(page.clone()) })
+        if id != 0 { v.on_right_click(.LinkMenu(id, page.clone())) }
+        v.describe_label("Open ${page}")
+        return
+    }
+    let cut = link.split(":")
+    let who = if cut.len() > 1 { std.num.parse_i64(cut[1]) catch { _ => 0i64 } } else { 0i64 }
+    if cut[0] == "user" && who != 0 { v.on_click(.Profile(if who == s.me { 1i64 } else { who })); v.describe_label("Open the profile of ${person_name(s, who)}") }
+    if cut[0] == "channel" && known_channel(s, who) { v.on_click(.Channel(who)); v.describe_label("Go to #${channel_name(s, who)}") }
+}
+
+fn code_block(mut v: ui.View<Action>, key: str, code: str, how: Script, t: Chrome) {
+    let frame = v.style(ui.Style { bg: .Some(t.panel), border: .Some(t.edge), border_w: 1.0, radius: 4.0, pad: ui.Insets.all((how.size / 2.0).round()) })
+    let font = ui.Font.sized(how.size, ui.FACE_MONO)
+    font.line_height = how.line
     font.trim_line_height = false
-    let style = v.style(ui.Style { color: .Some(t.ink), font })
-    v.spacer("code-gap-${row}", .Fill, .Fixed(4.0))
-    v.col("code-${row}", ui.Box { style: frame }) { mut v => v.text("code", code, style) }
+    let style = v.style(ui.Style { color: .Some(how.color), font })
+    v.col(key, ui.Box { style: frame }) { mut v => v.text("code", code, style) }
 }

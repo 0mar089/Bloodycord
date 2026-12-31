@@ -32,10 +32,11 @@ target/ui-gallery target/capturas
 | Composer | 44 px de alto, radio 8, iconos de 24 | [composer](capturas/composer.png) |
 | Perfil | Tarjeta de 300 px con banner de 105 y avatar de 80; ventana completa con pestañas | [tarjeta](capturas/profile.png), [completo](capturas/around-full.png) |
 | Emoji, GIF y stickers | 498 × 486, casillas de 56 con emoji de 36, stickers de 96 | [emoji](capturas/emoji.png), [GIF](capturas/gifs.png), [stickers](capturas/stickers.png) |
-| Imágenes | Hasta 550 × 350, dos por fila si hay varias, radio 8, stickers de 160, vistas previas de 432 | [imágenes](capturas/media.png) |
+| Imágenes | Hasta 550 × 350, en mosaico si hay varias, radio 4, stickers de 160, vistas previas de 432 | [imágenes](capturas/media.png) |
 | Menú contextual | 254 px, filas de 36, se abre en el puntero | [menú](capturas/context-menu.png) |
 | Ajustes | Barra lateral de 266 px, contenido de 696 como máximo (960 en perfiles y temas), interruptores de 48 × 24 | [perfil](capturas/settings.png), [voz](capturas/set-voice.png), [atajos](capturas/set-keybinds.png), [búsqueda](capturas/set-search.png), [accesibilidad](capturas/accessibility.png), [temas](capturas/themes.png) |
-| Cambio rápido y búsqueda | 500 px de ancho, 400 de alto como máximo, filtros en pastillas | [Ctrl+K](capturas/switcher.png), [búsqueda](capturas/search.png) |
+| Cambio rápido | 570 × 440 como máximo, filas de 40 | [Ctrl+K](capturas/switcher.png) |
+| Búsqueda | 500 px de ancho, 400 de alto como máximo, filtros en pastillas | [búsqueda](capturas/search.png) |
 | Amigos | Pestañas, filas de 64 | [todos](capturas/friends.png), [pendientes](capturas/pending.png), [añadir](capturas/add-friend.png), [bloqueados](capturas/blocked.png), [menú](capturas/person-menu.png) |
 | Mensajes directos | Avatar de 32, vista previa de 12 px, contador | [conversación](capturas/direct.png) |
 | Diálogos | Confirmar y explorar canales | [borrar](capturas/delete.png), [explorar](capturas/browse.png) |
@@ -54,14 +55,22 @@ Referencia: Yapfast en `98f12ca`, carpeta `crates/yapfast-iced/src`. Los dos pro
 | Selector y diálogo de estado | `src/ui/status.blood` | Sí | Sí | Ninguna vista |
 | Varias cuentas | `src/ui/accounts.blood`, `src/app/accounts.blood` | Sí | Sí | Sin «Use a token», a propósito |
 | Tarjeta de perfil y panel lateral | `src/ui/profiles.blood`, `src/ui/profile_look.blood` | Sí | Sí | Sin tarjeta «In voice». El nombre usa su letra y su primer color, sin los efectos de neón o degradado. El campo de mensaje lleva la flecha de enviar en vez del botón de emoji |
-| Perfil completo y pestañas | `src/ui/profile_full.blood` | Sí | Sí | Las mismas. Una dirección larga no se parte en «/» |
+| Perfil completo y pestañas | `src/ui/profile_full.blood` | Sí | Sí | Las mismas |
 | Lista de miembros | `src/ui/members.blood` | Sí | Sí | Sin las tarjetas «Activity» de arriba |
 | Editor del perfil | `src/ui/profile_edit.blood` | Sí | Sí | Falta la versión flotante. El color de banner por defecto es el de acento, no el del avatar |
 | Amigos, añadir y bloqueados | `src/ui/friends.blood` | Sí | Sí | Sin botón de nuevo mensaje. «Add Friend» no se parte en dos líneas a 960 px |
-| Solicitudes y spam | `src/ui/requests.blood` | Sí | Sí | Ninguna vista |
+| Solicitudes y spam | `src/ui/requests.blood` | Sí | Sí | El mensaje de quien pide se lee al abrirlo, no en la lista |
 | Menú de persona | `src/ui/friends.blood`, `src/ui/context_menus.blood` | Sí | Sí | Sin «Invite to server». Añade «Remove Friend» |
 | Lista de directos | `src/ui/shell.blood` | Sí | Sí | Sin la «x» de cerrar, ni crear grupos |
-| Conversación y composer | `src/ui/chat.blood`, `src/ui/composer.blood` | Sí | Sí | Sin botones de llamada, micrófono y ojo |
+| Conversación y composer | `src/ui/chat.blood`, `src/ui/composer.blood` | Sí | Sí | Sin botones de llamada, micrófono, ojo, campana e hilos. Las menciones del tema de la cabecera no llevan pastilla |
+| Texto de los mensajes | `src/ui/markdown.blood`, `src/ui/rich_text.blood` | Sí | Sí | Sin resaltado de sintaxis. El árabe y el hebreo no se ordenan de derecha a izquierda |
+| Tarjetas de enlace, archivos e imágenes | `src/ui/attachments.blood` | Solo imágenes y archivos | Sí | Los vídeos y las descargas se abren en el navegador. Un mensaje de voz sale como archivo |
+| Encuestas | `src/ui/polls.blood` | No, se siguió el código de Yapfast | Sí | No se crean, no se cierran y no se ve quién votó |
+| Botones y listas de bots | `src/ui/attachments.blood` | Sí | Solo el dibujo | Solo se pulsan los enlaces: el resto sale atenuado. Sin el marco de color ni las columnas de los mensajes por piezas |
+| GIF, emoji y stickers | `src/ui/picker.blood` | Sí | Sí | Sin favoritos. Los stickers de Discord salen en un solo grupo, no por paquete |
+| Buscador rápido | `src/ui/switcher.blood` | Sí | Sí | Ninguna vista |
+| Menús de servidor y de canal | `src/ui/context_menus.blood` | Sí | Silenciar y copiar | Solo leer, silenciar en este equipo, carpeta, icono, enlace e identificador. Sin invitar, crear canales, editar ni salir del servidor |
+| Búsqueda de mensajes | `src/ui/modals.blood` | Sí | Sí | Busca en lo guardado en este equipo y sale en una ventana. Yapfast pregunta a Discord y usa un panel a la derecha |
 | Menú, edición, borrado, reacciones y fijados | `src/ui/message_actions.blood` | Sí | Sí | Sin hilos, aplicaciones ni «View Reactions» |
 | Marco y búsqueda de ajustes | `src/ui/settings.blood` | Sí | Sí | El buscador de Yapfast encuentra más: también atajos y descripciones |
 | Apariencia, temas y editor | `src/ui/theme_pages.blood`, `src/app/themes.blood` | Sí | Sí | Solo colores: ni arte, ni fuentes, ni «Performance and motion». Sin vistas previas en Marketplace |
@@ -79,12 +88,33 @@ Para repetirlo, `scripts/yapfast-reference.sh` prepara Yapfast y `tools/yapfast/
 ## Diferencias que quedan
 
 - **Emoji en el campo de texto.** Se ve el nombre (`:thumbs_up:`) hasta enviar el mensaje. En los mensajes salen en color.
-- **Cursiva.** Blood no permite elegir la variante cursiva de una familia. El énfasis usa un peso mayor.
+- **Eventos y explorar canales.** Con una cuenta ya no salen, porque Bloodycord solo tenía datos de muestra. Yapfast los enseña con datos de Discord.
+- **Lista de canales.** Sin hilos, sin quién está en cada sala de voz, sin el botón de invitar y sin el banner del servidor.
 - **Imágenes animadas.** Como en Yapfast, avatares, marcos de avatar, placas y efectos están quietos en reposo y se mueven con el puntero encima de la tarjeta, de la fila o del grupo de mensajes. Los banners animados se mueven siempre. Los iconos de servidor animados se quedan en el primer fotograma. En el selector, los stickers se mueven con el puntero encima.
 - **GIF.** La búsqueda no tiene favoritos ni sugerencias. Los de la demo son ejemplos locales.
 - **Miembros.** La lista enseña las primeras 100 filas.
 - **Voz, vídeo y sonidos.** Fuera del alcance.
 - **Marca.** El nombre y el logo son distintos a propósito.
+
+## Última revisión
+
+El 31/12/2026 se repitió la comparación en vivo, los dos programas en ventana propia contra el mismo servidor falso, a 1280 × 800 y 960 × 600. Se corrigió:
+
+- Marcos de avatar, placas y efectos se quedaban en el primer fotograma.
+- Las encuestas y los mensajes de bots hechos por piezas salían vacíos.
+- Los stickers de Discord nunca cargaban, porque la petición salía sin sesión.
+- Pulsar el nombre de un servidor o el botón derecho en un canal abría ajustes de muestra.
+- Al abrir un canal con mensajes sin leer no salía la línea «NEW».
+- Los menús seguían abiertos después de copiar y se movían al pulsar entre dos filas.
+- Los mensajes fijados enseñaban las marcas de formato, y los avisos, el texto de los spoilers.
+- Letras chinas, japonesas, coreanas, tailandesas y devanagari salían en blanco.
+
+De los ajustes se compararon, a 1280 × 800, My Account, Profiles, Discord, Connected Apps, Game Activity, Messages y Notifications. Quedan estas diferencias:
+
+- Connected Apps enseña los servicios por su nombre, sin sus logos, y ofrece menos.
+- De fábrica, Bloodycord oculta los mensajes de personas bloqueadas y pliega los largos, y no pone ausente solo. Yapfast hace lo contrario.
+
+El resto de los ajustes, los temas, el cambio de cuenta, el reenvío y el inicio de sesión no se compararon otra vez. Las capturas de la galería enlazadas arriba son anteriores a estos cambios.
 
 ## Interpretaciones
 

@@ -97,7 +97,18 @@ fn top_bar_style(mut v: ui.View<Action>, t: Chrome, square_top: bool, left: f32)
 fn reference_bar(s: AppState, t: Chrome, mut v: ui.View<Action>) {
     let style = top_bar_style(mut v, t, false, 16.0)
     v.row("reference", ui.Box { h: .Fixed(36.0), style, align: .Center, gap: 8.0 }) { mut v =>
-        line_text(mut v, "draft-kind", "Reply to ${reply_source(s, s.reply)}", .Fill, t.dim, 14.0, FACE_REGULAR, 18.0)
+        let (author, content, pictured) = answered(s, s.reply) ?? (0i64, s.reply_text.clone(), false)
+        icon(mut v, "kind", if pictured { .Image } else { .Reply }, 16.0, t.muted)
+        let name = unless_hidden(hide(s, "names", person_name(s, author)), "someone")
+        let (words, _files) = split_files(content)
+        let said = if is_hidden(hide(s, "messages", words)) { "" } else { unmarked(s, clip_text(words, 120)) }
+        note_line(s, mut v, "draft-kind", if said.is_empty() { "Replying to ${name}" } else { "Replying to ${name}: ${said}" }, 140, t.dim, 14.0, 20.0)
+        let toggle = v.style(ui.Style { bg: .Some(ui.Color.clear()), hover_bg: .Some(t.row_hover), radius: 6.0, pad: ui.Insets.xy(8.0, 0.0) })
+        v.row("ping", ui.Box { w: .Hug, h: .Fixed(28.0), style: toggle, align: .Center }) { mut v =>
+            v.on_click(.Reply(-1))
+            v.describe_label("Mention the person you reply to")
+            line_text(mut v, "text", if s.reply_ping { "@ On" } else { "@ Off" }, .Hug, if s.reply_ping { t.accent } else { t.muted }, 13.0, FACE_BOLD, 18.0)
+        }
         icon_button(mut v, "cancel", .Close, 16.0, "Cancel", t, false, .Reply(0))
     }
 }

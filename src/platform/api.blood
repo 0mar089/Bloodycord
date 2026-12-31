@@ -136,8 +136,10 @@ pub fn send(at: bloodycord.tls_ws.Endpoints, token: str, what: Outgoing) -> bloo
 }
 
 /// The stickers that Discord gives to everyone. An empty list means that they could not be loaded.
-pub fn sticker_packs(at: bloodycord.tls_ws.Endpoints) -> Vec<bloodycord.discord.Sticker> needs { http.Client } {
-    let answer = http.Client.execute(request(.Get, "${at.api}/sticker-packs")) catch { _ => return [] }
+pub fn sticker_packs(at: bloodycord.tls_ws.Endpoints, token: str) -> Vec<bloodycord.discord.Sticker> needs { http.Client } {
+    let r = request(.Get, "${at.api}/sticker-packs")
+    r.headers.set("Authorization", token) catch { _ => return [] }
+    let answer = http.Client.execute(r) catch { _ => return [] }
     if !answer.is_ok() { return [] }
     bloodycord.discord.sticker_packs(answer.bytes()) catch { _ => [] }
 }

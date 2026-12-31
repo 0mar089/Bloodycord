@@ -98,8 +98,11 @@ fn sidebar(s: AppState, t: Chrome, mut v: ui.View<Action>) {
                 v.spacer("top", .Fill, .Fixed(6.0))
                 if s.server == 0 { direct_messages(s, t, mut v) }
                 else {
-                    sidebar_item(mut v, "events", .Calendar, "Events", t, .Read, false, 0, .Open(.Events))
-                    sidebar_item(mut v, "browse", .List, "Browse Channels", t, .Read, false, 0, .Open(.Browse))
+                    // They belong to the local workspace: an account has no data behind them here.
+                    if !linked(s) {
+                        sidebar_item(mut v, "events", .Calendar, "Events", t, .Read, false, 0, .Open(.Events))
+                        sidebar_item(mut v, "browse", .List, "Browse Channels", t, .Read, false, 0, .Open(.Browse))
+                    }
                     if linked(s) { synced_channels(s, t, mut v) }
                     else {
                         category(s, "Text", ["text", "forum", "thread"], t, mut v)
@@ -127,7 +130,7 @@ fn sidebar_header(s: AppState, t: Chrome, mut v: ui.View<Action>) {
             }
         } else {
             v.on_click(.Open(.ServerSettings))
-            v.describe_label("${server_name(s)}: server settings")
+            v.describe_label("${server_name(s)}: server menu")
             line_text(mut v, "server", hide(s, "servers", server_name(s)), .Hug, t.ink, 15.0, FACE_BOLD, 20.0)
             icon(mut v, "open", .ChevronDown, 14.0, t.ink)
         }

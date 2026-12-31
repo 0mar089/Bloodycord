@@ -16,7 +16,11 @@ pub struct CachedEmote { pub id: i64, pub server_id: i64, pub name: str, pub ani
 pub struct CachedSticker { pub id: i64, pub server_id: i64, pub name: str, pub format: i64 }
 
 @derive(sql.Row)
-pub struct CachedMedia { pub message_id: i64, pub kind: str, pub name: str, pub note: str, pub url: str, pub page: str, pub w: i64, pub h: i64 }
+pub struct CachedMedia { pub message_id: i64, pub kind: str, pub name: str, pub note: str, pub url: str, pub page: str, pub w: i64, pub h: i64, pub more: str = "" }
+
+/// A message that a loaded one answers, which may be too old to be in the history.
+@derive(sql.Row)
+pub struct CachedQuote { pub id: i64, pub author_id: i64, pub content: str, pub pictured: i64 }
 
 @derive(sql.Row)
 pub struct CachedMessage {

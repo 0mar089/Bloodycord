@@ -37,6 +37,8 @@ test "reactions, pins, edits and deletions wait for Discord and go back when it 
         let effects = ui.Cmds.new<Action>()
         update(mut s, .Channel(DEEDS_GENERAL), mut effects)?
         deeds_history(mut s)?
+        // The line of news goes over the first message of someone else that was not read.
+        assert s.unread == DEEDS_FIRST + 1
         let theirs = DEEDS_FIRST + 1
         let mine = DEEDS_FIRST + 2
         assert chips_of(s, theirs).len() == 1 && chips_of(s, theirs)[0].count == 2 && !chips_of(s, theirs)[0].mine && is_pinned(s, theirs)
