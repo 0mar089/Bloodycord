@@ -188,13 +188,13 @@ pub fn person_menu(s: AppState, t: Chrome, mut v: ui.View<Action>) {
     let relation = relation_of(s, id)
     let me = is_me(s, id)
     let copy = option_on(s, "developer") && !(me && streaming(s))
-    let height: f32 = 48.0 + (if me { 0.0 } else { 32.0 * 3.0 + 32.0 + 18.0 }) + (if copy && !me { 41.0 } else if copy { 32.0 } else { 0.0 })
+    let height: f32 = 54.0 + (if me { 0.0 } else { 36.0 * 4.0 + 17.0 }) + (if copy && !me { 53.0 } else if copy { 36.0 } else { 0.0 })
     context_menu(s, height, t, mut v) { mut v =>
         menu_item(mut v, "profile", "Profile", .User, false, t, .FullProfile(id, .First))
         if !me {
             if relation != 2 && (linked(s) || direct_with(s, id) != 0) { menu_item(mut v, "message", "Message", .Message, false, t, message_person(id, s)) }
-            menu_item(mut v, "nickname", "Change Nickname", .Edit, false, t, .People(.Nickname(id)))
-            menu_line(mut v, "line-a", t)
+            menu_item(mut v, "nickname", if preference(s, "nickname:${id}", "").is_empty() { "Add nickname" } else { "Change nickname" }, .UserPen, false, t, .People(.Nickname(id)))
+            action_line(mut v, "line-a", t)
             match relation {
                 1 => menu_item(mut v, "remove", "Remove Friend", .UserX, true, t, .People(.Change(id, .Remove)))
                 3 | 5 => menu_item(mut v, "accept", "Accept Request", .UserCheck, false, t, .People(.Change(id, .Accept)))
@@ -203,10 +203,10 @@ pub fn person_menu(s: AppState, t: Chrome, mut v: ui.View<Action>) {
                 _ => ()
             }
             if relation == 2 { menu_item(mut v, "unblock", "Unblock", .Shield, false, t, .People(.Change(id, .Remove))) }
-            else { menu_item(mut v, "block", "Block", .Shield, true, t, .People(.Change(id, .Block))) }
+            else { menu_item(mut v, "block", "Block", .Ban, true, t, .People(.Change(id, .Block))) }
         }
         if copy {
-            if !me { menu_line(mut v, "line-b", t) }
+            if !me { action_line(mut v, "line-b", t) }
             menu_item(mut v, "copy-id", "Copy User ID", .IdCard, false, t, .Copy("${if me && linked(s) { s.me } else { id }}"))
         }
     }

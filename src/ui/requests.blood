@@ -95,8 +95,12 @@ fn request_item(s: AppState, one: Asking, spam: bool, t: Chrome, mut v: ui.View<
 /// The latest message of a conversation that waits. A click opens it.
 fn request_message(s: AppState, channel: i64, name: str, t: Chrome, mut v: ui.View<Action>) {
     let fresh = channel_unread(s, channel)
+    let said = plain_text(s.previews.lookup(channel) ?? "")
+    // Up to two lines: what the lists, the picture and the date leave of the window.
+    let fits = (std.num.max(120.0, v.vp().w - 706.0) / 6.6).to_u64()
+    let two = std.text.char_count(said) > fits && !is_hidden(hidden_words(s, said))
     let style = v.style(ui.Style { bg: .Some(t.raised), hover_bg: .Some(t.selected), radius: 8.0, clip_children: true })
-    v.row("message", ui.Box { h: .Fixed(40.0), style }) { mut v =>
+    v.row("message", ui.Box { h: .Fixed(if two { 56.0 } else { 40.0 }), style }) { mut v =>
         v.on_click(.Channel(channel))
         v.describe_label("Read the message from ${name}")
         if fresh {
@@ -106,8 +110,9 @@ fn request_message(s: AppState, channel: i64, name: str, t: Chrome, mut v: ui.Vi
         let pad = v.style(ui.Style { pad: ui.Insets { left: 12.0, right: 10.0 } })
         v.row("line", ui.Box { h: .Fill, style: pad, align: .Center, gap: 10.0 }) { mut v =>
             icon(mut v, "mark", .Message, 16.0, if fresh { t.accent } else { t.muted })
-            let said = plain_text(s.previews.lookup(channel) ?? "")
-            line_text(mut v, "text", if said.is_empty() { "Open to read their message" } else { hidden_words(s, clip_text(said, 110)) }, .Fill, if said.is_empty() { t.muted } else if fresh { t.ink } else { t.dim }, 14.0, FACE_REGULAR, 18.0)
+            let color = if said.is_empty() { t.muted } else if fresh { t.ink } else { t.dim }
+            if two { v.col("words", ui.Box { max_h: 36.0 }) { mut v => body_text(mut v, "text", clip_text(said, 2 * fits), color, 14.0, 18.0) } }
+            else { line_text(mut v, "text", if said.is_empty() { "Open to read their message" } else { hidden_words(s, clip_text(said, 110)) }, .Fill, color, 14.0, FACE_REGULAR, 18.0) }
             v.row("end", ui.Box { w: .Hug, align: .Center, gap: 6.0 }) { mut v =>
                 if fresh {
                     let badge = v.style(ui.Style { bg: .Some(t.accent), radius: 4.0, pad: ui.Insets.xy(5.0, 0.0) })

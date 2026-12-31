@@ -339,7 +339,7 @@ fn more_menu(s: AppState, left: f32, top: f32, t: Chrome, mut v: ui.View<Action>
             if relation == 1 { menu_item(mut v, "remove", "Remove Friend", .UserX, true, t, .People(.Change(id, .Remove))) }
             if relation == 4 { menu_item(mut v, "cancel", "Cancel Request", .UserX, false, t, .People(.Change(id, .Remove))) }
             if relation == 2 { menu_item(mut v, "unblock", "Unblock", .Shield, false, t, .People(.Change(id, .Remove))) }
-            else { menu_item(mut v, "block", "Block", .Shield, true, t, .People(.Change(id, .Block))) }
+            else { menu_item(mut v, "block", "Block", .Ban, true, t, .People(.Change(id, .Block))) }
             if option_on(s, "developer") { menu_item(mut v, "copy-id", "Copy User ID", .IdCard, false, t, .Copy("${id}")) }
         }
     }

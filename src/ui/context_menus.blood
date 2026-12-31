@@ -1,12 +1,15 @@
 namespace bloodycord
 
-/// 188 px menu opened at the pointer and kept inside the window.
+const MENU_W: f32 = 254.0
+
+/// Ported from Yapfast (yapfast-iced: menus.rs), GPL-3.0-or-later. See THIRD-PARTY-NOTICES.md.
+/// 254 px menu opened at the pointer and kept inside the window.
 fn context_menu(s: AppState, height: f32, t: Chrome, mut v: ui.View<Action>, body: |mut ui.View<Action>| -> ()) {
     let layer = v.style(ui.Style { overlay: true })
     v.stack("overlay", ui.Box { h: .Fill, style: layer }) { mut v =>
         v.key(.Escape, ui.Mods {}, .Close)
         backdrop(mut v, 0.0, .Close)
-        let left = std.num.clamp(s.press_x, 8.0, std.num.max(8.0, v.vp().w - 196.0))
+        let left = std.num.clamp(s.press_x, 8.0, std.num.max(8.0, v.vp().w - MENU_W - 8.0))
         let top = std.num.clamp(s.press_y, 8.0, std.num.max(8.0, v.vp().h - height - 8.0))
         let place = v.style(ui.Style { blocks_input: false, pad: ui.Insets { left, top } })
         v.col("menu-place", ui.Box { h: .Fill, style: place }) { mut v =>
@@ -14,25 +17,12 @@ fn context_menu(s: AppState, height: f32, t: Chrome, mut v: ui.View<Action>, bod
                 overlay: true, bg: .Some(t.menu), border: .Some(t.edge), border_w: 1.0, radius: 8.0, pad: ui.Insets.all(8.0),
                 shadow_blur: 16.0, shadow_dy: 8.0, shadow_alpha: 0.24,
             })
-            v.col("menu", ui.Box { w: .Fixed(188.0), style: card }) { mut v => body(mut v) }
+            v.col("menu", ui.Box { w: .Fixed(MENU_W), style: card }) { mut v => body(mut v) }
         }
     }
 }
 
-fn menu_item(mut v: ui.View<Action>, key: str, name: str, which: Icon, danger: bool, t: Chrome, move action: Action) {
-    let hot = v.hover_within(v.scope_id().child(key))
-    let style = v.style(ui.Style {
-        bg: .Some(ui.Color.clear()), hover_bg: .Some(if danger { t.danger } else { t.accent_hover }), radius: 2.0,
-        pad: ui.Insets { left: 12.0, right: 8.0 },
-    })
-    let color = if hot { rgb(0xffffff) } else if danger { t.danger } else { t.dim }
-    v.row(key, ui.Box { h: .Fixed(32.0), style, align: .Center, gap: 8.0 }) { mut v =>
-        v.on_click(move action)
-        v.describe_label(name)
-        line_text(mut v, "name", name, .Fill, color, 14.0, FACE_MEDIUM, 18.0)
-        icon(mut v, "icon", which, 16.0, color)
-    }
-}
+fn menu_item(mut v: ui.View<Action>, key: str, name: str, which: Icon, danger: bool, t: Chrome, move action: Action) { action_row(mut v, key, name, which, "", danger, t, move action) }
 
 fn menu_line(mut v: ui.View<Action>, key: str, t: Chrome) {
     let line = surface(mut v, t.edge, 0.0, 0.0)
@@ -51,7 +41,7 @@ pub fn rail_menu(s: AppState, t: Chrome, mut v: ui.View<Action>) {
         }
         return
     }
-    context_menu(s, 80.0, t, mut v) { mut v =>
+    context_menu(s, 90.0, t, mut v) { mut v =>
         menu_item(mut v, "read", "Mark As Read", .Check, false, t, .ReadServer(id))
         if enabled(s, "folder-member:${id}") {
             menu_item(mut v, "unfolder", "Leave Folder", .Folder, false, t, .Pref("folder-member:${id}", "0"))

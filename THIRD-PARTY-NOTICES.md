@@ -29,6 +29,7 @@ Bloodycord ports parts of its interface from Rust to Blood, starting from commit
 | `src/ui/shell.blood` (home sidebar) | `crates/yapfast-iced/src/sidebar/{top,channels,dms}.rs` |
 | `src/ui/accounts.blood`, `src/app/accounts.blood` | `crates/yapfast-iced/src/{accounts,status,signin}.rs` |
 | `src/ui/profile_edit.blood` | `crates/yapfast-iced/src/settings/pages/profiles.rs`, `crates/yapfast-iced/src/profile/editor/{page,colour}.rs`, `crates/yapfast-iced-kit/src/form.rs` |
+| `src/ui/context_menus.blood` | `crates/yapfast-iced/src/{menus,person_menu}.rs` |
 | `src/ui/privacy.blood` (streamer mode) | `crates/yapfast-iced/src/privacy.rs`, `crates/yapfast-iced/src/settings/pages/streamer.rs`, `crates/yapfast-iced-kit/src/widgets/cover.rs` |
 | `src/ui/profiles.blood`, `src/ui/profile_full.blood`, `src/ui/profile_look.blood` | `crates/yapfast-iced/src/profile/*.rs` |
 | `src/ui/chat.blood` (header, start of a conversation, dividers) | `crates/yapfast-iced/src/{header,timeline/*}.rs` |

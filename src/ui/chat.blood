@@ -25,7 +25,7 @@ pub fn chat(s: AppState, t: Chrome, mut v: ui.View<Action>) {
 
 /// The panel on the right: the members, or the other person's profile in a one-to-one conversation.
 pub fn roster_open(s: AppState, width: f32) -> bool {
-    s.members && width >= 1000.0 && (channel_kind(s, s.channel) != "dm" || direct_person(s, s.channel) is .Some(_))
+    if channel_kind(s, s.channel) == "dm" { s.members && width >= 940.0 && direct_person(s, s.channel) is .Some(_) } else { s.members && width >= 1000.0 }
 }
 
 fn voice_stage(s: AppState, t: Chrome, mut v: ui.View<Action>) {
@@ -226,11 +226,12 @@ fn direct_welcome(s: AppState, id: i64, name: str, t: Chrome, mut v: ui.View<Act
             line_text(mut v, "handle", clip_text(handle, 40), .Fill, t.ink, 24.0, FACE_MEDIUM, 32.0)
         }
         v.spacer("gap-c", .Fill, .Fixed(18.0))
-        v.row("start", ui.Box { h: .Fixed(24.0), align: .Center }) { mut v =>
+        if chat_w(s, v.vp().w) < 560.0 { body_text(mut v, "start", if is_hidden(name) { "This is the beginning of your direct message history." } else { "This is the beginning of your direct message history with ${clip_text(name, 24)}." }, t.ink, 16.0, 24.0) }
+        else { v.row("start", ui.Box { h: .Fixed(24.0), align: .Center }) { mut v =>
             line_text(mut v, "words", "This is the beginning of your direct message history with ", .Hug, t.ink, 16.0, FACE_REGULAR, 24.0)
             line_text(mut v, "name", clip_text(name, 24), .Hug, t.ink, 16.0, FACE_BOLD, 24.0)
             line_text(mut v, "end", ".", .Hug, t.ink, 16.0, FACE_REGULAR, 24.0)
-        }
+        } }
         v.spacer("gap-d", .Fill, .Fixed(6.0))
         v.row("welcome-actions", ui.Box { h: .Fixed(32.0), align: .Center, gap: 12.0 }) { mut v =>
             if known_profile(s, id, 0) is .Some(p) { if !p.servers.is_empty() {
@@ -255,7 +256,7 @@ fn direct_welcome(s: AppState, id: i64, name: str, t: Chrome, mut v: ui.View<Act
                 4 => welcome_button(mut v, "sent", "Friend Request Sent", false, false, t, .Close)
                 _ => welcome_button(mut v, "add", "Add Friend", true, free, t, .People(.Change(id, .Request)))
             }
-            if relation != 2 { welcome_button(mut v, "block", "Block", false, free, t, .People(.Change(id, .Block))) }
+            if relation != 2 && chat_w(s, v.vp().w) >= 480.0 { welcome_button(mut v, "block", "Block", false, free, t, .People(.Change(id, .Block))) }
         }
         let problem = s.people.failed.lookup(id) ?? ""
         if !problem.is_empty() { body_text(mut v, "problem", problem, rgb(bloodycord.tokens.DO_NOT_DISTURB), 13.0, 18.0) }
@@ -332,7 +333,7 @@ pub fn message_row(s: AppState, msg: bloodycord.models.CachedMessage, first: boo
     let hot = s.hovered_message == id
     let line = v.style(ui.Style {
         bg: .Some(bg), hover_bg: .Some(if mentioned { t.mention } else { t.message_hover }),
-        pad: ui.Insets { left: 16.0, top: above, right: 48.0, bottom: below },
+        pad: ui.Insets { left: 16.0, top: above, right: end_room(s, v.vp().w), bottom: below },
     })
     let hide_avatars = no_faces(s)
     v.stack("message-${id}", ui.Box {}) { mut v =>
@@ -420,9 +421,12 @@ fn covered_message(s: AppState, said: str, id: i64, t: Chrome, mut v: ui.View<Ac
     }
 }
 
+/// Space at the right of the messages, which a narrow conversation needs for them.
+fn end_room(s: AppState, window: f32) -> f32 { if chat_w(s, window) < 480.0 { 8.0 } else { 48.0 } }
+
 /// The avatar column, padding and side panels leave this width for text.
 fn words_width(s: AppState, window: f32) -> f32 {
-    std.num.max(160.0, chat_w(s, window) - 48.0 - (if no_faces(s) { 16.0 } else { 72.0 }))
+    std.num.max(160.0, chat_w(s, window) - end_room(s, window) - (if no_faces(s) { 16.0 } else { 72.0 }))
 }
 
 /// Width of the open conversation, between the lists and the panel on the right.

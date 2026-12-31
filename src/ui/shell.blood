@@ -274,7 +274,7 @@ fn direct_row(s: AppState, channel: bloodycord.models.CachedChannel, tone: Tone,
         let ring = if tone == .Open { t.selected } else if hot { t.row_hover } else { t.sidebar }
         let status = direct_status(s, id)
         let typing = !typing_names(s, id).is_empty()
-        if kind == "dm" { nameplate(s, mut v, person, bloodycord.tokens.SIDEBAR_W - 16.0, bloodycord.tokens.DM_ROW_H, t) }
+        if kind == "dm" && (hot || tone == .Open) { nameplate(s, mut v, person, bloodycord.tokens.SIDEBAR_W - 16.0, bloodycord.tokens.DM_ROW_H, t) }
         let inner = v.style(ui.Style { pad: ui.Insets.xy(8.0, 0.0) })
         v.row("inner", ui.Box { h: .Fixed(bloodycord.tokens.DM_ROW_H), style: inner, align: .Center, gap: 12.0 }) { mut v =>
             v.stack("face-box", ui.Box { w: .Fixed(32.0), h: .Fixed(32.0) }) { mut v =>
