@@ -40,7 +40,9 @@ def inside(size, fake, rest):
                LD_LIBRARY_PATH=f'{LIBS}:{LIBS}/weston', XDG_RUNTIME_DIR=str(runtime), XDG_CONFIG_HOME=str(home / 'config'),
                XDG_CACHE_HOME=str(home / 'cache'), XDG_DATA_HOME=str(home / 'data'), WAYLAND_DISPLAY=SOCKET,
                WINIT_UNIX_BACKEND='wayland', WESTON_MODULE_MAP=';'.join(modules), YAPFAST_FRAMEWORK_ISOLATED_DISPLAY='1',
-               XKB_CONFIG_ROOT='/usr/share/X11/xkb', YAPFAST_FRAMEWORK_COMPOSITOR_LOG=str(STATE / 'weston.log'))
+               XKB_CONFIG_ROOT='/usr/share/X11/xkb', YAPFAST_FRAMEWORK_COMPOSITOR_LOG=str(STATE / 'weston.log'),
+               # Calls need a sound server. Give one with null devices, never the desktop's.
+               **{name: os.environ[name] for name in ('PULSE_SERVER', 'YAPFAST_SOUND') if name in os.environ})
     weston = subprocess.Popen([f'{REF}/root/usr/bin/weston', '--backend=headless-backend.so', '--renderer=pixman', '--shell=kiosk-shell.so',
                                f'--width={width}', f'--height={height}', f'--socket={SOCKET}', '--no-config', '--idle-time=0', '--debug',
                                f'--modules={REF}/seat.so', f'--log={STATE / "weston.log"}'], env=env,

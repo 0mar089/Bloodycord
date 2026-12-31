@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Loopback stand-in for Discord's remote-auth gateway, REST API and Gateway.
 
-Test support only: python3 tools/fake_discord.py PORT DIRECTORY [--two|--pictures|--long|--captcha|--captcha-refused|--bad-fingerprint]
+Test support only: python3 tools/fake_discord.py PORT DIRECTORY [--two|--pictures|--long|--voice|--captcha|--captcha-refused|--bad-fingerprint]
 It creates a throwaway CA in DIRECTORY and never contacts Discord.
 """
 import asyncio, base64, datetime, functools, hashlib, json, pathlib, struct, sys, zlib
@@ -11,6 +11,11 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import padding
 
 from loopback_tls import certificate
+
+VOICE = None
+if "--voice" in sys.argv:
+    import fake_voice
+    VOICE = fake_voice.Voice("1000000000000000002")
 
 PORT, FOLDER, FLAGS = int(sys.argv[1]), pathlib.Path(sys.argv[2]), set(sys.argv[3:])
 TOKEN, TICKET = "fake.session.token", "fake-ticket"
@@ -201,17 +206,18 @@ async def history(request):
 
 
 def ready():
-    everyone = {"id": GUILD, "name": "@everyone", "permissions": str(1 << 10 | 1 << 11 | 1 << 6 | 1 << 51)}
+    everyone = {"id": GUILD, "name": "@everyone", "permissions": str((1 << 20 | 1 << 21 if VOICE else 0) | 1 << 10 | 1 << 11 | 1 << 6 | 1 << 51)}
     hidden = [{"id": GUILD, "type": 0, "allow": "0", "deny": "1024"}]
     def channel(n, name, kind, position, parent=None, rules=()):
         return {"id": f"30000000000000000{n:02}", "name": name, "type": kind, "position": position, "parent_id": parent, "permission_overwrites": list(rules)}
     top, voice = "3000000000000000001", "3000000000000000007"
     channels = [channel(1, "Text channels", 4, 0), channel(2, "general", 0, 0, top), channel(3, "design", 0, 1, top), channel(4, "releases", 5, 2, top),
-                channel(5, "staff-only", 0, 3, top, hidden), channel(6, "archive", 0, 4, top), channel(7, "Voice channels", 4, 1), channel(8, "Lobby", 2, 0, voice)]
+                channel(5, "staff-only", 0, 3, top, hidden), channel(6, "archive", 0, 4, top), channel(7, "Voice channels", 4, 1), channel(8, "Lobby", 2, 0, voice), *([channel(9, "Studio", 2, 1, voice)] if VOICE else [])]
     member = {"user": ME, "roles": []}
     return {"v": 9, "user": ME, "session_id": "s", "resume_gateway_url": "", "guilds": [
         {"id": GUILD, "name": "Night Shift", "icon": "night0", "owner_id": "9",
-         "emojis": [{"id": EMOJI, "name": "spark", "animated": False}, {"id": MOVING_EMOJI, "name": "spin", "animated": True}], "stickers": [{"id": STICKER, "name": "Drop", "format_type": 1}, {"id": MOVING_STICKER, "name": "Ball", "format_type": 2}], "roles": [everyone], "members": [member], "channels": channels},
+         "emojis": [{"id": EMOJI, "name": "spark", "animated": False}, {"id": MOVING_EMOJI, "name": "spin", "animated": True}], "stickers": [{"id": STICKER, "name": "Drop", "format_type": 1}, {"id": MOVING_STICKER, "name": "Ball", "format_type": 2}], "roles": [everyone], "members": [member], "channels": channels,
+         **({"voice_states": [seat(MARA, LOBBY, "m")]} if VOICE else {})},
         {"id": LOUNGE, "name": "Lounge", "owner_id": ME["id"], "roles": [], "members": [member], "channels": [{"id": "3100000000000000001", "name": "welcome", "type": 0, "position": 0}]}],
         "private_channels": [{"id": "4000000000000000001", "type": 1, "last_message_id": snowflake(30), "recipients": [MARA]},
                              {"id": "4000000000000000002", "type": 3, "name": None, "recipients": [MARA, NIKO]}],
@@ -425,6 +431,8 @@ async def gateway(request):
             if asked:
                 assert list(asked.values()) == [[[0, 99]]]
                 await ws.send_json({"op": 0, "s": 3, "t": "GUILD_MEMBER_LIST_UPDATE", "d": member_list()})
+        elif packet["op"] == 4 and VOICE:
+            await voice_state(packet["d"])
         elif packet["op"] == 3:
             state.setdefault("presence", []).append(packet["d"])
         elif packet["op"] == 2:
@@ -441,6 +449,95 @@ async def gateway(request):
             # In its own task, so that what the client sends meanwhile gets an answer.
             state["later"] = asyncio.create_task(later(ws))
     return ws
+
+
+DIRECT, LOBBY, STUDIO = "4000000000000000001", "3000000000000000008", "3000000000000000009"
+DISCORD_VOICE = {"asks": [], "at": None, "server": 0, "rings": [], "muted": False}
+
+
+async def tell(name, data):
+    await state["socket"].send_json({"op": 0, "s": 9, "t": name, "d": data})
+
+
+def seat(who, channel, session, **more):
+    return {"guild_id": None if channel == DIRECT else GUILD, "channel_id": channel, "user_id": who["id"], "session_id": session, "mute": False, "deaf": False,
+            "self_mute": False, "self_deaf": False, "self_video": False, "suppress": False, "request_to_speak_timestamp": None, "member": {"user": who, "roles": []}, **more}
+
+
+async def assign(guild, channel):
+    """Gives out a voice server. Each one has a token of its own."""
+    DISCORD_VOICE["server"] += 1
+    token = f"voice-token-{DISCORD_VOICE['server']}"
+    VOICE.expected = {"token": token, "session": "s", "server": guild or channel, "channel": channel, "present": DISCORD_VOICE.get("present", True), "plain": DISCORD_VOICE.get("plain")}
+    await tell("VOICE_SERVER_UPDATE", {"token": token, "guild_id": guild, **({} if guild else {"channel_id": channel}), "endpoint": None})
+    await tell("VOICE_SERVER_UPDATE", {"token": token, "guild_id": guild, **({} if guild else {"channel_id": channel}), "endpoint": f"localhost:{PORT}"})
+
+
+async def voice_state(ask):
+    """Op 4: where this account wants to be."""
+    v = DISCORD_VOICE
+    v["asks"].append(ask)
+    before, channel = v["at"], ask["channel_id"]
+    v["at"] = channel
+    if v.get("deaf_gateway"):
+        return
+    mine = seat(ME, channel, "s", self_mute=ask["self_mute"], self_deaf=ask["self_deaf"], mute=v["muted"])
+    if channel is None:
+        mine["guild_id"] = None if before == DIRECT else GUILD
+    await tell("VOICE_STATE_UPDATE", mine)
+    if channel and channel != before:
+        if channel == DIRECT and not v.get("ringing"):
+            v["present"] = False
+            await tell("CALL_CREATE", {"channel_id": DIRECT, "ringing": [], "voice_states": []})
+        v["ringing"] = False
+        await assign(ask["guild_id"], channel)
+    if before == DIRECT and channel is None:
+        await tell("CALL_DELETE", {"channel_id": DIRECT})
+
+
+async def ring_call(request):
+    if request.method == "GET":
+        return web.json_response({"ringable": not DISCORD_VOICE.get("unringable")})
+    DISCORD_VOICE["rings"].append([request.path.rsplit("/", 1)[-1], await request.json()])
+    return web.Response(status=204)
+
+
+async def control(request):
+    """What Discord or another person does to the call, from scripts/check-voice.sh."""
+    what, v = request.match_info["what"], DISCORD_VOICE
+    if what == "report":
+        return web.json_response({**{k: v[k] for k in ("asks", "at", "rings")}, "calls": VOICE.report()})
+    if what == "set":
+        for key, value in request.query.items():
+            (VOICE.options if key in ("refuse", "forget", "forget_first", "no_udp", "quiet", "mute_hello") else v)[key] = json.loads(value)
+    if what == "drop":
+        await VOICE.close(int(request.query["code"]))
+    if what == "arrive":
+        await tell("VOICE_STATE_UPDATE", seat(MARA, v["at"], "m"))
+        await VOICE.arrive(VOICE.calls[-1])
+    if what == "ring":
+        v["ringing"], v["present"] = True, True
+        await tell("CALL_CREATE", {"channel_id": DIRECT, "ringing": [ME["id"]], "voice_states": [seat(MARA, DIRECT, "m")]})
+    if what == "cancel":
+        v["ringing"] = False
+        await tell("CALL_DELETE", {"channel_id": DIRECT})
+    if what == "kick":
+        v["at"] = None
+        await tell("VOICE_STATE_UPDATE", {**seat(ME, None, "s"), "guild_id": GUILD})
+        await VOICE.close(4014)
+    if what == "move":
+        v["at"] = STUDIO
+        await tell("VOICE_STATE_UPDATE", seat(ME, STUDIO, "s"))
+        await VOICE.close(4014)
+        await assign(GUILD, STUDIO)
+    if what == "silence":
+        v["muted"] = request.query["on"] == "1"
+        await tell("VOICE_STATE_UPDATE", seat(ME, v["at"], "s", mute=v["muted"]))
+    if what == "gateway":
+        # A place in voice belongs to the connection, and ends with it.
+        v["at"] = None
+        await state["socket"].close(code=4000)
+    return web.Response(text="ok")
 
 
 async def stats(_request):
@@ -462,4 +559,7 @@ app.add_routes([web.get("/remote-auth/", remote_auth), web.post("/api/v9/users/@
                 web.get("/cdn/{path:.+}", picture), *(web.route("*", "/api/v9" + path, people) for path in (
                     "/users/@me", "/users/@me/profile", "/users/@me/relationships", "/users/@me/relationships/{id}", "/users/@me/notes/{id}", "/users/{id}/profile",
                     "/users/@me/connections", "/users/@me/connections/{kind}/{id}", "/connections/{kind}/authorize", "/games", "/applications/public", "/wishlists/{id}", "/collectibles-products/{id}", "/oauth2/tokens", "/oauth2/tokens/{id}", "/channels/{id}/recipients/@me")), web.get("/api/v9/sticker-packs", sticker_packs), web.get("/api/v9/gifs/{what}", gifs)])
+if VOICE:
+    app.add_routes([web.get("/", VOICE.handle), web.get("/voice/{what}", control), web.get("/api/v9/channels/{channel}/call", ring_call),
+                    web.post("/api/v9/channels/{channel}/call/ring", ring_call), web.post("/api/v9/channels/{channel}/call/stop-ringing", ring_call)])
 web.run_app(app, host="127.0.0.1", port=PORT, ssl_context=context, print=None)

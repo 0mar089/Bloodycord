@@ -1,0 +1,119 @@
+/// Runs the real session worker and the real call against `tools/fake_discord.py --voice`, without a window.
+/// `tools/call_check.py` drives it. It is not part of the shipped app.
+/// Usage: PORT CA_FILE ORDERS_FILE. Each new line of ORDERS_FILE is an order, and each change of the state is printed.
+namespace bloodycord.call_check
+
+layer TestRoots(pem: str): std.sys.TlsRoots {
+    fn system_roots() -> std.sys.RootSource fails { std.sys.IoError } {
+        let bytes = std.bytes.Bytes.new()
+        bytes.push_str(pem)
+        .Pem { bytes }
+    }
+}
+
+fn act_of(words: Vec<str>) -> Option<bloodycord.CallAct> {
+    let id = if words.len() > 1 { std.num.parse_i64(words[1]) catch { _ => 0i64 } } else { 0i64 }
+    match words[0] {
+        "join" => .Some(.Join(id)), "leave" => .Some(.Leave), "mute" => .Some(.Mute), "deafen" => .Some(.Deafen), "accept" => .Some(.Accept(id)),
+        "decline" => .Some(.Decline(id)), "switch" => .Some(.Switch(true)), "dismiss" => .Some(.Dismiss),
+        "input" => .Some(.Input(words[1].clone(), words[1].clone())), "output" => .Some(.Output(words[1].clone(), words[1].clone())), _ => .None,
+    }
+}
+
+fn picture(s: bloodycord.AppState) -> str {
+    let people: Vec<str> = []
+    for seat in bloodycord.seated(s, s.call.place.channel) { people.push("${seat.user}") }
+    let speaking: Vec<str> = []
+    for user in s.call.speaking { speaking.push("${user}") }
+    let inputs: u64 = 0
+    for device in s.call.devices { if device.side == bloodycord.voice_native.Side.Input { inputs += 1 } }
+    "phase=${s.call.phase} at=${s.call.place.channel} secured=${s.call.secured} people=${std.text.join(people, ",")} speaking=${std.text.join(speaking, ",")} rings=${bloodycord.incoming(s)} asks=${s.call.wanted} online=${s.online} linked=${bloodycord.linked(s)} inputs=${inputs} silenced=${bloodycord.silenced(s)} trouble=${s.call.trouble} error=${s.call.error} info=${s.info}"
+}
+
+fn run(at: bloodycord.tls_ws.Endpoints, file: str) -> u8
+    needs { sql.Db, std.sys.Stdio, std.sys.Process, std.sys.Fs, std.sys.Env, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup, http.Client, tls.Tls, bloodycord.rsa.Native, bloodycord.assets.Native, bloodycord.voice_native.Native, std.tasks.Tasks }
+    fails { sql.Error } {
+    bloodycord.prepare_local()?
+    let s = bloodycord.initial_state()?
+    s.welcome = true
+    let commands = std.sync.Channel.new<bloodycord.session.Command>(64)
+    let notices = std.sync.Channel.new<bloodycord.session.Notice>(256)
+    let orders = std.sync.Channel.new<bloodycord.calls.Order>(64)
+    let told = std.sync.Channel.new<bloodycord.calls.Told>(256)
+    let parted = std.sync.Channel.new<bool>(2)
+    defer std.sync.Channel.release(move commands)
+    defer std.sync.Channel.release(move notices)
+    defer std.sync.Channel.release(move orders)
+    defer std.sync.Channel.release(move told)
+    defer std.sync.Channel.release(move parted)
+    let ok: Result<(), sql.Error> = scope {
+        let worker = fork { bloodycord.session.work(commands, notices, orders, at); let _ = parted.try_send(true) }
+        let caller = fork { bloodycord.calls.work(orders, told, at.loopback); let _ = parted.try_send(true) }
+        let done: Result<(), sql.Error> = try {
+            let _ = commands.send(.SignIn)
+            let taken: u64 = 0
+            let before = ""
+            let cmds = ui.Cmds.new<bloodycord.Action>()
+            let over = false
+            let deadline = std.sys.Clock.now() + 90_000_000_000
+            while !over && std.sys.Clock.now() < deadline {
+                // The same order as the window's loop.
+                s.now_ms = (std.time.wall_ns() / 1_000_000).to_u64()
+                for _i in 0..64 {
+                    let notice = match notices.try_recv() { .Ok(found) => found, .Err(_) => break }
+                    bloodycord.apply_notice(mut s, notice)?
+                    if std.mem.take(mut s.accounts.go) is .Some(id) && id != 0 { let _ = commands.send(.Entered(id)) }
+                }
+                for _i in 0..64 { let word = match told.try_recv() { .Ok(found) => found, .Err(_) => break }; bloodycord.note_call_news(mut s, word) }
+                let lines = (std.sys.Fs.read_text(file) catch { _ => "" }).split("\n")
+                // The last one has no end yet.
+                while taken + 1 < lines.len() {
+                    let words = lines[taken].split(" ")
+                    taken += 1
+                    if words[0] == "quit" { over = true }
+                    if words[0] == "sign-out" { bloodycord.update(mut s, .Accounts(.LogOut(s.me)), mut cmds)? }
+                    if act_of(words) is .Some(act) { bloodycord.update(mut s, .Call(act), mut cmds)? }
+                }
+                let _ = bloodycord.settle_calls(mut s)
+                for order in std.mem.take(mut s.call.orders) { let _ = orders.try_send(order.clone()) }
+                for command in std.mem.take(mut s.outbox) { let _ = commands.try_send(command.clone()) }
+                let now = picture(s)
+                if now != before { before = now; std.sys.Stdio.eprintln(before) }
+                std.time.sleep(std.time.millis(20))
+            }
+        }
+        std.sync.Channel.close(commands)
+        std.sync.Channel.close(notices)
+        std.sync.Channel.close(orders)
+        std.sync.Channel.close(told)
+        let until = std.sys.Clock.now() + 900_000_000
+        let left: u64 = 2
+        while left > 0 && std.sys.Clock.now() < until { if parted.recv_timeout(20_000_000) is .Ok(_) { left -= 1 } }
+        std.sys.Stdio.eprintln("ended by themselves: ${2 - left} of 2")
+        std.tasks.Task.cancel(move worker)
+        std.tasks.Task.cancel(move caller)
+        done
+    }
+    ok?
+    0u8
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        let args = std.os.args()
+        if args.len() != 3 { return 2u8 }
+        let pem = std.sys.Fs.read_text(args[1]) catch { _ => return 2u8 }
+        let base = "localhost:${args[0]}"
+        let at = bloodycord.tls_ws.Endpoints {
+            remote_auth: "wss://${base}/remote-auth/?v=2", gateway: "wss://${base}/gateway/?v=9&encoding=json",
+            api: "https://${base}/api/v9", cdn: "https://${base}/cdn", loopback: true,
+        }
+        try {
+            provide {
+                sql.sqlite.Memory, std.tasks.PoolTasks, http.DnsLookup, TestRoots(pem),
+                tls.awslc.Sys, tls.awslc.Live, bloodycord.rsa.Native, bloodycord.assets.Native, bloodycord.voice_native.Native,
+                http.ClientFetch(http.ClientFetchConfig { allow_private_ips: true }),
+            } { run(at, args[2])? }
+        } catch { error => { std.sys.Stdio.eprintln("storage error: ${std.text.show(error)}"); 1u8 } }
+    }
+}

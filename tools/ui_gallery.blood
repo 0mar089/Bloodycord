@@ -2,7 +2,7 @@
 /// Usage: DIRECTORY [SECTION...]. GALLERY_SIZE=960x600 changes the size of the window.
 namespace bloodycord.ui_gallery
 
-const SECTIONS: [str; 113] = [
+const SECTIONS: [str; 132] = [
     "chat", "hover", "context-menu", "profile", "emoji", "gifs", "stickers", "settings", "accessibility", "themes", "friends",
     "add-friend", "pending", "direct", "search", "switcher", "voice", "composer", "browse", "delete", "unread", "media", "account", "status", "around", "around-direct",
     "status-emoji", "device", "blocked", "no-match", "person-menu", "nickname", "add-error", "full", "own-card", "long-expanded",
@@ -15,6 +15,8 @@ const SECTIONS: [str; 113] = [
     "ref-hover", "ref-menu", "ref-edit", "ref-delete", "ref-pins", "ref-no-pins", "ref-forward", "ref-react", "ref-general", "ref-hidden",
     "ref-card", "ref-board", "ref-wishlist", "ref-friends-tab", "ref-tinted", "ref-tinted-light", "ref-own",
     "ref-accounts-fly", "ref-accounts", "ref-accounts-menu", "ref-accounts-add", "ref-accounts-two", "ref-accounts-code",
+    // The calls, as in the voice channel and the conversations of the same reference.
+    "ref-call-idle", "ref-call-join", "ref-call", "ref-call-away", "ref-call-muted", "ref-call-deafened", "ref-call-error", "ref-call-recover", "ref-call-locked", "ref-call-direct", "ref-call-ringing", "ref-call-invite", "ref-call-card", "ref-call-switch", "ref-call-device", "ref-call-devices", "ref-call-output", "ref-call-many", "ref-set-voice",
     "covered", "covered-bars", "covered-card", "covered-page",
 ]
 
@@ -37,7 +39,7 @@ fn prepare(mut s: bloodycord.AppState, section: str) needs { sql.Db, std.sys.Fs,
         "direct" => [.Channel(-1)]
         "search" => [.Open(.Search), .Query("the")]
         "switcher" => [.Open(.Switcher)]
-        "voice" => [.Server(2), .Voice(4)]
+        "voice" => [.Server(2), .Call(.Join(4))]
         "composer" => [
             .Draft("**Bold**, *emphasis*, __underline__, ~~strike~~, `code` and ||spoiler|| with a link https://example.com/docs for @Omar and a line long enough to wrap around the edge of the timeline"), .Send,
             .Draft("```\nfn main() -> u8 {\n    0\n}\n```"), .Send, .Draft("[attachment: notes.pdf]"), .Send,
@@ -127,6 +129,14 @@ fn prepare(mut s: bloodycord.AppState, section: str) needs { sql.Db, std.sys.Fs,
         "ref-hidden" => [.Pref("hidden_channels", "1"), .Channel(REF + 32)]
         "ref-card" => [.Channel(REF + 31), .Profile(REF + 2)]
         "ref-tinted" | "ref-tinted-light" => [.Channel(REF + 41), .Profile(REF + 2)]
+        "ref-call-idle" => [.Channel(REF + 31)]
+        "ref-call-join" => [.Channel(REF + 33)]
+        "ref-call-locked" => [.Channel(REF + 34)]
+        "ref-call-card" | "ref-call-invite" | "ref-call-direct" | "ref-call-ringing" => [.Channel(if section == "ref-call-card" { REF + 43 } else { REF + 41 })]
+        "ref-call-device" => [.Channel(REF + 31), .Device(1)]
+        "ref-call-devices" => [.Channel(REF + 31), .Device(1), .Call(.List)]
+        "ref-call-output" => [.Channel(REF + 31), .Device(2)]
+        "ref-set-voice" => [.Home, .Settings(.Voice)]
         "ref-board" => [.Channel(REF + 41), .FullProfile(REF + 2, .Board)]
         "ref-wishlist" => [.Channel(REF + 41), .FullProfile(REF + 2, .Wishlist)]
         "ref-friends-tab" => [.Channel(REF + 41), .FullProfile(REF + 2, .Friends)]
@@ -181,6 +191,7 @@ fn prepare(mut s: bloodycord.AppState, section: str) needs { sql.Db, std.sys.Fs,
     }
     if section == "ref-accounts-fly" { s.accounts.fly = true }
     if section.starts_with("ref-accounts") { s.accounts.list[0].avatar = art("alice") }
+    if section.starts_with("ref-call") || section == "ref-set-voice" { calls(mut s, section)? }
     // The reference has read these conversations to their start.
     if section.starts_with("ref-") { s.older_end = s.channel }
     if section == "ref-pins" { bloodycord.apply_notice(mut s, .Social(.Pins { channel: REF + 41, messages: [say(REF_DAY, REF + 41, who(2, "Bob"), "Did you see the trip notes?")] }))? }
@@ -296,6 +307,10 @@ fn reference(mut s: bloodycord.AppState) needs { sql.Db, std.sys.Fs, std.sys.Env
     let ready = bloodycord.discord.Ready { me: alice.clone(), friends, people: [alice.clone(), bob.clone(), carol.clone(), dave.clone(), erin.clone(), spammer.clone()], directs, presences, servers: [
         bloodycord.discord.Server { id: server, name: "Server", icon: art("server"), channels: [bloodycord.discord.Channel { id: general, server, name: "general", kind: "text", position: 0, parent: 0, readers: "everyone" },
             bloodycord.discord.Channel { id: REF + 32, server, name: "staff", kind: "text", position: 1, parent: 0, allowed: 0 }] }] }
+    ready.servers[0].channels.push(bloodycord.discord.Channel { id: REF + 33, server, name: "Lounge", kind: "voice", position: 2, parent: 0 })
+    ready.servers[0].channels.push(bloodycord.discord.Channel { id: REF + 34, server, name: "Leads", kind: "voice", position: 3, parent: 0, allowed: (bloodycord.voice.SPEAK | 1024).to_i64() })
+    ready.servers[0].channels.push(bloodycord.discord.Channel { id: REF + 35, server, name: "Quiet room", kind: "voice", position: 4, parent: 0 })
+    for (id, muted, deafened) in [(2i64, false, false), (3, true, false), (4, true, true)] { ready.seats.push(bloodycord.voice.Seat { user: REF + id, server, channel: REF + 33, session: "s", muted, deafened }) }
     s.welcome = false
     bloodycord.apply_notice(mut s, .Event(.Ready(ready)))?
     bloodycord.apply_notice(mut s, .Online)?
@@ -315,6 +330,46 @@ fn reference(mut s: bloodycord.AppState) needs { sql.Db, std.sys.Fs, std.sys.Env
     bloodycord.update(mut s, .Pref("recent_emoji", "🔥 💯 😆 💖"), mut cmds)?
     known_people(mut s)?
     bloodycord.apply_notice(mut s, .Own(bloodycord.own_status.Own { status: "online", note: bloodycord.own_status.Note { text: "Testing Yapfast", emoji: "🧪" } }))?
+}
+
+/// Bob, Carol and Dave in a voice channel, and what this account does about it.
+fn calls(mut s: bloodycord.AppState, section: str) needs { sql.Db, std.sys.Fs, std.sys.Env, std.sys.Process } fails { sql.Error } {
+    let cmds = ui.Cmds.new<bloodycord.Action>()
+    let lounge = REF + 33
+    let seat: fn(i64, bool, bool) -> bloodycord.voice.Seat = { id, muted, deafened => bloodycord.voice.Seat { user: REF + id, server: REF + 21, channel: REF + 33, session: "s", muted, deafened } }
+    s.call.devices = [bloodycord.voice_native.Device { side: .Input, name: "mic", label: "Headset Microphone" }, bloodycord.voice_native.Device { side: .Input, name: "web", label: "Webcam C920" }, bloodycord.voice_native.Device { side: .Output, name: "out", label: "Headset" }]
+    if section == "ref-call-invite" || section == "ref-call-card" || section == "ref-call-direct" {
+        let bob = REF + 2
+        let channel = REF + 41
+        let ringing: Vec<i64> = if section == "ref-call-direct" { [] } else { [s.me] }
+        bloodycord.apply_notice(mut s, .Event(.CallChanged(bloodycord.discord.CallNews { channel, ringing: .Some(ringing), seats: .Some([bloodycord.voice.Seat { user: bob, channel, session: "b" }]) })))?
+    }
+    let calls: Vec<bloodycord.CallAct> = match section {
+        "ref-call-direct" => [.Accept(REF + 41)]
+        "ref-call-ringing" => [.Join(REF + 41)]
+        "ref-call" | "ref-call-many" => [.Join(lounge), .Enter(lounge)]
+        "ref-call-away" | "ref-call-muted" | "ref-call-deafened" | "ref-call-error" | "ref-call-recover" | "ref-call-switch" => [.Join(lounge)]
+        _ => []
+    }
+    for act in calls { bloodycord.update(mut s, .Call(act.clone()), mut cmds)? }
+    if section == "ref-call-ringing" { bloodycord.apply_notice(mut s, .Event(.CallChanged(bloodycord.discord.CallNews { channel: REF + 41, ringing: .Some([REF + 2]) })))? }
+    if section == "ref-call-many" { let more: Vec<bloodycord.voice.Seat> = []; for i in 0..12i64 { more.push(seat(50 + i, false, false)) }; bloodycord.apply_notice(mut s, .Event(.SeatsChanged(bloodycord.discord.SeatChange { server: REF + 21, seats: more })))? }
+    if !calls.is_empty() {
+        let place = s.call.place
+        bloodycord.note_call_news(mut s, bloodycord.calls.Told { place, news: .Connected })
+        bloodycord.note_call_news(mut s, bloodycord.calls.Told { place, news: .Secured(true) })
+        bloodycord.note_call_news(mut s, bloodycord.calls.Told { place, news: .Ping(30) })
+        bloodycord.note_call_news(mut s, bloodycord.calls.Told { place, news: .Speaking([REF + 2]) })
+        s.now_ms += 75_000
+        match section {
+            "ref-call-muted" => bloodycord.update(mut s, .Call(.Mute), mut cmds)?
+            "ref-call-deafened" => bloodycord.update(mut s, .Call(.Deafen), mut cmds)?
+            "ref-call-switch" => bloodycord.update(mut s, .Call(.Join(REF + 35)), mut cmds)?
+            "ref-call-recover" => bloodycord.note_call_news(mut s, bloodycord.calls.Told { place, news: .Recovering })
+            "ref-call-error" => bloodycord.note_call_news(mut s, bloodycord.calls.Told { place, news: .Ended("The connection to the call was lost.") })
+            _ => ()
+        }
+    }
 }
 
 pub fn main() -> u8 {

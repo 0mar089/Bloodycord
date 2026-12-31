@@ -5,7 +5,8 @@
 set -eu
 here=$(cd "$(dirname "$0")/.." && pwd)
 ref=${YAPFAST_REFERENCE:-$HOME/.cache/bloodycord/yapfast}
-commit=98f12cab8900c511b83dca69e79a438a44d301a8
+# YAPFAST_COMMIT=e737dc7f25b36c34859d53de2b3e7563ae6c0cd8 is the one that the calls were ported from.
+commit=${YAPFAST_COMMIT:-98f12cab8900c511b83dca69e79a438a44d301a8}
 bun=95e57eecbe15d4570b0353bad0e9eee33656c8a4e533aee867781adbe2da701d
 mkdir -p "$ref/debs" "$ref/root" "$ref/bun" "$ref/state"
 cd "$ref"
