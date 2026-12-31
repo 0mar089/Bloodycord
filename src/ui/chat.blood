@@ -5,12 +5,17 @@ pub const REACTIONS: [str; 4] = ["👍", "❤️", "😂", "🔥"]
 
 pub fn chat(s: AppState, t: Chrome, mut v: ui.View<Action>) {
     let roster = roster_open(s, v.vp().w)
+    // What the call has to be laid out in.
+    let width = v.vp().w - bloodycord.tokens.RAIL_W - (if s.sidebar_folded && !s.sidebar_open { 34.0 } else { bloodycord.tokens.SIDEBAR_W }) - (if !roster { 0.0 } else if channel_kind(s, s.channel) == "dm" { SIDE_W } else { bloodycord.tokens.MEMBERS_W })
+    let height = v.vp().h - (if s.frame.fullscreen { 0.0 } else { TITLE_BAR_H }) - bloodycord.tokens.HEADER_H
     v.col("chat", ui.Box { h: .Fill }) { mut v =>
         workspace_header(s, t, mut v)
         v.row("main", ui.Box { h: .Fill }) { mut v =>
             v.col("conversation", ui.Box { h: .Fill }) { mut v =>
-                if channel_kind(s, s.channel) == "voice" { voice_stage(s, t, mut v) }
+                if channel_kind(s, s.channel) == "voice" { voice_stage(s, width, height, t, mut v) }
                 else {
+                    let call = direct_call_room(s, height - bloodycord.tokens.COMPOSER_H - bloodycord.tokens.TYPING_H)
+                    if call > 0.0 { direct_call(s, width, call, t, mut v) }
                     if s.unread != 0 && !s.unread_near { unread_bar(s, t, mut v) }
                     message_window(s, t, mut v)
                     composer(s, t, mut v)
@@ -25,29 +30,9 @@ pub fn chat(s: AppState, t: Chrome, mut v: ui.View<Action>) {
 
 /// The panel on the right: the members, or the other person's profile in a one-to-one conversation.
 pub fn roster_open(s: AppState, width: f32) -> bool {
+    // The call has the whole place, with its people on the stage.
+    if channel_kind(s, s.channel) == "voice" { return false }
     if channel_kind(s, s.channel) == "dm" { s.members && width >= 940.0 && direct_person(s, s.channel) is .Some(_) } else { s.members && width >= 1000.0 }
-}
-
-fn voice_stage(s: AppState, t: Chrome, mut v: ui.View<Action>) {
-    if linked(s) {
-        v.col("voice-stage", ui.Box { h: .Fill, align: .Center, justify: .Center, gap: 12.0 }) { mut v =>
-            icon(mut v, "stage-icon", .Volume, 48.0, t.muted)
-            line_text(mut v, "stage-caption", "Voice channels aren't available yet.", .Hug, t.dim, 16.0, FACE_REGULAR, 22.0)
-        }
-        return
-    }
-    let inside = s.voice == s.channel
-    v.col("voice-stage", ui.Box { h: .Fill, align: .Center, justify: .Center, gap: 16.0 }) { mut v =>
-        icon(mut v, "stage-icon", .Volume, 48.0, t.muted)
-        line_text(mut v, "stage-name", channel_name(s, s.channel), .Hug, t.ink, 20.0, FACE_SEMIBOLD, 24.0)
-        line_text(mut v, "stage-caption", "Simulated voice room", .Hug, t.dim, 14.0, FACE_REGULAR, 18.0)
-        v.row("stage-tools", ui.Box { w: .Hug, gap: 8.0, align: .Center }) { mut v =>
-            icon_button(mut v, "video", .Camera, 24.0, "Camera", t, false, .Stub("Camera"))
-            icon_button(mut v, "share", .ScreenShare, 24.0, "Screen share", t, false, .Stub("Screen share"))
-            if inside { danger_button(mut v, "join", "Disconnect", t, .Voice(0)) }
-            else { control(mut v, "join", "Connect", .Hug, t, true, .Voice(s.channel)) }
-        }
-    }
 }
 
 fn unread_bar(s: AppState, t: Chrome, mut v: ui.View<Action>) {
@@ -91,12 +76,20 @@ pub fn workspace_header(s: AppState, t: Chrome, mut v: ui.View<Action>) {
                 note_line(s, mut v, "topic", unmarked(s, topic), 100, t.muted, 14.0, 18.0)
             }
         } else { v.space() }
-        v.row("tools", ui.Box { w: .Hug, align: .Center, gap: 10.0 }) { mut v =>
+        if kind == "voice" {
+            let count = seated(s, s.channel).len()
+            if count > 0 {
+                icon(mut v, "people", .Members, 18.0, t.muted)
+                line_text(mut v, "count", if count == 1 { "1 member" } else { "${count} members" }, .Hug, t.muted, 14.0, FACE_REGULAR, 18.0)
+            }
+        }
+        if kind != "voice" { v.row("tools", ui.Box { w: .Hug, align: .Center, gap: 10.0 }) { mut v =>
+            if kind == "dm" && !in_call_at(s, s.channel) && can_call(s, s.channel) { icon_button(mut v, "call", .Phone, 20.0, if has_call(s, s.channel) { "Join Voice Call" } else { "Start Voice Call" }, t, false, .Call(if has_call(s, s.channel) { .Accept(s.channel) } else { .Join(s.channel) })) }
             icon_button(mut v, "pins", .Pin, 20.0, "Pinned messages", t, s.panel == .Pins, .Open(.Pins))
             if kind != "dm" { members_button(s, t, mut v) }
             else if other is .Some(_) { icon_button(mut v, "side-profile", .User, 20.0, if s.members { "Hide the profile" } else { "Show the profile" }, t, s.members, .Members) }
-        }
-        search_box(s, t, mut v)
+        } }
+        if kind != "voice" { search_box(s, t, mut v) }
     }
     rule(mut v, "header-rule", t)
 }

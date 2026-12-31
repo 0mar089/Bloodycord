@@ -56,31 +56,42 @@ pub fn section_name(s: AppState, section: Section) -> str {
     ""
 }
 
-const NO_SOUND: str = "Bloodycord has no sound output yet. It needs an audio library."
+const NO_SOUND: str = "Bloodycord only makes sound in calls. It has no notification sounds yet."
+const NO_BOARD: str = "Bloodycord has no soundboard."
+const NO_VOLUME: str = "Calls use your system's volume."
+const NO_CLEANING: str = "Not available yet. The microphone goes out as it is."
+const NO_VIDEO: str = "Bloodycord has voice calls only, without video."
 const NO_GAMES: str = "Bloodycord doesn't look at running programs, so there is no game to share or save."
 
 fn on_off(key: str, name: str, hint: str) -> Entry { Entry { key: key.clone(), name: name.clone(), hint: hint.clone(), initial: if starts_on(key) { "1" } else { "0" } } }
 fn missing(name: str, why: str) -> Entry { Entry { key: "", name: name.clone(), off: why.clone() } }
 fn missing_as(name: str, kind: Kind, initial: str, why: str) -> Entry { Entry { key: "", name: name.clone(), kind: kind.clone(), initial: initial.clone(), off: why.clone() } }
 
+/// The microphone or the speakers of calls. The change applies during a call too.
+fn device_entry(s: AppState, input: bool) -> Entry {
+    let choices: Vec<(str, str)> = []
+    for (id, name, _here) in device_rows(s, input) { choices.push((id.clone(), name.clone())) }
+    Entry { key: if input { "voice_input" } else { "voice_output" }, name: if input { "Microphone" } else { "Speakers" }, hint: if input { "It opens only during a call, while you're not muted." } else { "" }, kind: .Choice(choices), initial: "" }
+}
+
 /// The cards of a page. Pages with their own drawing add to these.
 pub fn cards(s: AppState, section: Section) -> Vec<Card> {
     match section {
         .Voice => [
             Card { title: "Devices", entries: [
-                missing_as("Microphone", .Choice([("0", "Not available")]), "0", NO_AUDIO), missing_as("Input volume", .Range { low: 0, high: 200, step: 1, unit: "%", marks: [] }, "100", NO_AUDIO),
-                missing_as("Speakers", .Choice([("0", "Not available")]), "0", NO_AUDIO), missing_as("Output volume", .Range { low: 0, high: 200, step: 1, unit: "%", marks: [] }, "100", NO_AUDIO),
-                missing_as("Microphone test", .Press("Test", .Close), "", NO_AUDIO),
+                device_entry(s, true), missing_as("Input volume", .Range { low: 0, high: 200, step: 1, unit: "%", marks: [] }, "100", NO_VOLUME),
+                device_entry(s, false), missing_as("Output volume", .Range { low: 0, high: 200, step: 1, unit: "%", marks: [] }, "100", NO_VOLUME),
+                missing_as("Microphone test", .Press("Test", .Close), "", "Not available yet. Your system's sound settings can test it."),
             ] },
-            Card { title: "Input", entries: [missing_as("Input mode", .Choice([("0", "Voice activity"), ("1", "Push to talk")]), "0", NO_AUDIO), missing_as("Sensitivity", .Range { low: 0, high: 100, step: 1, unit: "%", marks: [] }, "50", NO_AUDIO)] },
-            Card { title: "Processing", entries: [missing("Noise suppression", NO_AUDIO), missing("Echo cancellation", NO_AUDIO), missing("Automatic gain", NO_AUDIO)] },
-            Card { title: "Video", entries: [missing_as("Camera", .Choice([("0", "Not available")]), "0", NO_AUDIO), missing("Hardware video encoding", NO_AUDIO), missing("Show the pointer when sharing a screen", NO_AUDIO)] },
-            Card { title: "Advanced voice", entries: [missing("Raw microphone", NO_AUDIO), missing("Stereo microphone", NO_AUDIO), missing_as("Bitrate", .Range { low: 8, high: 384, step: 8, unit: " kbps", marks: [] }, "64", NO_AUDIO)] },
-            Card { title: "When a call starts", entries: [on_off("muted", "Join muted", "Kept for when calls arrive. The bar at the bottom changes the same setting."), on_off("deafened", "Join deafened", "")] },
+            Card { title: "Input", entries: [missing_as("Input mode", .Choice([("0", "Voice activity"), ("1", "Push to talk")]), "0", "Calls use voice activity: only what is louder than the background goes out."), missing_as("Sensitivity", .Range { low: 0, high: 100, step: 1, unit: "%", marks: [] }, "50", "It is always automatic for now.")] },
+            Card { title: "Processing", entries: [missing("Noise suppression", NO_CLEANING), missing("Echo cancellation", "Not available yet. Use headphones, or the others will hear themselves."), missing("Automatic gain", NO_CLEANING)] },
+            Card { title: "Video", entries: [missing_as("Camera", .Choice([("0", "Not available")]), "0", NO_VIDEO), missing("Hardware video encoding", NO_VIDEO), missing("Show the pointer when sharing a screen", NO_VIDEO)] },
+            Card { title: "Advanced voice", entries: [missing("Raw microphone", "The microphone's sound is never changed, so there is nothing to turn off."), missing("Stereo microphone", "Not available yet."), missing_as("Bitrate", .Range { low: 8, high: 384, step: 8, unit: " kbps", marks: [] }, "128", "Calls send up to 128 kbps.")] },
+            Card { title: "When a call starts", entries: [on_off("muted", "Join muted", "The bar at the bottom changes the same setting while you're not in a call."), on_off("deafened", "Join deafened", "")] },
         ]
         .Sounds => [
             Card { title: "Notification sounds", entries: [missing("Play sounds", NO_SOUND), missing_as("Volume", .Range { low: 0, high: 100, step: 1, unit: "%", marks: [] }, "50", NO_SOUND), missing("Sound for the open channel", NO_SOUND)] },
-            Card { title: "Soundboard", entries: [missing_as("Soundboard volume", .Range { low: 0, high: 100, step: 1, unit: "%", marks: [] }, "50", NO_AUDIO), missing("Entrance sound", NO_AUDIO)] },
+            Card { title: "Soundboard", entries: [missing_as("Soundboard volume", .Range { low: 0, high: 100, step: 1, unit: "%", marks: [] }, "50", NO_BOARD), missing("Entrance sound", NO_BOARD)] },
         ]
         .Messages => [
             Card { title: "Display", entries: [

@@ -1,0 +1,803 @@
+/// The task of a call: the voice Gateway, the encrypted sound over UDP, and the devices. It opens the
+/// microphone only once it is connected and only while the person is not muted, and closes everything when
+/// the call ends. Nothing here logs, because what it handles is secret.
+///
+/// Discord's current voice protocol sends sound as RTP over plain UDP with its own encryption, which is also
+/// what Yapfast does, so there is no WebRTC here.
+///
+/// Ported from Yapfast: crates/yapfast-discord/src/voice_connection.rs, call_connection.rs and dave.rs,
+/// and crates/yapfast-core/src/discord_voice.rs.
+namespace bloodycord.calls
+
+/// What the person chose, and what the server allows. Empty names are the system's own devices.
+@derive(Eq, Show)
+pub struct Sound {
+    pub muted: bool = false, pub deafened: bool = false,
+    /// A moderator muted this account, or it may not speak here.
+    pub silenced: bool = false,
+    pub input: str = "", pub output: str = "",
+}
+
+pub enum Order {
+    /// Enters a call, in place of the one before.
+    Connect(bloodycord.voice.Assignment),
+    Leave,
+    Sound(Sound),
+    /// Asks which devices there are.
+    Devices,
+}
+
+pub enum News {
+    Connected,
+    /// The connection dropped and the task is trying again.
+    Recovering,
+    /// Discord forgot the session, so the main Gateway must ask for another one.
+    Renew,
+    /// The call is over, and why.
+    Ended(str),
+    /// Who talks now, this account among them.
+    Speaking(Vec<i64>),
+    Devices(Vec<bloodycord.voice_native.Device>),
+    /// Something about the devices that doesn't end the call, or an empty text when it is solved.
+    Trouble(str),
+    /// Whether the sound is encrypted from person to person.
+    Secured(bool),
+    /// How long the voice server took to answer, in milliseconds.
+    Ping(u64),
+}
+
+const USER_AGENT: str = "Bloodycord/${bloodycord.app.VERSION}"
+const WRITE_MS: u64 = 5_000
+const HANDSHAKE_NS: u64 = 15_000_000_000
+const SECOND: u64 = 1_000_000_000
+
+/// How long the call may take to close by itself before its waits are cut.
+const LEAVE_NS: u64 = 600_000_000
+
+/// Runs until the channel closes. Each call is a task of its own, so that leaving also stops a slow connection.
+pub fn work(orders: std.sync.Channel<Order>, tell: std.sync.Channel<Told>, loopback: bool)
+    needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup, tls.Tls, bloodycord.voice_native.Native, std.tasks.Tasks } {
+    let sound = Sound {}
+    let next: Option<bloodycord.voice.Assignment> = .None
+    loop {
+        if std.mem.take(mut next) is .Some(assignment) {
+            let inner = std.sync.Channel.new<Order>(16)
+            let over = std.sync.Channel.new<bool>(1)
+            let closing = false
+            let _ = inner.try_send(.Sound(sound.clone()))
+            let _ = inner.try_send(.Connect(assignment))
+            scope {
+                let task = fork {
+                    call(inner, tell, loopback)
+                    let _ = over.try_send(true)
+                }
+                loop {
+                    if over.try_recv() is .Ok(_) { break }
+                    match orders.recv_timeout(20_000_000) {
+                        .Ok(.Connect(other)) => { next = .Some(other); break }
+                        .Ok(.Leave) => break
+                        .Ok(.Sound(chosen)) => { sound = chosen.clone(); let _ = inner.try_send(.Sound(chosen)) }
+                        .Ok(.Devices) => { let _ = inner.try_send(.Devices) }
+                        .Err(.Closed) => { closing = true; break }
+                        .Err(_) => ()
+                    }
+                }
+                let _ = inner.try_send(.Leave)
+                let until = std.sys.Clock.now() + LEAVE_NS
+                while std.sys.Clock.now() < until {
+                    if over.recv_timeout(20_000_000) is .Ok(_) { break }
+                }
+                std.tasks.Task.cancel(move task)
+            }
+            std.sync.Channel.release(move inner)
+            std.sync.Channel.release(move over)
+            if closing { return }
+            continue
+        }
+        let order = orders.recv() catch { _ => return }
+        match move order {
+            .Connect(assignment) => next = .Some(assignment)
+            .Sound(chosen) => sound = chosen
+            .Devices => list_devices(tell)
+            .Leave => ()
+        }
+    }
+}
+
+/// Every word names its call, because one can arrive after the person already is in another.
+pub struct Told { pub place: bloodycord.voice.Place, pub news: News }
+
+fn say(tell: std.sync.Channel<Told>, place: bloodycord.voice.Place, move news: News) { let _ = tell.send(Told { place, news }) }
+
+/// Asks the sound server without opening any device.
+fn list_devices(tell: std.sync.Channel<Told>) needs { bloodycord.voice_native.Native, std.sys.Clock } {
+    let .Some(audio) = bloodycord.voice_native.Native.audio_new() else { say(tell, bloodycord.voice.Place {}, .Devices([])); return }
+    for _i in 0..100 {
+        if bloodycord.voice_native.Native.audio_version(audio) != 0 || bloodycord.voice_native.Native.audio_ready(audio) == 2 { break }
+        std.time.sleep(std.time.millis(10))
+    }
+    let found = audio.devices()
+    bloodycord.voice_native.Native.audio_free(audio)
+    say(tell, bloodycord.voice.Place {}, .Devices(found))
+}
+
+// The voice Gateway's socket.
+
+enum Read { Text(str), Data(Vec<u8>), Quiet, Closed(u16) }
+
+fn open_socket(a: bloodycord.voice.Assignment, loopback: bool) -> http.WsConn
+    needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup, tls.Tls } fails { http.WsConnError } {
+    let config = http.WsDialConfig { allow_private_ips: loopback, client: http.WsClientConfig { max_frame_bytes: 4_194_304, max_message_bytes: 4_194_304 } }
+    http.WsConn.connect(bloodycord.voice.address(a.endpoint), [("User-Agent", USER_AGENT)], .None, config)?
+}
+
+fn read(mut ws: http.WsConn, wait_ms: u64) -> Read needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, tls.Tls } {
+    let deadline = http.read_deadline(std.sys.Clock.now(), wait_ms)
+    loop {
+        let next = try { ws.next_event(deadline)? } catch {
+            http.WsConnError.Transport(http.FetchError.Timeout {}) => return .Quiet,
+            http.WsConnError.Transport(_) | http.WsConnError.Protocol(_) => return .Closed(0),
+        }
+        match move next {
+            .Some(.Message(.Text(text))) => return .Text(text)
+            .Some(.Message(.Binary(data))) => return .Data(data)
+            .Some(.Closed(.Clean(.Status { code, .. }))) => return .Closed(code)
+            .Some(.Closed(_)) | .None => return .Closed(0)
+            _ => ()
+        }
+    }
+}
+
+fn send(mut ws: http.WsConn, text: str) -> bool needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, tls.Tls } {
+    let deadline = http.read_deadline(std.sys.Clock.now(), WRITE_MS)
+    try { ws.send_text(text, deadline)?; true } catch { _ => false }
+}
+
+fn send_data(mut ws: http.WsConn, data: Vec<u8>) -> bool needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, tls.Tls } {
+    let deadline = http.read_deadline(std.sys.Clock.now(), WRITE_MS)
+    try { ws.send_binary(data.slice(0, data.len()), deadline)?; true } catch { _ => false }
+}
+
+// The end-to-end encryption between the people of the call.
+
+struct Dave {
+    group: Option<bloodycord.voice_native.Group> = .None,
+    /// 0 when the call has no end-to-end encryption.
+    version: u64 = 0,
+    /// This account has the group's keys and sends with them.
+    ready: bool = false,
+    pending: Map<u64, u64> = Map.new(),
+}
+
+/// Everything of a connection except its WebSocket, which can come back while the rest goes on.
+struct Link {
+    udp: Option<std.os.Fd> = .None,
+    seal: Option<bloodycord.voice_native.Seal> = .None,
+    ssrc: u32 = 0,
+    dave: Dave = Dave {},
+    sequence: Option<u64> = .None,
+    heartbeat_ns: u64 = 41_250_000_000,
+    /// Whose sound each number carries.
+    users: Map<u64, i64> = Map.new(),
+}
+
+fn Link.drop_media(mut l: Link) needs { std.sys.Net, bloodycord.voice_native.Native } {
+    if std.mem.take(mut l.udp) is .Some(fd) { std.sys.Net.close_quiet(move fd) }
+    if std.mem.take(mut l.seal) is .Some(seal) { bloodycord.voice_native.Native.seal_free(seal) }
+    if std.mem.take(mut l.dave.group) is .Some(group) { bloodycord.voice_native.Native.dave_free(group) }
+    l.dave = Dave {}
+    l.users = Map.new()
+    l.sequence = .None
+}
+
+fn Link.close(move l: Link) needs { std.sys.Net, bloodycord.voice_native.Native } {
+    l.drop_media()
+    let Link { udp, .. } = move l
+    if move udp is .Some(fd) { std.sys.Net.close_quiet(move fd) }
+}
+
+/// Sends a key package for a new group. False when the connection dropped.
+fn new_group(mut ws: http.WsConn, mut l: Link) -> bool needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, tls.Tls, bloodycord.voice_native.Native } {
+    let .Some(group) = l.dave.group else { return true }
+    if l.dave.version == 0 { return true }
+    let .Some(package) = group.start(l.dave.version.to_i32()) else { return true }
+    send_data(mut ws, bloodycord.voice.tagged(26, package))
+}
+
+fn execute(mut l: Link, transition: u64) needs { bloodycord.voice_native.Native } {
+    let .Some(version) = l.dave.pending.remove(transition) else { return }
+    l.dave.version = version
+    l.dave.ready = false
+    if version == 0 { return }
+    if l.dave.group is .Some(group) { l.dave.ready = bloodycord.voice_native.Native.dave_send(group, version.to_i32(), l.ssrc) == 0 }
+}
+
+/// After a commit or a welcome: takes the new keys, or starts over.
+fn joined(mut ws: http.WsConn, mut l: Link, transition: u64, good: bool) -> bool needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, tls.Tls, bloodycord.voice_native.Native } {
+    if !good { return send(mut ws, bloodycord.voice.refused_group(transition)) && new_group(mut ws, mut l) }
+    if l.dave.group is .Some(group) { bloodycord.voice_native.Native.dave_receive(group, l.dave.version.to_i32()) }
+    let version = l.dave.version
+    let _ = l.dave.pending.insert(transition, version)
+    if transition == 0 { execute(mut l, 0); return true }
+    send(mut ws, bloodycord.voice.transition_ready(transition))
+}
+
+fn person(mut l: Link, user: i64, here: bool) needs { bloodycord.voice_native.Native } {
+    if user == 0 { return }
+    if l.dave.group is .Some(group) { let _ = bloodycord.voice_native.Native.dave_person(group, user.to_u64(), if here { 1i32 } else { 0i32 }) }
+}
+
+/// Learns who talks and keeps the group's keys current. False when the connection dropped.
+fn hear_word(mut ws: http.WsConn, mut l: Link, word: bloodycord.voice.Word) -> bool needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, tls.Tls, bloodycord.voice_native.Native } {
+    match word {
+        .Speaking { user, ssrc, .. } => { if user != 0 && ssrc != 0 { let _ = l.users.insert(ssrc.to_u64(), user); person(mut l, user, true) } }
+        .Here(users) => for user in users { person(mut l, user, true) }
+        .Left(user) => {
+            person(mut l, user, false)
+            let gone: Vec<u64> = []
+            for (ssrc, whose) in l.users.entries() { if whose == user { gone.push(ssrc) } }
+            for ssrc in gone { let _ = l.users.remove(ssrc) }
+        }
+        .Prepare { transition, version } => {
+            let _ = l.dave.pending.insert(transition, version)
+            if transition == 0 { execute(mut l, 0) }
+            else {
+                if version == 0 { if l.dave.group is .Some(group) { bloodycord.voice_native.Native.dave_receive(group, 0) } }
+                return send(mut ws, bloodycord.voice.transition_ready(transition))
+            }
+        }
+        .Execute { transition } => execute(mut l, transition)
+        .Epoch { epoch, version } => if epoch == 1 { l.dave.version = version; return new_group(mut ws, mut l) }
+        _ => ()
+    }
+    true
+}
+
+fn hear_data(mut ws: http.WsConn, mut l: Link, data: Vec<u8>) -> bool needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, tls.Tls, bloodycord.voice_native.Native } {
+    let .Some((sequence, word)) = bloodycord.voice.sealed(data) else { return true }
+    l.sequence = .Some(sequence)
+    let .Some(group) = l.dave.group else { return true }
+    match word {
+        .Sender(body) => { bloodycord.voice_native.Native.dave_sender(group, body.slice(0, body.len())); true }
+        .Proposals(body) => match group.proposals(body) {
+            .Some(commit) => send_data(mut ws, bloodycord.voice.tagged(28, commit))
+            .None => true
+        }
+        .Commit { transition, body } => {
+            // A commit for a group that this account is not in yet says nothing. Its welcome comes apart.
+            let status = bloodycord.voice_native.Native.dave_commit(group, body.slice(0, body.len()))
+            if status == 1 { true } else { joined(mut ws, mut l, transition, status == 0) }
+        }
+        .Welcome { transition, body } => joined(mut ws, mut l, transition, bloodycord.voice_native.Native.dave_welcome(group, body.slice(0, body.len())) == 0)
+        .Other => true
+    }
+}
+
+// Connecting.
+
+/// How a part of the call ended.
+enum End { Left, Closed(u16), Failed(str) }
+
+/// Waits for the next message, and stops when the person leaves.
+fn next_word(mut ws: http.WsConn, mut l: Link, mut sound: Sound, orders: std.sync.Channel<Order>, until: u64) -> bloodycord.voice.Word
+    needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, tls.Tls, bloodycord.voice_native.Native } fails { End } {
+    loop {
+        if std.sys.Clock.now() >= until { fail End.Closed(0) }
+        if left(orders, mut sound) { fail End.Left }
+        match read(mut ws, 50) {
+            .Text(text) => {
+                let heard = bloodycord.voice.parse(text) catch { _ => continue }
+                if heard.sequence is .Some(n) { l.sequence = .Some(n) }
+                return heard.word
+            }
+            .Data(data) => if !hear_data(mut ws, mut l, data) { fail End.Closed(0) }
+            .Quiet => ()
+            .Closed(code) => fail End.Closed(code)
+        }
+    }
+}
+
+/// Takes the orders that came while connecting.
+fn left(orders: std.sync.Channel<Order>, mut sound: Sound) -> bool {
+    loop {
+        match orders.try_recv() {
+            .Ok(.Leave) | .Err(.Closed) => return true
+            .Ok(.Sound(chosen)) => sound = chosen
+            .Ok(_) => ()
+            .Err(_) => return false
+        }
+    }
+}
+
+/// Says who this account is, finds the way for the sound and agrees on its encryption.
+fn enter(a: bloodycord.voice.Assignment, mut ws: http.WsConn, mut l: Link, mut sound: Sound, orders: std.sync.Channel<Order>)
+    needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, tls.Tls, bloodycord.voice_native.Native } fails { End } {
+    let until = std.sys.Clock.now() + HANDSHAKE_NS
+    let version = bloodycord.voice_native.Native.dave_version()
+    if version == 0 { fail End.Failed("Calls need libdave, Discord's encryption library. See docs/VOZ.md.") }
+    l.dave.group = bloodycord.voice_native.Native.dave_new(a.place.channel.to_u64(), a.user.to_u64())
+    let hello = bloodycord.voice.identify(a, version)
+    let sent = send(mut ws, hello)
+    std.text.zeroize(mut hello)
+    if !sent { fail End.Closed(0) }
+    let beats = false
+    let ready: Option<(u32, str, u16, Vec<str>)> = .None
+    while !beats || ready is .None {
+        let word = next_word(mut ws, mut l, mut sound, orders, until)?
+        match move word {
+            .Hello { heartbeat_ms } => { l.heartbeat_ns = std.num.clamp(heartbeat_ms, 1_000u64, 120_000u64) * 1_000_000; beats = true }
+            .Ready { ssrc, ip, port, modes } => ready = .Some((ssrc, ip, port, modes))
+            other => if !hear_word(mut ws, mut l, other) { fail End.Closed(0) }
+        }
+    }
+    let .Some((ssrc, ip, port, modes)) = ready else { fail End.Closed(0) }
+    l.ssrc = ssrc
+    let .Some(mode) = bloodycord.voice.choose_mode(modes) else { fail End.Failed("The voice server has no encryption that Bloodycord knows.") }
+    let server = std.sys.IpAddr.parse(ip) catch { _ => fail End.Failed("The voice server sent no address.") }
+    let socket = std.sys.dial_udp(std.sys.SocketAddr.from_ip(server, port)) catch { _ => fail End.Failed("Couldn't open a connection for the sound.") }
+    if std.mem.replace(mut l.udp, .Some(socket)) is .Some(before) { std.sys.Net.close_quiet(move before) }
+    let (address, own_port) = discover(l, mut sound, orders)?
+    if !send(mut ws, bloodycord.voice.select(address, own_port, mode)) { fail End.Closed(0) }
+    loop {
+        let word = next_word(mut ws, mut l, mut sound, orders, until)?
+        match move word {
+            .Session { mode: agreed, key, dave } => {
+                l.seal = bloodycord.voice_native.Native.seal_new(agreed.code(), key.slice(0, key.len()))
+                for i in 0..key.len() { key[i] = 0 }
+                if l.seal is .None { fail End.Failed("Couldn't start the call's encryption.") }
+                l.dave.version = dave
+                if !new_group(mut ws, mut l) { fail End.Closed(0) }
+                return
+            }
+            other => if !hear_word(mut ws, mut l, other) { fail End.Closed(0) }
+        }
+    }
+}
+
+/// Asks up to five times, because UDP loses packets.
+fn discover(l: Link, mut sound: Sound, orders: std.sync.Channel<Order>) -> (str, u16) needs { std.sys.Net, std.sys.Poll, std.sys.Clock } fails { End } {
+    let ask = bloodycord.voice.discovery(l.ssrc)
+    let waits: Vec<u64> = [250, 1_000, 1_250, 1_250, 1_250]
+    for wait in waits {
+        send_sound(l, ask)
+        let until = std.sys.Clock.now() + wait * 1_000_000
+        while std.sys.Clock.now() < until {
+            if left(orders, mut sound) { fail End.Left }
+            if !wait_sound(l, 50_000_000) { continue }
+            let .Some(answer) = take_sound(l) else { continue }
+            if bloodycord.voice.discovered(answer, l.ssrc) is .Some(found) { return found }
+        }
+    }
+    fail End.Failed("The voice server doesn't answer over UDP. A firewall or VPN may block it.")
+}
+
+fn send_sound(l: Link, data: Vec<u8>) needs { std.sys.Net } {
+    // A full queue or a network that is away loses this packet, as UDP does. The heartbeat notices a real drop.
+    if l.udp is .Some(fd) { let _ = try std.sys.Net.send(fd, data.slice(0, data.len())) }
+}
+
+fn wait_sound(l: Link, ns: u64) -> bool needs { std.sys.Poll } {
+    let .Some(fd) = l.udp else { return false }
+    try {
+        let poll = std.sys.Poll.open()?
+        defer { std.sys.Poll.close(mut poll) ?? () }
+        std.sys.Poll.register_fd(mut poll, fd.borrow(), std.sys.Token { raw: 1u64 }, std.sys.Interest.of(.Readable))?
+        let events: Vec<std.sys.PollEvent> = Vec.with_capacity(1)
+        std.sys.Poll.wait(mut poll, mut events, .Some(ns))? > 0
+    } catch { _ => false }
+}
+
+fn take_sound(l: Link) -> Option<Vec<u8>> needs { std.sys.Net } {
+    let .Some(fd) = l.udp else { return .None }
+    let into = std.bytes.Bytes.new()
+    let _ = std.sys.Net.recv_upto(fd, mut into, 2_048) catch { _ => return .None }
+    let out: Vec<u8> = Vec.with_capacity(into.len())
+    for byte in into.view_of() { out.push(byte) }
+    .Some(out)
+}
+
+// The devices.
+
+struct Ears {
+    audio: Option<bloodycord.voice_native.Audio> = .None,
+    /// The devices that are open: nothing, or a name.
+    input: Option<str> = .None,
+    output: Option<str> = .None,
+    list: Vec<bloodycord.voice_native.Device> = [],
+    version: u32 = 0,
+    /// When the devices are looked at next.
+    check: u64 = 0,
+    trouble: str = "",
+}
+
+/// The chosen device, or the system's when the chosen one is not connected.
+pub fn pick(list: Vec<bloodycord.voice_native.Device>, side: bloodycord.voice_native.Side, chosen: str) -> str {
+    for device in list { if device.side == side && device.name == chosen { return chosen.clone() } }
+    ""
+}
+
+fn Ears.close(mut e: Ears) needs { bloodycord.voice_native.Native } {
+    if std.mem.take(mut e.audio) is .Some(audio) { bloodycord.voice_native.Native.audio_free(audio) }
+    e.input = .None
+    e.output = .None
+}
+
+/// Opens and closes the devices so that they are what the person chose. The microphone is closed while muted.
+fn Ears.settle(mut e: Ears, sound: Sound, now: u64, tell: std.sync.Channel<Told>, place: bloodycord.voice.Place) needs { bloodycord.voice_native.Native } {
+    if now < e.check { return }
+    e.check = now + 100_000_000
+    let .Some(audio) = e.audio else {
+        e.audio = bloodycord.voice_native.Native.audio_new()
+        if e.audio is .None { e.fret("Couldn't reach the sound server.", tell, place); e.check = now + 3 * SECOND }
+        return
+    }
+    let state = bloodycord.voice_native.Native.audio_ready(audio)
+    if state == 2 {
+        e.close()
+        e.fret("No sound server is running, so nobody hears you and you hear nobody.", tell, place)
+        e.check = now + 3 * SECOND
+        return
+    }
+    let version = bloodycord.voice_native.Native.audio_version(audio)
+    if state == 0 || version == 0 { return }
+    if version != e.version {
+        e.version = version
+        e.list = audio.devices()
+        say(tell, place, .Devices(e.list.clone()))
+    }
+    let trouble = ""
+    let talks = !sound.muted && !sound.deafened && !sound.silenced
+    for side in [bloodycord.voice_native.Side.Input, bloodycord.voice_native.Side.Output] {
+        let mine = side == .Input
+        let chosen = if mine { sound.input.clone() } else { sound.output.clone() }
+        let want: Option<str> = if (if mine { talks } else { !sound.deafened }) { .Some(pick(e.list, side, chosen)) } else { .None }
+        let have = if mine { e.input.clone() } else { e.output.clone() }
+        let stream = audio.state(side)
+        let lost = want is .Some(_) && stream == .Lost
+        if want != have || lost {
+            match want {
+                .Some(name) => { if !audio.open(side, name) { lost = true } }
+                .None => audio.stop(side)
+            }
+            if mine { e.input = want.clone() } else { e.output = want.clone() }
+            if lost { e.check = now + SECOND }
+        }
+        if want is .Some(name) {
+            let any = false
+            for device in e.list { if device.side == side { any = true } }
+            if !any || lost { trouble = if mine { "No microphone works. The others can't hear you." } else { "No speakers work. You can't hear the others." } }
+            else if name != chosen { trouble = if mine { "Your microphone is not connected. Using the system's." } else { "Your speakers are not connected. Using the system's." } }
+        }
+    }
+    e.fret(trouble, tell, place)
+}
+
+fn Ears.fret(mut e: Ears, trouble: str, tell: std.sync.Channel<Told>, place: bloodycord.voice.Place) {
+    if e.trouble == trouble { return }
+    e.trouble = trouble.clone()
+    say(tell, place, .Trouble(trouble.clone()))
+}
+
+// The sound.
+
+struct Speaker {
+    ssrc: u32, user: i64, decoder: bloodycord.voice_native.Decoder,
+    queue: bloodycord.sound.Queue = bloodycord.sound.Queue.new(),
+    /// What the last packet held beyond this moment. Music bots send packets longer than 20 ms.
+    rest: Vec<i16> = [], at: u64 = 0,
+    heard: u64 = 0, loud: u64 = 0,
+}
+
+/// A person who said nothing for this long gives back their decoder.
+const FORGET_NS: u64 = 10_000_000_000
+/// Their light stays on between words.
+const LIGHT_NS: u64 = 300_000_000
+const KEEPALIVE_NS: u64 = 5_000_000_000
+/// After a pause this long the clock starts again instead of rushing out what it missed.
+const STALLED_NS: u64 = 100_000_000
+const SPEAKERS_MOST: u64 = 64
+
+struct Voice {
+    encoder: Option<bloodycord.voice_native.Encoder> = .None,
+    gate: bloodycord.sound.Gate = bloodycord.sound.Gate.new(),
+    speakers: Vec<Speaker> = [],
+    sequence: u16 = 0,
+    timestamp: u32 = 0,
+    speaking: bool = false,
+    silent: u64 = 0,
+    shown: Vec<i64> = [],
+    secured: bool = false,
+}
+
+fn Voice.close(mut v: Voice) needs { bloodycord.voice_native.Native } {
+    if std.mem.take(mut v.encoder) is .Some(encoder) { bloodycord.voice_native.Native.encoder_free(encoder) }
+    v.forget()
+}
+
+fn Voice.forget(mut v: Voice) needs { bloodycord.voice_native.Native } {
+    for speaker in v.speakers { bloodycord.voice_native.Native.decoder_free(speaker.decoder) }
+    v.speakers = []
+}
+
+/// Encrypts one Opus packet for the people, then for the server, and sends it. Without the group's keys
+/// nothing leaves, because the others couldn't tell it from a trick.
+fn transmit(l: Link, mut v: Voice, opus: Vec<u8>, first: bool) needs { std.sys.Net, bloodycord.voice_native.Native } {
+    let .Some(seal) = l.seal else { return }
+    let body = opus.clone()
+    if l.dave.version != 0 {
+        let .Some(group) = l.dave.group else { return }
+        if !l.dave.ready { return }
+        let .Some(hidden) = group.encrypt(l.ssrc, opus) else { return }
+        body = hidden
+    }
+    let packet = bloodycord.sound.header(l.ssrc, v.sequence, v.timestamp, first)
+    v.sequence = bloodycord.sound.following(v.sequence)
+    for byte in body { packet.push(byte) }
+    if seal.close_packet(packet, 12) is .Some(sealed) { send_sound(l, sealed) }
+}
+
+/// One tick of the microphone. False when the connection dropped.
+fn talk(mut ws: http.WsConn, l: Link, mut v: Voice, e: Ears) -> bool needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, tls.Tls, bloodycord.voice_native.Native } {
+    let out: Option<Vec<i16>> = .None
+    let short = false
+    if e.audio is .Some(audio) && e.input is .Some(_) {
+        match audio.read() { .Some(pcm) => out = v.gate.pass(pcm), .None => short = v.speaking && audio.state(.Input) == .Running }
+    } else { v.gate = bloodycord.sound.Gate.new() }
+    let alive = true
+    if out is .Some(pcm) {
+        if !v.speaking { v.speaking = true; alive = send(mut ws, bloodycord.voice.speaking(true, l.ssrc)); send_first(l, mut v, pcm) }
+        else if v.encoder is .Some(encoder) { if encoder.encode(pcm) is .Some(opus) { transmit(l, mut v, opus, false) } }
+        v.silent = bloodycord.sound.SILENT_FRAMES
+    } else if v.speaking && !short {
+        // The others' apps would stretch the last word without these.
+        if v.silent > 0 { v.silent -= 1; transmit(l, mut v, bloodycord.sound.silence(), false) }
+        else { v.speaking = false; alive = send(mut ws, bloodycord.voice.speaking(false, l.ssrc)) }
+    }
+    v.timestamp = ((v.timestamp.to_u64() + bloodycord.sound.FRAME) & 4_294_967_295).to_u32()
+    alive
+}
+
+fn send_first(l: Link, mut v: Voice, pcm: Vec<i16>) needs { std.sys.Net, bloodycord.voice_native.Native } {
+    if v.encoder is .Some(encoder) { if encoder.encode(pcm) is .Some(opus) { transmit(l, mut v, opus, true) } }
+}
+
+/// Decrypts a packet and puts it in its speaker's queue.
+fn receive(mut l: Link, mut v: Voice, data: Vec<u8>, now: u64) needs { bloodycord.voice_native.Native } {
+    if bloodycord.sound.is_report(data) { return }
+    let .Some(clear) = bloodycord.sound.clear_length(data) else { return }
+    let .Some(seal) = l.seal else { return }
+    let .Some(plain) = seal.open_packet(data, clear) else { return }
+    let .Some(packet) = bloodycord.sound.packet(plain) else { return }
+    let .Some(user) = l.users.lookup(packet.ssrc.to_u64()) else { return }
+    let opus: Vec<u8> = []
+    for i in packet.from..packet.to { opus.push(plain[i]) }
+    if l.dave.version != 0 && opus != bloodycord.sound.silence() {
+        let .Some(group) = l.dave.group else { return }
+        if l.dave.ready {
+            let .Some(open) = group.decrypt(user, opus) else { return }
+            opus = open
+        } else { return }
+    }
+    let at: Option<u64> = .None
+    for i in 0..v.speakers.len() { if v.speakers[i].ssrc == packet.ssrc { at = .Some(i) } }
+    if at is .None {
+        if v.speakers.len() >= SPEAKERS_MOST { return }
+        let .Some(decoder) = bloodycord.voice_native.Native.decoder() else { return }
+        v.speakers.push(Speaker { ssrc: packet.ssrc, user, decoder })
+        at = .Some(v.speakers.len() - 1)
+    }
+    let .Some(i) = at else { return }
+    v.speakers[i].user = user
+    v.speakers[i].heard = now
+    v.speakers[i].queue.push(packet.sequence, opus)
+}
+
+/// The next 20 ms of everyone, mixed.
+fn listen(mut v: Voice, now: u64) -> Vec<i16> needs { bloodycord.voice_native.Native } {
+    let mixed: Vec<i16> = Vec.filled(bloodycord.sound.SAMPLES, 0)
+    let i: u64 = 0
+    while i < v.speakers.len() {
+        if now - v.speakers[i].heard > FORGET_NS {
+            bloodycord.voice_native.Native.decoder_free(v.speakers[i].decoder)
+            let _ = v.speakers.remove(i) catch { _ => break }
+            continue
+        }
+        if v.speakers[i].at + bloodycord.sound.SAMPLES > v.speakers[i].rest.len() {
+            let decoder = v.speakers[i].decoder
+            let sound: Option<Vec<i16>> = match v.speakers[i].queue.play() {
+                .Nothing => .None
+                .Sound(opus) => match decoder.decode(opus) { .Some(pcm) => .Some(pcm), .None => decoder.conceal() }
+                .Rebuild(opus) => decoder.rebuild(opus)
+                .Conceal => decoder.conceal()
+            }
+            v.speakers[i].rest = sound ?? []
+            v.speakers[i].at = 0
+        }
+        if !v.speakers[i].rest.is_empty() {
+            let from = v.speakers[i].at
+            bloodycord.sound.mix(mut mixed, v.speakers[i].rest, from)
+            v.speakers[i].at = from + bloodycord.sound.SAMPLES
+            if bloodycord.sound.is_loud(v.speakers[i].rest) { v.speakers[i].loud = now }
+        }
+        i += 1
+    }
+    mixed
+}
+
+fn show_speaking(mut v: Voice, a: bloodycord.voice.Assignment, now: u64, tell: std.sync.Channel<Told>) {
+    let users: Vec<i64> = []
+    if v.gate.is_open() { users.push(a.user) }
+    for speaker in v.speakers { if speaker.loud != 0 && now - speaker.loud < LIGHT_NS && !users.contains(speaker.user) { users.push(speaker.user) } }
+    if users != v.shown { v.shown = users.clone(); say(tell, a.place, .Speaking(users)) }
+}
+
+/// The connected call, 50 times a second, until something ends it.
+fn converse(a: bloodycord.voice.Assignment, mut ws: http.WsConn, mut l: Link, mut v: Voice, mut e: Ears, mut sound: Sound, orders: std.sync.Channel<Order>, tell: std.sync.Channel<Told>) -> End
+    needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, tls.Tls, bloodycord.voice_native.Native } {
+    let now = std.sys.Clock.now()
+    let due = now
+    let beat = now
+    let answered = true
+    let asked = now
+    let alive = now + KEEPALIVE_NS
+    loop {
+        loop {
+            match orders.try_recv() {
+                .Ok(.Leave) | .Err(.Closed) => {
+                    // The others stop hearing this account at once instead of after a while.
+                    if v.speaking { let _ = send(mut ws, bloodycord.voice.speaking(false, l.ssrc)); v.speaking = false }
+                    return .Left
+                }
+                .Ok(.Sound(chosen)) => { sound = chosen; e.check = 0 }
+                .Ok(.Devices) => say(tell, a.place, .Devices(e.list.clone()))
+                .Ok(.Connect(_)) => ()
+                .Err(_) => break
+            }
+        }
+        for _i in 0..32 {
+            match read(mut ws, 1) {
+                .Text(text) => {
+                    let heard = bloodycord.voice.parse(text) catch { _ => continue }
+                    if heard.sequence is .Some(n) { l.sequence = .Some(n) }
+                    if heard.word is .BeatAck && !answered { answered = true; say(tell, a.place, .Ping(std.num.max((std.sys.Clock.now() - asked) / 1_000_000, 1u64))) }
+                    if !hear_word(mut ws, mut l, heard.word) { return .Closed(0) }
+                }
+                .Data(data) => if !hear_data(mut ws, mut l, data) { return .Closed(0) }
+                .Quiet => break
+                .Closed(code) => return .Closed(code)
+            }
+        }
+        let secured = l.dave.version != 0 && l.dave.ready
+        if secured != v.secured { v.secured = secured; say(tell, a.place, .Secured(secured)) }
+        now = std.sys.Clock.now()
+        if now >= beat {
+            if !answered { return .Closed(0) }
+            if !send(mut ws, bloodycord.voice.heartbeat((std.time.wall_ns() / 1_000_000).to_u64(), l.sequence)) { return .Closed(0) }
+            answered = false
+            asked = now
+            beat = now + l.heartbeat_ns
+        }
+        if now >= alive {
+            let ping: Vec<u8> = []
+            bloodycord.voice.push_big(mut ping, l.ssrc.to_u64(), 4)
+            for _i in 0..4 { ping.push(0) }
+            send_sound(l, ping)
+            alive = now + KEEPALIVE_NS
+        }
+        // At most this many packets each time, so that a flood never holds up the microphone.
+        let read_most: u64 = 256
+        loop {
+            now = std.sys.Clock.now()
+            if !wait_sound(l, if now < due { due - now } else { 0 }) { if std.sys.Clock.now() >= due { break }; continue }
+            if take_sound(l) is .Some(data) { receive(mut l, mut v, data, now) }
+            read_most -= 1
+            if read_most == 0 { break }
+        }
+        now = std.sys.Clock.now()
+        if now > due + STALLED_NS {
+            let missed = (now - due) / bloodycord.sound.TICK_NS
+            v.timestamp = ((v.timestamp.to_u64() + missed * bloodycord.sound.FRAME) & 4_294_967_295).to_u32()
+            due = now
+        }
+        due += bloodycord.sound.TICK_NS
+        e.settle(sound, now, tell, a.place)
+        if !talk(mut ws, l, mut v, e) { return .Closed(0) }
+        let mixed = listen(mut v, now)
+        if e.audio is .Some(audio) && !sound.deafened { audio.write(mixed) }
+        show_speaking(mut v, a, now, tell)
+    }
+}
+
+/// Goes on with the same session after the WebSocket dropped. The sound's own connection stays.
+fn come_back(a: bloodycord.voice.Assignment, mut ws: http.WsConn, mut l: Link, mut sound: Sound, orders: std.sync.Channel<Order>)
+    needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, tls.Tls, bloodycord.voice_native.Native } fails { End } {
+    let hello = bloodycord.voice.resume(a, l.sequence)
+    let sent = send(mut ws, hello)
+    std.text.zeroize(mut hello)
+    if !sent { fail End.Closed(0) }
+    let until = std.sys.Clock.now() + HANDSHAKE_NS
+    loop {
+        let word = next_word(mut ws, mut l, mut sound, orders, until)?
+        match move word {
+            .Resumed => return
+            .Hello { heartbeat_ms } => l.heartbeat_ns = std.num.clamp(heartbeat_ms, 1_000u64, 120_000u64) * 1_000_000
+            other => if !hear_word(mut ws, mut l, other) { fail End.Closed(0) }
+        }
+    }
+}
+
+/// One call from its first connection to its end, with a few tries when the network fails.
+fn call(orders: std.sync.Channel<Order>, tell: std.sync.Channel<Told>, loopback: bool)
+    needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup, tls.Tls, bloodycord.voice_native.Native } {
+    let sound = match orders.try_recv() { .Ok(.Sound(chosen)) => chosen, _ => return }
+    let a = match orders.try_recv() { .Ok(.Connect(assignment)) => assignment, _ => return }
+    let l = Link {}
+    let e = Ears {}
+    let v = Voice { encoder: bloodycord.voice_native.Native.encoder(bloodycord.sound.BITRATE), sequence: chance(2).to_u16(), timestamp: chance(4).to_u32() }
+    defer Link.close(move l)
+    defer { e.close(); v.close(); a.wipe() }
+    let tries: u64 = 0
+    let again = false
+    let connected = false
+    loop {
+        let up: u64 = 0
+        let reached: Option<http.WsConn> = try { .Some(open_socket(a, loopback)?) } catch { _ => .None }
+        let end: End = match move reached {
+            .None => .Closed(0)
+            .Some(ws) => {
+                let end = try {
+                    if again && l.seal is .Some(_) { come_back(a, mut ws, mut l, mut sound, orders)? }
+                    else { l.drop_media(); v.forget(); enter(a, mut ws, mut l, mut sound, orders)? }
+                    connected = true
+                    up = std.sys.Clock.now()
+                    say(tell, a.place, .Connected)
+                    converse(a, mut ws, mut l, mut v, mut e, mut sound, orders, tell)
+                } catch { why => why }
+                ws.close(http.WsClose.normal(), 300)
+                end
+            }
+        }
+        // No microphone stays open while there is nobody to hear it.
+        e.close()
+        if up != 0 && std.sys.Clock.now() - up >= bloodycord.voice.STEADY_NS { tries = 0 }
+        if v.shown.len() > 0 { v.shown = []; say(tell, a.place, .Speaking([])) }
+        v.speaking = false
+        v.gate = bloodycord.sound.Gate.new()
+        let code = match end {
+            .Left => return
+            .Failed(why) => { say(tell, a.place, .Ended(why.clone())); return }
+            .Closed(code) => code
+        }
+        match bloodycord.voice.verdict(code) {
+            .Over(why) => { say(tell, a.place, .Ended(why)); return }
+            .Renew => { say(tell, a.place, .Renew); return }
+            .Wait => {
+                // The main Gateway names the new server soon, which replaces this task, or nobody does.
+                let until = std.sys.Clock.now() + 5 * SECOND
+                while std.sys.Clock.now() < until { if left(orders, mut sound) { return }; std.time.sleep(std.time.millis(20)) }
+                say(tell, a.place, .Ended("You were disconnected from the call."))
+                return
+            }
+            .Again => {
+                if tries >= bloodycord.voice.RETRIES {
+                    say(tell, a.place, .Ended(if connected { "The connection to the call was lost." } else { "Couldn't connect to the voice server." }))
+                    return
+                }
+                // A second drop in a row gets a whole new session on the same assignment.
+                again = up != 0 && l.seal is .Some(_)
+                if connected { say(tell, a.place, .Recovering) }
+                let until = std.sys.Clock.now() + tries * SECOND
+                tries += 1
+                while std.sys.Clock.now() < until { if left(orders, mut sound) { return }; std.time.sleep(std.time.millis(20)) }
+            }
+        }
+    }
+}
+
+/// A starting number that nobody can guess.
+fn chance(count: u64) -> u64 needs { std.sys.Random } {
+    let found = std.sys.Random.bytes(count) catch { _ => return 1 }
+    let out: u64 = 0
+    for byte in found { out = (out << 8) | byte.to_u64() }
+    out
+}

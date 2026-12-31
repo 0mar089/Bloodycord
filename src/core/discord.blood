@@ -136,6 +136,10 @@ pub struct Ready {
     pub presences: Vec<Presence> = [],
     /// `None` when Discord sent no read state.
     pub readings: Option<Vec<Reading>> = .None,
+    /// This Gateway connection's session, which a call names. It is secret.
+    pub session: str = "",
+    /// Who is in the voice channels.
+    pub seats: Vec<bloodycord.voice.Seat> = [],
 }
 
 pub enum Event {
@@ -166,6 +170,14 @@ pub enum Event {
     /// The private note about a person.
     MemoSaved { id: i64, text: str },
     PresencesSaved(Vec<Presence>),
+    /// What Discord sends right after READY.
+    Supplied { presences: Vec<Presence>, seats: Vec<bloodycord.voice.Seat> },
+    SeatsChanged(SeatChange),
+    /// The call of a direct conversation started or changed.
+    CallChanged(CallNews),
+    CallEnded(i64),
+    /// The voice server for this account's call. The session worker keeps it: it has a token.
+    VoiceServer { server: i64, channel: i64, token: str, endpoint: str },
     TypingStarted(Typing),
     MembersListed(ListUpdate),
     RoleSaved(Role),
@@ -435,7 +447,7 @@ pub fn ready(c: std.json.Cursor) -> Ready fails { std.json.Bad } {
     let around: Vec<Presence> = []
     presences(c, "presences", mut around)?
     let readings: Option<Vec<Reading>> = if c.opt_field("read_state")? is .Some(found) { .Some(readings_of(found)?) } else { .None }
-    Ready { me, servers, directs, friends, people, premium: premium > 0, presences: around, readings }
+    Ready { me, servers, directs, friends, people, premium: premium > 0, presences: around, readings, session: c.opt_str("session_id")? ?? "", seats: seats_of_servers(c)? }
 }
 
 /// The list comes alone, or as the `entries` of an object.
@@ -809,7 +821,13 @@ pub fn dispatch(name: str, data: std.json.Cursor, me: i64) -> Option<Event> fail
         "USER_UPDATE" => .Some(.PersonSaved(person(data)?))
         "USER_NOTE_UPDATE" => .Some(.MemoSaved { id: id_of(data, "id")?, text: data.opt_str("note")? ?? "" })
         "PRESENCE_UPDATE" => .Some(.PresencesSaved([presence(data)?]))
-        "READY_SUPPLEMENTAL" => .Some(.PresencesSaved(merged_presences(data)?))
+        "READY_SUPPLEMENTAL" => .Some(.Supplied { presences: merged_presences(data)?, seats: seats_of_servers(data)? })
+        "VOICE_STATE_UPDATE" => .Some(.SeatsChanged(seat_change(data)?))
+        "PASSIVE_UPDATE_V1" => if data.opt_field("voice_states")? is .Some(_) { .Some(.SeatsChanged(quiet_seats(data, true)?)) } else { .None }
+        "PASSIVE_UPDATE_V2" => .Some(.SeatsChanged(quiet_seats(data, false)?))
+        "VOICE_SERVER_UPDATE" => .Some(.VoiceServer { server: id_of(data, "guild_id")?, channel: id_of(data, "channel_id")?, token: data.opt_str("token")? ?? "", endpoint: data.opt_str("endpoint")? ?? "" })
+        "CALL_CREATE" | "CALL_UPDATE" => .Some(.CallChanged(call_news(data)?))
+        "CALL_DELETE" => .Some(.CallEnded(id_of(data, "channel_id")?))
         "TYPING_START" => {
             let found = typing(data)?
             if found.id == me || found.id == 0 { .None } else { .Some(.TypingStarted(found)) }

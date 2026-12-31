@@ -140,7 +140,7 @@ pub struct AppState {
     pub stage: Stage = Stage {},
     pub highlight: i64 = 0,
     pub friend_tab: u64 = 1,
-    pub voice: i64 = 0,
+    pub call: Call = Call {},
     pub profile: i64 = 100,
     pub history: Vec<i64> = [],
     pub history_pos: u64 = 0,

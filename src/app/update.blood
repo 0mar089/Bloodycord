@@ -385,11 +385,17 @@ fn change(mut s: AppState, move msg: Action, mut cmds: ui.Cmds<Action>) needs { 
         .Person(act) => change_profile(mut s, move act)?
         .Editor(act) => change_editor(mut s, move act)?
         .Options(act) => change_options(mut s, move act)?
-        .Device(which) => { s.device = if s.device == which { 0u64 } else { which }; s.account = false }
+        .Device(which) => {
+            s.device = if s.device == which { 0u64 } else { which }
+            s.account = false
+            s.call.listing = false
+            if s.device != 0 && linked(s) { s.call.orders.push(.Devices) }
+        }
         .Reconnect => { if linked(s) && !s.online { s.outbox.push(.Reconnect); s.info = "Trying to reach Discord again." } }
         .FriendTab(tab) => { s.friend_tab = tab; s.people.filter = ""; s.panel = .Friends }
         .Settings(section) => {
             open_section(mut s, section)
+            if section == .Voice { s.call.orders.push(.Devices) }
             if section == .Advanced { sample_metrics(mut s); cmds.after(std.time.millis(1100), .Refresh) }
         }
         .Pref(key, value) => {
@@ -402,6 +408,8 @@ fn change(mut s: AppState, move msg: Action, mut cmds: ui.Cmds<Action>) needs { 
             }
             save_pref(mut s, key, value)?
             if key == "hidden_channels" { refresh_navigation(mut s)? }
+            // The name stays known when the device is not connected.
+            if key == "voice_input" || key == "voice_output" { let name = device_now(s, key == "voice_input"); save_pref(mut s, "${key}_name", name)? }
             if key == "compact" { read_window(mut s, s.page, true)? }
         }
         .Themes(act) => change_themes(mut s, move act)?
@@ -411,10 +419,7 @@ fn change(mut s: AppState, move msg: Action, mut cmds: ui.Cmds<Action>) needs { 
             s.desk.kept_off = on && s.desk.capturing
         }
         .RestoreTheme => { s.themes.editor = ThemeEditor {}; choose_theme(mut s, DEFAULT_THEME)? }
-        .Voice(channel) => {
-            s.voice = channel
-            add_log(mut s, bloodycord.stubs.unavailable("Voice transport"))
-        }
+        .Call(act) => change_call(mut s, act)?
         .Stub(feature) => {
             s.info = bloodycord.stubs.unavailable(feature)
             add_log(mut s, s.info.clone())

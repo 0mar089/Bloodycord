@@ -64,8 +64,11 @@ const BLINK_NS: u64 = 500_000_000
 /// Ten minutes without input count as being away.
 const AWAY_NS: u64 = 600_000_000_000
 
+/// How long the session and the call may take to end when the window closes.
+const PART_NS: u64 = 900_000_000
+
 pub fn run_local(at: bloodycord.tls_ws.Endpoints) -> u8
-    needs { std.sys.Fs, std.sys.Env, std.sys.Process, ui.WindowHost, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup, http.Client, tls.Tls, bloodycord.rsa.Native, bloodycord.frame.Native, bloodycord.desk.Native, bloodycord.assets.Native, std.tasks.Tasks }
+    needs { std.sys.Fs, std.sys.Env, std.sys.Process, ui.WindowHost, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup, http.Client, tls.Tls, bloodycord.rsa.Native, bloodycord.frame.Native, bloodycord.desk.Native, bloodycord.assets.Native, bloodycord.voice_native.Native, std.tasks.Tasks }
     fails { sql.Error } {
     let commands = std.sync.Channel.new<bloodycord.session.Command>(64)
     let notices = std.sync.Channel.new<bloodycord.session.Notice>(256)
@@ -75,19 +78,33 @@ pub fn run_local(at: bloodycord.tls_ws.Endpoints) -> u8
     let done = std.sync.Channel.new<bloodycord.media.Done>(64)
     defer std.sync.Channel.release(move jobs)
     defer std.sync.Channel.release(move done)
+    let orders = std.sync.Channel.new<bloodycord.calls.Order>(64)
+    let told = std.sync.Channel.new<bloodycord.calls.Told>(256)
+    let parted = std.sync.Channel.new<bool>(2)
+    defer std.sync.Channel.release(move orders)
+    defer std.sync.Channel.release(move told)
+    defer std.sync.Channel.release(move parted)
     let result: Result<u8, sql.Error> = scope {
-        let worker = fork { bloodycord.session.work(commands, notices, at) }
+        let worker = fork { bloodycord.session.work(commands, notices, orders, at); let _ = parted.try_send(true) }
+        let caller = fork { bloodycord.calls.work(orders, told, at.loopback); let _ = parted.try_send(true) }
         let media_a = fork { bloodycord.media.work(jobs, done, at) }
         let media_b = fork { bloodycord.media.work(jobs, done, at) }
         let media_c = fork { bloodycord.media.work(jobs, done, at) }
         let media_d = fork { bloodycord.media.work(jobs, done, at) }
-        let shown: Result<u8, sql.Error> = try { run_window(commands, notices, jobs, done)? }
+        let shown: Result<u8, sql.Error> = try { run_window(commands, notices, jobs, done, orders, told)? }
         // Cancelling wakes network waits, so closing the window never hangs on a slow server.
         std.sync.Channel.close(commands)
         std.sync.Channel.close(notices)
+        std.sync.Channel.close(orders)
+        std.sync.Channel.close(told)
+        // A call says goodbye and closes the microphone by itself, but not for long.
+        let until = std.sys.Clock.now() + PART_NS
+        let left: u64 = 2
+        while left > 0 && std.sys.Clock.now() < until { if parted.recv_timeout(20_000_000) is .Ok(_) { left -= 1 } }
         std.sync.Channel.close(jobs)
         std.sync.Channel.close(done)
         std.tasks.Task.cancel(move worker)
+        std.tasks.Task.cancel(move caller)
         std.tasks.Task.cancel(move media_a)
         std.tasks.Task.cancel(move media_b)
         std.tasks.Task.cancel(move media_c)
@@ -132,7 +149,7 @@ enum Left { Closed, Moving { accounts: Accounts, pictures: Map<str, Picture>, pr
 /// Opens the window, and one cache after another in it. Everything that the window knows about an account
 /// goes away with its cache, so two accounts never mix.
 fn run_window(commands: std.sync.Channel<bloodycord.session.Command>, notices: std.sync.Channel<bloodycord.session.Notice>,
-    jobs: std.sync.Channel<bloodycord.media.Job>, done: std.sync.Channel<bloodycord.media.Done>) -> u8
+    jobs: std.sync.Channel<bloodycord.media.Job>, done: std.sync.Channel<bloodycord.media.Done>, orders: std.sync.Channel<bloodycord.calls.Order>, told: std.sync.Channel<bloodycord.calls.Told>) -> u8
     needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock, std.sys.Random, ui.WindowHost, bloodycord.frame.Native, bloodycord.desk.Native, bloodycord.assets.Native } fails { sql.Error } {
     let folder = bloodycord.storage.database_dir()
     std.sys.Fs.make_dir_all(folder) catch { _ => () }
@@ -150,7 +167,7 @@ fn run_window(commands: std.sync.Channel<bloodycord.session.Command>, notices: s
     let _ = commands.try_send(.Start(accounts.active))
     loop {
         let path = "${folder}/${accounts.file}"
-        let left = provide { sql.sqlite.Open(path, .{}) } { show_account(mut win, mut shelf, folder, first, move accounts, move pictures, prefs, commands, notices, jobs, done)? }
+        let left = provide { sql.sqlite.Open(path, .{}) } { show_account(mut win, mut shelf, folder, first, move accounts, move pictures, prefs, commands, notices, jobs, done, orders, told)? }
         match move left {
             .Closed => return 0u8
             .Moving { accounts: kept, pictures: shown, prefs: taken } => {
@@ -198,7 +215,7 @@ pub fn save_accounts(folder: str, mut s: AppState) needs { std.sys.Fs, std.sys.C
 /// Shows the account of the open cache until the window closes or another account takes its place.
 fn show_account(mut win: ui.Window, mut shelf: Shelf, folder: str, first: bool, move accounts: Accounts, move pictures: Map<str, Picture>, prefs: Vec<Preference>,
     commands: std.sync.Channel<bloodycord.session.Command>, notices: std.sync.Channel<bloodycord.session.Notice>,
-    jobs: std.sync.Channel<bloodycord.media.Job>, done: std.sync.Channel<bloodycord.media.Done>) -> Left
+    jobs: std.sync.Channel<bloodycord.media.Job>, done: std.sync.Channel<bloodycord.media.Done>, orders: std.sync.Channel<bloodycord.calls.Order>, told: std.sync.Channel<bloodycord.calls.Told>) -> Left
     needs { sql.Db, std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock, std.sys.Random, ui.WindowHost, bloodycord.frame.Native, bloodycord.desk.Native, bloodycord.assets.Native } fails { sql.Error } {
     let before = std.perf.now_ns()
     prepare_local()?
@@ -272,7 +289,7 @@ fn show_account(mut win: ui.Window, mut shelf: Shelf, folder: str, first: bool, 
                 if settled { ui.dispatch(mut scene, mut app, .FlushEffects) }
             }
         }
-        let wait_ms = if scene.wants_frame() || !shelf.asked.is_empty() { 16u64 } else { 100u64 }
+        let wait_ms = if scene.wants_frame() || !shelf.asked.is_empty() { 16u64 } else if incoming(app.state) != 0 { 33u64 } else { 100u64 }
         if shelf.next != 0 {
             let now = std.perf.now_ns()
             wait_ms = std.num.min(wait_ms, if shelf.next <= now { 1u64 } else { (shelf.next - now) / 1_000_000 + 1 })
@@ -364,6 +381,14 @@ fn show_account(mut win: ui.Window, mut shelf: Shelf, folder: str, first: bool, 
                 app.state.info = "Local storage error: ${std.text.show(error)}"
             } }
         }
+        for _i in 0..64 {
+            let word = match told.try_recv() { .Ok(found) => found, .Err(_) => break }
+            changed = true
+            note_call_news(mut app.state, word)
+        }
+        if settle_calls(mut app.state) { changed = true }
+        // The ring around a caller pulses.
+        if !hidden && incoming(app.state) != 0 && !enabled(app.state, "reduced_motion") { changed = true }
         if changed || !app.pending.is_empty() { quiet = false }
         if changed { ui.dispatch(mut scene, mut app, .FlushEffects) }
         if !app.pending.is_empty() {
@@ -435,6 +460,9 @@ fn show_account(mut win: ui.Window, mut shelf: Shelf, folder: str, first: bool, 
             if id != 0 { let _ = commands.send(.Entered(id)) }
         }
         flush_reads(mut app.state, std.perf.now_ns())
+        // The mute goes to the call before the call starts.
+        let _ = settle_calls(mut app.state)
+        for order in std.mem.take(mut app.state.call.orders) { let _ = orders.try_send(order.clone()) }
         for command in std.mem.take(mut app.state.outbox) { let _ = commands.try_send(command.clone()) }
     }
     .Closed

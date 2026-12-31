@@ -1,0 +1,332 @@
+/// The call as the app keeps it: what each action asks for, and what Discord's words change.
+namespace bloodycord
+
+/// The ids of real things are this large. Smaller ones are the demo's.
+const B: i64 = 1_000_000_000_000_000_000
+fn short(id: i64) -> i64 { if id >= B { id - B } else { id } }
+
+const VOICE_READY: str = r#"{"op":0,"s":1,"t":"READY","d":{"v":9,"user":{"id":"1000000000000000001","username":"omar"},"users":[{"id":"1000000000000000005","username":"mara","global_name":"Mara"}],"session_id":"mine","resume_gateway_url":"","guilds":[
+ {"id":"1000000000000000002","name":"Night Shift","owner_id":"1000000000000000009","roles":[{"id":"1000000000000000002","name":"@everyone","permissions":"3148800"}],"members":[{"user":{"id":"1000000000000000001","username":"omar"},"roles":[]}],
+  "voice_states":[{"user_id":"1000000000000000005","channel_id":"1000000000000000020","session_id":"m"}],
+  "channels":[{"id":"1000000000000000010","name":"general","type":0,"position":0},{"id":"1000000000000000020","name":"Lobby","type":2,"position":1},{"id":"1000000000000000021","name":"Studio","type":2,"position":2},
+   {"id":"1000000000000000022","name":"Closed","type":2,"position":3,"permission_overwrites":[{"id":"1000000000000000002","type":0,"allow":"0","deny":"1048576"}]},
+   {"id":"1000000000000000023","name":"Stage","type":2,"position":4,"permission_overwrites":[{"id":"1000000000000000002","type":0,"allow":"0","deny":"2097152"}]}]}],
+ "private_channels":[{"id":"1000000000000000040","type":1,"recipients":[{"id":"1000000000000000005","username":"mara","global_name":"Mara"}]},{"id":"1000000000000000041","type":1,"recipients":[{"id":"1000000000000000006","username":"niko","global_name":"Niko"}]}],
+ "relationships":[]}}"#
+
+fn on_line() -> AppState needs { sql.Db } fails { sql.Error, std.json.Bad } {
+    prepare_local()?
+    let s = initial_state()?
+    s.now_ms = 1_000_000
+    apply_notice(mut s, .SignedIn { saved: true, who: bloodycord.session.Who { id: B + 1, name: "omar" } })?
+    s.accounts.go = .None
+    apply_notice(mut s, .Online)?
+    said(mut s, VOICE_READY)?
+    s.outbox = []
+    s.call.orders = []
+    s
+}
+
+fn said(mut s: AppState, text: str) needs { sql.Db } fails { sql.Error, std.json.Bad } {
+    let packet = bloodycord.gateway.parse(text, 1)?
+    let .Dispatch(found) = move packet.frame else { assert false; return }
+    apply_notice(mut s, .Event(found))?
+}
+
+fn heard_word(mut s: AppState, move news: bloodycord.calls.News) { let place = s.call.place; note_call_news(mut s, bloodycord.calls.Told { place, news }) }
+
+/// The asks for the main Gateway since the last time, as short words.
+fn call_asks(mut s: AppState) -> str {
+    let out: Vec<str> = []
+    for command in std.mem.take(mut s.outbox) {
+        match command {
+            .Call(.Join { place, muted, deafened, ring }) => out.push("join ${short(place.server)}/${short(place.channel)}${if muted { " muted" } else { "" }}${if deafened { " deafened" } else { "" }}${if ring { " ring" } else { "" }}")
+            .Call(.State { muted, deafened }) => out.push("state ${muted} ${deafened}")
+            .Call(.Leave) => out.push("leave")
+            .Call(.Decline(id)) => out.push("decline ${short(id)}")
+            .Call(.Renew) => out.push("renew")
+            _ => ()
+        }
+    }
+    std.text.join(out, ", ")
+}
+
+/// The orders for the call's own task.
+fn told_sound(mut s: AppState) -> str {
+    let out: Vec<str> = []
+    for order in std.mem.take(mut s.call.orders) {
+        match order {
+            .Sound(x) => out.push("${if x.muted { "muted " } else { "" }}${if x.deafened { "deafened " } else { "" }}${if x.silenced { "silenced " } else { "" }}sound")
+            .Leave => out.push("leave"), .Devices => out.push("devices"), .Connect(_) => out.push("connect"),
+        }
+    }
+    std.text.join(out, ", ")
+}
+
+test "entering, switching and leaving voice channels leaves no old session behind" {
+    provide { std.sys.Host, sql.sqlite.Memory } {
+        let s = on_line()?
+        assert seated(s, B + 20).len() == 1 && may_connect(s, B + 20) && !may_connect(s, B + 22)
+        change_call(mut s, .Join(B + 22))?
+        change_call(mut s, .Join(B + 10))?
+        assert s.call.phase == .Off && call_asks(mut s) == ""
+        let before = s.channel
+        // A click enters without leaving the page. Another click shows the channel.
+        change_call(mut s, .Enter(B + 20))?
+        assert s.call.phase == .Joining && call_asks(mut s) == "join 2/20" && told_sound(mut s) == "sound"
+        assert s.channel == before
+        change_call(mut s, .Enter(B + 20))?
+        assert s.channel == B + 20 && call_asks(mut s) == ""
+        select_channel(mut s, before)?
+        // Being in the channel is not the same as having sound, and the list waits for it too.
+        assert seated(s, B + 20).len() == 1 && call_clock(s) == ""
+        heard_word(mut s, .Connected)
+        assert s.call.phase == .Connected && seated(s, B + 20).len() == 2 && call_clock(s) == "0:00"
+        // The same channel again does nothing, and another one asks first.
+        change_call(mut s, .Join(B + 20))?
+        assert call_asks(mut s) == ""
+        change_call(mut s, .Join(B + 21))?
+        assert s.call.wanted == B + 21 && call_asks(mut s) == "" && s.call.place.channel == B + 20
+        change_call(mut s, .Switch(false))?
+        assert s.call.wanted == 0 && s.call.place.channel == B + 20
+        change_call(mut s, .Join(B + 21))?
+        change_call(mut s, .Switch(true))?
+        assert call_asks(mut s) == "leave, join 2/21" && told_sound(mut s) == "leave" && s.call.phase == .Joining
+        // A late word of the first call changes nothing.
+        note_call_news(mut s, bloodycord.calls.Told { place: bloodycord.voice.Place { server: B + 2, channel: B + 20 }, news: .Ended("late") })
+        assert s.call.phase == .Joining
+        change_call(mut s, .Leave)?
+        assert s.call.phase == .Off && call_asks(mut s) == "leave" && told_sound(mut s) == "leave"
+        heard_word(mut s, .Connected)
+        assert s.call.phase == .Off
+    }
+}
+
+test "the call goes on while other channels are open" {
+    provide { std.sys.Host, sql.sqlite.Memory } {
+        let s = on_line()?
+        change_call(mut s, .Join(B + 20))?
+        heard_word(mut s, .Connected)
+        let _ = call_asks(mut s)
+        select_channel(mut s, B + 10)?
+        select_channel(mut s, B + 40)?
+        assert s.call.phase == .Connected && s.call.place.channel == B + 20 && !call_asks(mut s).contains("leave")
+        change_call(mut s, .Show)?
+        assert s.channel == B + 20
+    }
+}
+
+test "mute and deafen reach the sound at once and Discord once each" {
+    provide { std.sys.Host, sql.sqlite.Memory } {
+        let s = on_line()?
+        // Before a call they say how it starts.
+        change_call(mut s, .Mute)?
+        assert enabled(s, "muted")
+        change_call(mut s, .Join(B + 20))?
+        assert call_asks(mut s) == "join 2/20 muted" && told_sound(mut s) == "muted sound"
+        heard_word(mut s, .Connected)
+        let _ = settle_calls(mut s)
+        assert call_asks(mut s) == ""
+        change_call(mut s, .Mute)?
+        let _ = settle_calls(mut s)
+        let _ = settle_calls(mut s)
+        assert call_asks(mut s) == "state false false" && told_sound(mut s) == "sound"
+        change_call(mut s, .Deafen)?
+        let _ = settle_calls(mut s)
+        assert call_asks(mut s) == "state true true" && told_sound(mut s) == "deafened sound"
+        // The microphone button brings both back.
+        change_call(mut s, .Mute)?
+        let _ = settle_calls(mut s)
+        assert call_asks(mut s) == "state false false" && !s.call.deafened && !s.call.muted
+        // The choice for the next call is another one.
+        assert enabled(s, "muted")
+    }
+}
+
+test "nothing is sent while a moderator or the channel forbids speaking" {
+    provide { std.sys.Host, sql.sqlite.Memory } {
+        let s = on_line()?
+        change_call(mut s, .Join(B + 23))?
+        assert silenced(s) && told_sound(mut s) == "silenced sound"
+        change_call(mut s, .Leave)?
+        change_call(mut s, .Join(B + 20))?
+        let _ = settle_calls(mut s)
+        let _ = told_sound(mut s)
+        said(mut s, r#"{"op":0,"s":2,"t":"VOICE_STATE_UPDATE","d":{"guild_id":"1000000000000000002","channel_id":"1000000000000000020","user_id":"1000000000000000001","session_id":"mine","mute":true,"deaf":false}}"#)?
+        let _ = settle_calls(mut s)
+        assert silenced(s) && told_sound(mut s) == "silenced sound"
+        said(mut s, r#"{"op":0,"s":3,"t":"VOICE_STATE_UPDATE","d":{"guild_id":"1000000000000000002","channel_id":"1000000000000000020","user_id":"1000000000000000001","session_id":"mine","mute":false,"deaf":true}}"#)?
+        let _ = settle_calls(mut s)
+        assert !silenced(s) && told_sound(mut s) == "deafened sound"
+    }
+}
+
+test "the people of a channel follow Discord, and those who speak are lit" {
+    provide { std.sys.Host, sql.sqlite.Memory } {
+        let s = on_line()?
+        said(mut s, r#"{"op":0,"s":2,"t":"VOICE_STATE_UPDATE","d":{"guild_id":"1000000000000000002","channel_id":"1000000000000000020","user_id":"1000000000000000006","session_id":"n","self_mute":true,"member":{"user":{"id":"1000000000000000006","username":"niko","global_name":"Niko"}}}}"#)?
+        let people = seated(s, B + 20)
+        assert people.len() == 2 && person_name(s, people[0].user) == "Mara" && people[1].muted
+        said(mut s, r#"{"op":0,"s":3,"t":"VOICE_STATE_UPDATE","d":{"guild_id":"1000000000000000002","channel_id":"1000000000000000021","user_id":"1000000000000000006","session_id":"n"}}"#)?
+        assert seated(s, B + 20).len() == 1 && seated(s, B + 21).len() == 1
+        said(mut s, r#"{"op":0,"s":4,"t":"VOICE_STATE_UPDATE","d":{"guild_id":"1000000000000000002","channel_id":null,"user_id":"1000000000000000006","session_id":"n"}}"#)?
+        assert seated(s, B + 21).is_empty()
+        change_call(mut s, .Join(B + 20))?
+        heard_word(mut s, .Connected)
+        heard_word(mut s, .Speaking([B + 5]))
+        assert !talks(s, seated(s, B + 20)[0]) && talks(s, seated(s, B + 20)[1])
+    }
+}
+
+test "a call to somebody rings them, can be cancelled, and joins without ringing when it exists" {
+    provide { std.sys.Host, sql.sqlite.Memory } {
+        let s = on_line()?
+        change_call(mut s, .Join(B + 40))?
+        assert call_asks(mut s) == "join 0/40 ring" && s.call.phase == .Joining
+        change_call(mut s, .Leave)?
+        assert call_asks(mut s) == "leave" && s.call.phase == .Off
+        said(mut s, r#"{"op":0,"s":2,"t":"CALL_CREATE","d":{"channel_id":"1000000000000000040","ringing":[],"voice_states":[{"user_id":"1000000000000000005","channel_id":"1000000000000000040","session_id":"m"}]}}"#)?
+        assert has_call(s, B + 40) && !rings_me(s, B + 40) && seated(s, B + 40).len() == 1
+        change_call(mut s, .Accept(B + 40))?
+        assert call_asks(mut s) == "join 0/40"
+        // Alone for three minutes, a direct call ends by itself.
+        heard_word(mut s, .Connected)
+        said(mut s, r#"{"op":0,"s":3,"t":"VOICE_STATE_UPDATE","d":{"guild_id":null,"channel_id":null,"user_id":"1000000000000000005","session_id":"m"}}"#)?
+        let _ = settle_calls(mut s)
+        s.now_ms += 179_000
+        let _ = settle_calls(mut s)
+        assert s.call.phase == .Connected
+        s.now_ms += 2_000
+        let _ = settle_calls(mut s)
+        assert s.call.phase == .Failed && s.call.error.contains("3 minutes") && call_asks(mut s).contains("leave")
+    }
+}
+
+const RINGS: str = r#"{"op":0,"s":2,"t":"CALL_CREATE","d":{"channel_id":"1000000000000000040","ringing":["1000000000000000001"],"voice_states":[{"user_id":"1000000000000000005","channel_id":"1000000000000000040","session_id":"m"}]}}"#
+
+test "a call that rings opens nothing until it is accepted, and goes away when it is cancelled" {
+    provide { std.sys.Host, sql.sqlite.Memory } {
+        let s = on_line()?
+        said(mut s, RINGS)?
+        assert incoming(s) == B + 40 && caller(s, B + 40) == B + 5
+        let _ = settle_calls(mut s)
+        assert call_asks(mut s) == "" && told_sound(mut s) == "" && s.call.phase == .Off
+        // The caller gave up.
+        said(mut s, r#"{"op":0,"s":3,"t":"CALL_DELETE","d":{"channel_id":"1000000000000000040"}}"#)?
+        assert incoming(s) == 0 && !has_call(s, B + 40)
+        // Declining stops the ringing here, and the call itself goes on.
+        said(mut s, RINGS)?
+        change_call(mut s, .Decline(B + 40))?
+        assert call_asks(mut s) == "decline 40" && incoming(s) == 0 && has_call(s, B + 40) && told_sound(mut s) == ""
+        // It rings again and is accepted.
+        said(mut s, r#"{"op":0,"s":5,"t":"CALL_UPDATE","d":{"channel_id":"1000000000000000040","ringing":["1000000000000000001"]}}"#)?
+        assert incoming(s) == B + 40
+        change_call(mut s, .Accept(B + 40))?
+        assert call_asks(mut s) == "join 0/40" && incoming(s) == 0 && s.channel == B + 40 && told_sound(mut s) == "sound"
+    }
+}
+
+test "a second call rings without touching the first, and accepting it ends the first" {
+    provide { std.sys.Host, sql.sqlite.Memory } {
+        let s = on_line()?
+        change_call(mut s, .Join(B + 20))?
+        heard_word(mut s, .Connected)
+        let _ = call_asks(mut s)
+        said(mut s, RINGS)?
+        assert incoming(s) == B + 40 && s.call.phase == .Connected && s.call.place.channel == B + 20
+        let _ = told_sound(mut s)
+        change_call(mut s, .Accept(B + 40))?
+        assert call_asks(mut s) == "leave, join 0/40" && told_sound(mut s).starts_with("leave")
+        // The ones already in it don't ring twice.
+        change_call(mut s, .Accept(B + 40))?
+        assert call_asks(mut s) == ""
+    }
+}
+
+test "a drop shows as reconnecting, a forgotten session asks for one more, and then it ends" {
+    provide { std.sys.Host, sql.sqlite.Memory } {
+        let s = on_line()?
+        change_call(mut s, .Join(B + 20))?
+        heard_word(mut s, .Connected)
+        let _ = call_asks(mut s)
+        heard_word(mut s, .Recovering)
+        assert s.call.phase == .Reconnecting
+        heard_word(mut s, .Connected)
+        assert s.call.phase == .Connected
+        heard_word(mut s, .Renew)
+        assert call_asks(mut s) == "renew" && s.call.phase == .Reconnecting
+        s.now_ms += 5_000
+        heard_word(mut s, .Renew)
+        assert s.call.phase == .Failed && call_asks(mut s) == "leave"
+        change_call(mut s, .Dismiss)?
+        assert s.call.phase == .Off && s.call.error == ""
+        // Refused calls keep the reason on screen.
+        change_call(mut s, .Join(B + 20))?
+        heard_word(mut s, .Ended("Discord refused the voice session."))
+        assert s.call.phase == .Failed && s.call.error == "Discord refused the voice session."
+    }
+}
+
+test "without Discord the call waits, and being moved or disconnected follows it" {
+    provide { std.sys.Host, sql.sqlite.Memory } {
+        let s = on_line()?
+        change_call(mut s, .Join(B + 20))?
+        heard_word(mut s, .Connected)
+        apply_notice(mut s, .Offline)?
+        heard_word(mut s, .Ended("The connection to the call was lost."))
+        assert s.call.phase == .Reconnecting && !can_call(s, B + 21)
+        apply_notice(mut s, .Online)?
+        apply_notice(mut s, .Call(.Moved(bloodycord.voice.Place { server: B + 2, channel: B + 21 })))?
+        // The sound still comes from the call's task under the name of the channel before.
+        note_call_news(mut s, bloodycord.calls.Told { place: bloodycord.voice.Place { server: B + 2, channel: B + 20 }, news: .Connected })
+        assert s.call.place.channel == B + 21 && s.call.phase == .Connected
+        apply_notice(mut s, .Call(.Gone))?
+        assert s.call.phase == .Failed && s.call.error == "You were disconnected from the call."
+    }
+}
+
+test "signing out or changing the account ends the call, and the next account sees none of it" {
+    provide { std.sys.Host, sql.sqlite.Memory } {
+        let s = on_line()?
+        change_call(mut s, .Join(B + 20))?
+        heard_word(mut s, .Connected)
+        let _ = told_sound(mut s)
+        apply_notice(mut s, .SignedOut)?
+        assert s.call.phase == .Off && s.call.seats.is_empty() && s.call.ringing.len() == 0 && told_sound(mut s) == "leave"
+
+        let other = on_line()?
+        change_call(mut other, .Join(B + 20))?
+        let _ = told_sound(mut other)
+        apply_notice(mut other, .Switched(B + 7))?
+        assert other.call.phase == .Off && other.call.seats.is_empty() && told_sound(mut other) == "leave"
+    }
+}
+
+test "the chosen devices are kept, and one that is not connected says so" {
+    provide { std.sys.Host, sql.sqlite.Memory } {
+        let s = on_line()?
+        s.call.devices = bloodycord.voice_native.devices_of("i\tmic.usb\tUSB Microphone\no\tspeakers\tSpeakers")
+        change_call(mut s, .Join(B + 20))?
+        let _ = told_sound(mut s)
+        change_call(mut s, .Input("USB Microphone", "mic.usb"))?
+        let _ = settle_calls(mut s)
+        assert told_sound(mut s) == "sound" && device_now(s, true) == "USB Microphone" && device_rows(s, true).len() == 2
+        s.call.devices = []
+        assert device_now(s, true) == "USB Microphone (not connected)" && device_now(s, false) == "System default"
+        assert preference(initial_state()?, "voice_input", "") == "mic.usb"
+    }
+}
+
+test "tiles are as large as the room lets them" {
+    let (one, width) = stage_tiles(1, 900.0, 600.0)
+    assert one == 1 && width == 420.0
+    let (two, _w) = stage_tiles(2, 900.0, 500.0)
+    assert two == 2
+    // A narrow stage stacks them.
+    let (narrow, _n) = stage_tiles(2, 340.0, 700.0)
+    assert narrow == 1
+    let (many, small) = stage_tiles(40, 700.0, 300.0)
+    assert many == 2 && small >= 240.0
+    let (none, _z) = stage_tiles(0, 700.0, 300.0)
+    assert none == 1
+}

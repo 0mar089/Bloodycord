@@ -41,6 +41,11 @@ fn describe(notice: bloodycord.session.Notice) -> str {
         .Gifs { query, found } => "gifs '${query}': ${match found { .Some(list) => list.len().to_i64(), .None => -1i64 }}"
         .Social(.Failed { reason, .. }) => "people: ${reason}"
         .Social(_) => "people: answered"
+        .Call(.Again) => "call: again"
+        .Call(.Moved(place)) => "call: moved to ${place.channel}"
+        .Call(.Gone) => "call: disconnected"
+        .Call(.Failed(why)) => "call failed: ${why}"
+        .Call(.NotRung(why)) => "call: ${why}"
         .SendFailed { reason, .. } => "send failed: ${reason}"
     }
 }
@@ -157,8 +162,10 @@ fn run_accounts(at: bloodycord.tls_ws.Endpoints) -> u8
     let notices = std.sync.Channel.new<bloodycord.session.Notice>(256)
     defer std.sync.Channel.release(move commands)
     defer std.sync.Channel.release(move notices)
+    let orders = std.sync.Channel.new<bloodycord.calls.Order>(64)
+    defer std.sync.Channel.release(move orders)
     let ok: Result<bool, sql.Error> = scope {
-        let worker = fork { bloodycord.session.work(commands, notices, at) }
+        let worker = fork { bloodycord.session.work(commands, notices, orders, at) }
         let done: Result<bool, sql.Error> = try {
             let deadline = std.sys.Clock.now() + 40_000_000_000
             let accounts = bloodycord.Accounts {}
@@ -217,8 +224,10 @@ fn run(mode: str, at: bloodycord.tls_ws.Endpoints) -> u8
     let notices = std.sync.Channel.new<bloodycord.session.Notice>(256)
     defer std.sync.Channel.release(move commands)
     defer std.sync.Channel.release(move notices)
+    let orders = std.sync.Channel.new<bloodycord.calls.Order>(64)
+    defer std.sync.Channel.release(move orders)
     let ok: Result<bool, sql.Error> = scope {
-        let worker = fork { bloodycord.session.work(commands, notices, at) }
+        let worker = fork { bloodycord.session.work(commands, notices, orders, at) }
         let done: Result<bool, sql.Error> = try {
             let _ = commands.send(if mode == "sign-in" || mode == "untrusted" { .SignIn } else { .Start(if mode == "legacy" { 0i64 } else { ME }) })
             let deadline = std.sys.Clock.now() + 12_000_000_000
@@ -389,7 +398,7 @@ pub fn main() -> u8 {
         try {
             provide {
                 sql.sqlite.Memory, ui.WindowHost, std.tasks.PoolTasks, http.DnsLookup, TestRoots(pem),
-                tls.awslc.Sys, tls.awslc.Live, bloodycord.rsa.Native, bloodycord.frame.Native, bloodycord.desk.Native, bloodycord.assets.Native,
+                tls.awslc.Sys, tls.awslc.Live, bloodycord.rsa.Native, bloodycord.frame.Native, bloodycord.desk.Native, bloodycord.assets.Native, bloodycord.voice_native.Native,
                 http.ClientFetch(http.ClientFetchConfig { allow_private_ips: true }),
             } { if window { bloodycord.run_local(at)? } else if args[2] == "accounts" { run_accounts(at)? } else { run(args[2], at)? } }
         } catch { error => {

@@ -2,7 +2,7 @@ namespace bloodycord
 
 fn server_rail(s: AppState, t: Chrome, mut v: ui.View<Action>) {
     let bg = surface(mut v, t.rail, 0.0, 0.0)
-    v.scroll("rail", ui.Box { w: .Fixed(bloodycord.tokens.RAIL_W), h: .Fill, style: bg, pad: ui.Insets { bottom: ACCOUNT_ROOM } }) { mut v =>
+    v.scroll("rail", ui.Box { w: .Fixed(bloodycord.tokens.RAIL_W), h: .Fill, style: bg, pad: ui.Insets { bottom: ACCOUNT_ROOM + dock_room(s) } }) { mut v =>
         v.col("icons", ui.Box { gap: 8.0 }) { mut v =>
             // Direct messages stand beside the sidebar's header, and the servers below it.
             v.spacer("top", .Fill, .Fixed(0.0))
@@ -121,7 +121,22 @@ fn rail_entry(s: AppState, t: Chrome, listed: [bloodycord.models.CachedServer], 
     let previous = if index > 0 { listed[index - 1].id } else { id }
     let next = if index + 1 < listed.len() { listed[index + 1].id } else { id }
     v.col("rail-entry-${id}", ui.Box {}) { mut v =>
-        rail_button(s, t, mut v, id, listed[index].name, listed[index].icon_url, .Server(id))
+        v.stack("server", ui.Box { h: .Fixed(bloodycord.tokens.RAIL_TILE) }) { mut v =>
+            rail_button(s, t, mut v, id, listed[index].name, listed[index].icon_url, .Server(id))
+            let (busy, inside) = server_voice(s, id)
+            if busy {
+                let corner = v.style(ui.Style { blocks_input: false, pad: ui.Insets { left: 40.0 } })
+                v.row("voice", ui.Box { w: .Fixed(60.0), h: .Fixed(20.0), style: corner }) { mut v =>
+                    let ring = v.style(ui.Style { blocks_input: false, bg: .Some(t.rail), radius: 10.0, pad: ui.Insets.all(2.0) })
+                    v.row("ring", ui.Box { w: .Fixed(20.0), h: .Fixed(20.0), style: ring }) { mut v =>
+                        let disc = v.style(ui.Style { blocks_input: false, bg: .Some(if inside { t.success } else { t.raised }), radius: 8.0 })
+                        v.row("disc", ui.Box { w: .Fixed(16.0), h: .Fixed(16.0), style: disc, align: .Center, justify: .Center }) { mut v =>
+                            icon(mut v, "mark", .Volume, 10.0, if inside { t.on_accent } else { t.ink })
+                        }
+                    }
+                }
+            }
+        }
         v.on_drag() { ev =>
             if ev.kind != .End { .None }
             else if ev.dy > 26.0 && next != id { .Some(.SwapServers(id, next)) }

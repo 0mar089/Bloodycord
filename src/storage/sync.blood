@@ -343,6 +343,7 @@ pub fn apply_notice(mut s: AppState, notice: bloodycord.session.Notice) needs { 
         .CaptchaAnswered => s.link = Link { phase: .Connecting }
         .SignedIn { saved, who } => {
             s.link = Link { phase: .Connecting }
+            leave_call(mut s)
             if who.id != 0 { keep_account(mut s, who.id, who.name, who.avatar) }
             s.accounts.linking = false
             s.accounts.open = false
@@ -350,14 +351,14 @@ pub fn apply_notice(mut s: AppState, notice: bloodycord.session.Notice) needs { 
             if !saved { s.info = "The system keyring is unavailable. You'll need to sign in again after closing Bloodycord." }
         }
         .SignInStopped => { if s.link.phase != .Failed { s.link = Link {} } }
-        .Switched(id) => s.accounts.go = .Some(id)
+        .Switched(id) => { leave_call(mut s); s.call = Call { orders: std.mem.take(mut s.call.orders) }; s.accounts.go = .Some(id) }
         .NoSession(id) => {
             ask_login(mut s, id)
             s.accounts.moving = 0
             if s.welcome { s.link = Link {} }
             s.info = "The keyring has no session for that account. Link it again."
         }
-        .Ended => ask_login(mut s, current_account(s))
+        .Ended => { ask_login(mut s, current_account(s)); leave_call(mut s) }
         .StillSaved(_) => s.info = "The keyring didn't delete that session. Remove the Bloodycord entry in your keyring app."
         .Resuming => {
             s.link = Link { phase: .Connecting }
@@ -367,6 +368,8 @@ pub fn apply_notice(mut s: AppState, notice: bloodycord.session.Notice) needs { 
         .Failed(note) => s.link = Link { phase: .Failed, note: note.clone() }
         .SignedOut => {
             let failed = s.link.phase == .Failed
+            leave_call(mut s)
+            s.call = Call { orders: std.mem.take(mut s.call.orders) }
             if !failed { s.link = Link {} }
             if linked(s) || preference(s, "account", "0") != "0" {
                 let old = current_account(s)
@@ -436,6 +439,7 @@ pub fn apply_notice(mut s: AppState, notice: bloodycord.session.Notice) needs { 
         .Own(own) => { s.own = own.clone(); note_saved(mut s) }
         .OwnFailed(reason) => { if s.note_busy { s.note_busy = false; s.note_error = reason.clone() } else { s.info = reason.clone() } }
         .Social(reply) => apply_reply(mut s, reply)?
+        .Call(word) => note_call_word(mut s, word)
         .Gifs { query, found } => {
             // An answer to an older search is of no use.
             if query != s.gif_query { return }
@@ -473,6 +477,7 @@ fn apply_event(mut s: AppState, event: bloodycord.discord.Event) needs { sql.Db 
             if s.accounts.active != ready.me.id { s.accounts.active = ready.me.id; s.accounts.changed = true }
             keep_account(mut s, ready.me.id, if ready.me.username.is_empty() { ready.me.name } else { ready.me.username }, ready.me.avatar)
             note_ready(mut s, ready)
+            note_ready_seats(mut s, ready.seats)
             s.deeds = Deeds {}
             for server in ready.servers { if server.access is .Some(access) { s.deeds.access.insert(server.id, access.clone()) } }
             save_pref(mut s, "account", "${ready.me.id}")?
@@ -560,6 +565,15 @@ fn apply_event(mut s: AppState, event: bloodycord.discord.Event) needs { sql.Db 
             s.around.members.insert("${server}:${one.who.id}", one.member.clone())
         }
         .PresencesSaved(found) => note_presences(mut s, found)
+        .Supplied { presences, seats } => {
+            note_presences(mut s, presences)
+            for seat in seats { take_seat(mut s, seat) }
+        }
+        .SeatsChanged(change) => note_seats(mut s, change)?
+        .CallChanged(news) => note_call(mut s, news)
+        .CallEnded(channel) => note_call_over(mut s, channel)
+        // The session worker keeps this one.
+        .VoiceServer { .. } => ()
         .TypingStarted(found) => note_typing(mut s, found)
         .MembersListed(update) => note_members(mut s, update)?
         .RoleSaved(role) => s.around.roles.insert(role.id, role.clone())
@@ -737,7 +751,7 @@ pub fn needs_discord_write(s: AppState, action: Action) -> bool {
     match action {
         .Send => !can_chat(s, s.channel)
         .Create(_) => true
-        .Vote(_, _) | .Voice(_) | .StartMock => true
+        .Vote(_, _) | .StartMock => true
         .Confirm => s.panel != .Delete
         _ => false
     }

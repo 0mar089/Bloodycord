@@ -16,13 +16,13 @@ pub fn main() -> u8 {
             if std.os.linux() {
                 provide {
                     ui.WindowHost, std.tasks.PoolTasks,
-                    http.DnsLookup, tls.awslc.Sys, tls.awslc.Live, bloodycord.rsa.Native, bloodycord.frame.Native, bloodycord.desk.Native, bloodycord.assets.Native,
+                    http.DnsLookup, tls.awslc.Sys, tls.awslc.Live, bloodycord.rsa.Native, bloodycord.frame.Native, bloodycord.desk.Native, bloodycord.assets.Native, bloodycord.voice_native.Native,
                     http.ClientFetch(http.ClientFetchConfig.default()),
                 } { run_local(bloodycord.tls_ws.Endpoints {})? }
             } else {
                 provide {
                     ui.WindowHost, std.tasks.PoolTasks,
-                    http.DnsLookup, tls.Disabled, bloodycord.rsa.Native, bloodycord.frame.Native, bloodycord.desk.Native, bloodycord.assets.Native,
+                    http.DnsLookup, tls.Disabled, bloodycord.rsa.Native, bloodycord.frame.Native, bloodycord.desk.Native, bloodycord.assets.Native, bloodycord.voice_native.Native,
                     http.ClientFetch(http.ClientFetchConfig.default()),
                 } { run_local(bloodycord.tls_ws.Endpoints {})? }
             }

@@ -36,6 +36,7 @@ pub enum Command {
     SetNote(bloodycord.own_status.Note),
     /// People, profiles and linked accounts.
     Social(bloodycord.social.Ask),
+    Call(CallAsk),
     /// Connects now instead of waiting for the next try.
     Reconnect,
     /// Nobody has used the window for a while, or somebody is back.
@@ -86,11 +87,12 @@ pub enum Notice {
     Own(bloodycord.own_status.Own),
     OwnFailed(str),
     Social(bloodycord.social.Reply),
+    Call(CallWord),
     Gifs { query: str, found: Option<Vec<bloodycord.discord.Gif>> },
 }
 
 /// Work that runs beside the Gateway connection.
-enum Heavy { Message(bloodycord.api.Outgoing), Social(bloodycord.social.Ask) }
+enum Heavy { Message(bloodycord.api.Outgoing), Social(bloodycord.social.Ask), Ring(i64), Quiet { channel: i64, me: i64 } }
 
 /// A finished sign-in.
 struct Linked { token: str, who: Who, saved: bool }
@@ -100,7 +102,7 @@ enum Ending { Rejected, Dropped, Asked(Next) }
 
 const POLL_MS: u64 = 200
 
-pub fn work(commands: std.sync.Channel<Command>, notices: std.sync.Channel<Notice>, at: bloodycord.tls_ws.Endpoints)
+pub fn work(commands: std.sync.Channel<Command>, notices: std.sync.Channel<Notice>, orders: std.sync.Channel<bloodycord.calls.Order>, at: bloodycord.tls_ws.Endpoints)
     needs { std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, std.sys.Process, http.HostLookup, http.Client, tls.Tls, bloodycord.rsa.Native, std.tasks.Tasks } {
     let token: Option<str> = .None
     let held: i64 = 0
@@ -124,12 +126,12 @@ pub fn work(commands: std.sync.Channel<Command>, notices: std.sync.Channel<Notic
                 .Forget(id) => forget(id, notices)
                 .SignOut => { forget(held, notices); tell(notices, .SignedOut) }
                 .Cancel | .Entered(_) | .History(_) | .Send(_) | .Stickers | .Gifs(_) | .Watch { .. } | .Members { .. } | .Older { .. } | .OpenDm(_)
-                | .Typing(_) | .SetStatus(_) | .SetNote(_) | .Social(_) | .Reconnect | .Away(_) => ()
+                | .Typing(_) | .SetStatus(_) | .SetNote(_) | .Social(_) | .Call(_) | .Reconnect | .Away(_) => ()
             }
             continue
         }
         let .Some(secret) = std.mem.take(mut token) else { continue }
-        let next = stay_online(secret, mut held, commands, notices, at)
+        let next = stay_online(secret, mut held, commands, notices, orders, at)
         match move next {
             .Stop => { std.text.zeroize(mut secret); return }
             .SignOut => {
@@ -249,7 +251,7 @@ struct Linking {
 }
 
 /// Files go out beside the Gateway connection, because a slow upload would stop its heartbeats.
-fn stay_online(token: str, mut held: i64, commands: std.sync.Channel<Command>, notices: std.sync.Channel<Notice>, at: bloodycord.tls_ws.Endpoints) -> Next
+fn stay_online(token: str, mut held: i64, commands: std.sync.Channel<Command>, notices: std.sync.Channel<Notice>, orders: std.sync.Channel<bloodycord.calls.Order>, at: bloodycord.tls_ws.Endpoints) -> Next
     needs { std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, std.sys.Process, http.HostLookup, http.Client, tls.Tls, bloodycord.rsa.Native, std.tasks.Tasks } {
     let uploads = std.sync.Channel.new<Heavy>(8)
     defer std.sync.Channel.release(move uploads)
@@ -259,7 +261,12 @@ fn stay_online(token: str, mut held: i64, commands: std.sync.Channel<Command>, n
         let sender = fork {
             loop {
                 let work = uploads.recv() catch { _ => break }
-                let _ = match work { .Message(what) => deliver(token, what, notices, at), .Social(ask) => answer_social(token, ask, notices, at) }
+                let _ = match work {
+                    .Message(what) => deliver(token, what, notices, at)
+                    .Social(ask) => answer_social(token, ask, notices, at)
+                    .Ring(channel) => ring_them(token, channel, notices, at)
+                    .Quiet { channel, me } => { bloodycord.api.stop_ringing(at, token, channel, me) catch { _ => () }; true }
+                }
             }
         }
         let linker = fork {
@@ -272,7 +279,10 @@ fn stay_online(token: str, mut held: i64, commands: std.sync.Channel<Command>, n
                 }
             }
         }
-        let next = keep_online(token, mut held, commands, notices, uploads, link, at)
+        let wire = Wire {}
+        let next = keep_online(token, mut held, commands, notices, uploads, link, mut wire, orders, at)
+        // A call never outlives the account that it belongs to.
+        wire.drop(orders)
         std.sync.Channel.close(uploads)
         std.sync.Channel.close(link.asked)
         std.tasks.Task.cancel(move sender)
@@ -281,12 +291,12 @@ fn stay_online(token: str, mut held: i64, commands: std.sync.Channel<Command>, n
     }
 }
 
-fn keep_online(token: str, mut held: i64, commands: std.sync.Channel<Command>, notices: std.sync.Channel<Notice>, uploads: std.sync.Channel<Heavy>, link: Linking, at: bloodycord.tls_ws.Endpoints) -> Next
+fn keep_online(token: str, mut held: i64, commands: std.sync.Channel<Command>, notices: std.sync.Channel<Notice>, uploads: std.sync.Channel<Heavy>, link: Linking, mut wire: Wire, orders: std.sync.Channel<bloodycord.calls.Order>, at: bloodycord.tls_ws.Endpoints) -> Next
     needs { std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, std.sys.Process, http.HostLookup, http.Client, tls.Tls, std.tasks.Tasks } {
     let delay: u64 = 1
     loop {
         let started = std.sys.Clock.now()
-        match move connected(token, mut held, commands, notices, uploads, link, at) {
+        match move connected(token, mut held, commands, notices, uploads, link, mut wire, orders, at) {
             .Asked(next) => return next
             .Rejected => {
                 tell(notices, .Ended)
@@ -311,6 +321,7 @@ fn keep_online(token: str, mut held: i64, commands: std.sync.Channel<Command>, n
                 .Ok(.OpenDm(_)) => tell(notices, .DmFailed("Offline. Couldn't open the conversation."))
                 .Ok(.Send(what)) => tell(notices, .SendFailed { what: what.clone(), reason: "Offline. The message was not sent." })
                 .Ok(.Social(ask)) => tell(notices, .Social(bloodycord.social.offline(ask)))
+                .Ok(.Call(ask)) => wire.ask_offline(ask, orders, notices)
                 .Ok(.Reconnect) => { delay = 1; break }
                 .Ok(.SetStatus(_)) | .Ok(.SetNote(_)) => tell(notices, .OwnFailed("Offline. Your status was not changed."))
                 .Err(.Closed) => return .Stop
@@ -321,10 +332,12 @@ fn keep_online(token: str, mut held: i64, commands: std.sync.Channel<Command>, n
     }
 }
 
-fn connected(token: str, mut held: i64, commands: std.sync.Channel<Command>, notices: std.sync.Channel<Notice>, uploads: std.sync.Channel<Heavy>, link: Linking, at: bloodycord.tls_ws.Endpoints) -> Ending
+fn connected(token: str, mut held: i64, commands: std.sync.Channel<Command>, notices: std.sync.Channel<Notice>, uploads: std.sync.Channel<Heavy>, link: Linking, mut wire: Wire, orders: std.sync.Channel<bloodycord.calls.Order>, at: bloodycord.tls_ws.Endpoints) -> Ending
     needs { std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, std.sys.Process, http.HostLookup, http.Client, tls.Tls } {
     let conn = bloodycord.tls_ws.open(at.gateway, at.loopback) catch { http.WsConnError.Protocol(_) | http.WsConnError.Transport(_) => return .Dropped }
-    let ending = converse(token, mut held, mut conn, commands, notices, uploads, link, at)
+    let ending = converse(token, mut held, mut conn, commands, notices, uploads, link, mut wire, orders, at)
+    // The others see it at once instead of when Discord notices.
+    if ending is .Asked(_) { let _ = wire.part(mut conn, orders) }
     conn.close(http.WsClose.normal(), 500)
     ending
 }
@@ -382,7 +395,7 @@ fn change_own(token: str, mut shown: Shown, notices: std.sync.Channel<Notice>, a
     } }
 }
 
-fn converse(token: str, mut held: i64, mut conn: http.WsConn, commands: std.sync.Channel<Command>, notices: std.sync.Channel<Notice>, uploads: std.sync.Channel<Heavy>, link: Linking, at: bloodycord.tls_ws.Endpoints) -> Ending
+fn converse(token: str, mut held: i64, mut conn: http.WsConn, commands: std.sync.Channel<Command>, notices: std.sync.Channel<Notice>, uploads: std.sync.Channel<Heavy>, link: Linking, mut wire: Wire, orders: std.sync.Channel<bloodycord.calls.Order>, at: bloodycord.tls_ws.Endpoints) -> Ending
     needs { std.sys.Fs, std.sys.Process, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, http.Client, tls.Tls } {
     let sequence: Option<u64> = .None
     let every: u64 = 41_250_000_000
@@ -454,12 +467,14 @@ fn converse(token: str, mut held: i64, mut conn: http.WsConn, commands: std.sync
                     if uploads.try_send(.Social(ask.clone())) is .Err(_) { tell(notices, .Social(.Failed { ask: ask.clone(), reason: "Too many uploads at once." })) }
                 } else if !answer_social(token, ask, notices, at) { return .Rejected }
             }
+            .Ok(.Call(ask)) => if !wire.ask(mut conn, ask, orders, uploads) { return .Dropped }
             .Ok(.Away(away)) => { if shown.away != away { shown.away = away; shown.stale = shown.told != 0 } }
             .Ok(.Gifs(query)) => tell(notices, .Gifs { query: query.clone(), found: bloodycord.api.gifs(at, token, query) })
             .Ok(.Stickers) => tell(notices, .Stickers(bloodycord.api.sticker_packs(at, token)))
             _ => ()
         }
         if link.found.try_recv() is .Ok(linked) { return .Asked(.Enter(linked)) }
+        if !wire.tick(mut conn, orders, uploads, notices) { return .Dropped }
         if shown.ask && std.sys.Clock.now() >= shown.ask_at {
             shown.ask = false
             // Without an answer the account keeps the status that Discord gives to this connection, until the next try.
@@ -518,7 +533,10 @@ fn converse(token: str, mut held: i64, mut conn: http.WsConn, commands: std.sync
                     tell(notices, .Online)
                 }
                 if event is .Ready(_) || event is .SettingsChanged { shown.ask = true }
-                tell(notices, .Event(event))
+                let alive = wire.hear(mut conn, event, orders, notices)
+                // It has a token, so it stays here.
+                if !(event is .VoiceServer { .. }) { tell(notices, .Event(event)) }
+                if !alive { return .Dropped }
             }
             .Other => ()
         }

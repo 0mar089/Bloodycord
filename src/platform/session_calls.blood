@@ -1,0 +1,158 @@
+/// The main Gateway's part of a call: joining, what the others see of this account, ringing and leaving.
+/// The voice server's token goes from here to the task of the call, and the UI never sees it.
+///
+/// Ported from Yapfast: crates/yapfast-discord/src/service/voice_join.rs and crates/yapfast-core/src/discord_voice.rs, GPL-3.0-or-later. See THIRD-PARTY-NOTICES.md.
+namespace bloodycord.session
+
+pub enum CallAsk {
+    /// `ring` calls the other person of a direct conversation once the call exists.
+    Join { place: bloodycord.voice.Place, muted: bool, deafened: bool, ring: bool },
+    State { muted: bool, deafened: bool },
+    Leave,
+    /// Stops the ringing of this conversation's call.
+    Decline(i64),
+    /// The voice server forgot the session of the call.
+    Renew,
+}
+
+pub enum CallWord {
+    /// The connection to Discord came back and joins the call again.
+    Again,
+    /// Someone moved this account to another channel.
+    Moved(bloodycord.voice.Place),
+    /// Someone disconnected this account.
+    Gone,
+    Failed(str),
+    /// The call goes on, but nobody's phone rings.
+    NotRung(str),
+}
+
+/// How long the others' phones wait for Discord to say that the call exists.
+const RING_NS: u64 = 5_000_000_000
+/// Discord closes connections that send too much, so quick mutes go out together.
+const STATE_GAP: u64 = 600_000_000
+
+struct Wire {
+    line: bloodycord.voice.Line = bloodycord.voice.Line.new(),
+    /// The conversation to ring, and when at the latest.
+    ring: i64 = 0,
+    ring_at: u64 = 0,
+    /// The mute or deafen changed and Discord doesn't know yet.
+    stale: bool = false,
+    told: u64 = 0,
+}
+
+fn Wire.publish(mut w: Wire, mut conn: http.WsConn) -> bool needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, tls.Tls } {
+    w.stale = false
+    w.told = std.sys.Clock.now()
+    bloodycord.tls_ws.send(mut conn, bloodycord.gateway.voice_state(w.line.want, w.line.muted, w.line.deafened))
+}
+
+/// Leaves the place before, if there is one, and asks for this one.
+fn Wire.enter(mut w: Wire, mut conn: http.WsConn, orders: std.sync.Channel<bloodycord.calls.Order>, place: bloodycord.voice.Place) -> bool needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, tls.Tls } {
+    if w.line.want is .Some(_) && !w.part(mut conn, orders) { return false }
+    w.line.join(place, std.sys.Clock.now())
+    w.publish(mut conn)
+}
+
+/// Tells Discord that this account left, and the call's task to stop.
+fn Wire.part(mut w: Wire, mut conn: http.WsConn, orders: std.sync.Channel<bloodycord.calls.Order>) -> bool needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, tls.Tls } {
+    let was = w.line.want is .Some(_)
+    w.drop(orders)
+    if was { w.publish(mut conn) } else { true }
+}
+
+fn Wire.drop(mut w: Wire, orders: std.sync.Channel<bloodycord.calls.Order>) {
+    w.line.leave()
+    w.ring = 0
+    w.stale = false
+    let _ = orders.send(.Leave)
+}
+
+/// Does what the person asked. False when the connection dropped.
+fn Wire.ask(mut w: Wire, mut conn: http.WsConn, ask: CallAsk, orders: std.sync.Channel<bloodycord.calls.Order>, uploads: std.sync.Channel<Heavy>) -> bool needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, tls.Tls } {
+    match ask {
+        .Join { place, muted, deafened, ring } => {
+            w.line.muted = muted
+            w.line.deafened = deafened
+            if !w.enter(mut conn, orders, place) { return false }
+            if ring { w.ring = place.channel; w.ring_at = std.sys.Clock.now() + RING_NS }
+            true
+        }
+        .State { muted, deafened } => {
+            w.line.muted = muted
+            w.line.deafened = deafened
+            w.stale = w.line.want is .Some(_)
+            true
+        }
+        .Leave => w.part(mut conn, orders)
+        .Decline(channel) => { let _ = uploads.try_send(.Quiet { channel, me: w.line.me }); true }
+        .Renew => match w.line.want { .Some(place) => { let ring = w.ring; let at = w.ring_at; let sent = w.enter(mut conn, orders, place); w.ring = ring; w.ring_at = at; sent }, .None => true }
+    }
+}
+
+/// The same while there is no connection to Discord. The call itself can go on without it for a while.
+fn Wire.ask_offline(mut w: Wire, ask: CallAsk, orders: std.sync.Channel<bloodycord.calls.Order>, notices: std.sync.Channel<Notice>) {
+    match ask {
+        .Join { .. } => tell(notices, .Call(.Failed("Offline. Couldn't join the call.")))
+        .State { muted, deafened } => { w.line.muted = muted; w.line.deafened = deafened }
+        .Leave => w.drop(orders)
+        .Decline(_) | .Renew => ()
+    }
+}
+
+/// What waits for its time.
+fn Wire.tick(mut w: Wire, mut conn: http.WsConn, orders: std.sync.Channel<bloodycord.calls.Order>, uploads: std.sync.Channel<Heavy>, notices: std.sync.Channel<Notice>) -> bool needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, tls.Tls } {
+    let now = std.sys.Clock.now()
+    if w.line.late(now) {
+        if !w.part(mut conn, orders) { return false }
+        tell(notices, .Call(.Failed("Discord didn't answer. The call couldn't start.")))
+    }
+    if w.ring != 0 && now >= w.ring_at { let _ = uploads.try_send(.Ring(w.ring)); w.ring = 0 }
+    if w.stale && now - w.told >= STATE_GAP { return w.publish(mut conn) }
+    true
+}
+
+fn Wire.follow(mut w: Wire, step: bloodycord.voice.Step, orders: std.sync.Channel<bloodycord.calls.Order>, notices: std.sync.Channel<Notice>) {
+    match step {
+        .Stay => ()
+        .Connect(assignment) => { let _ = orders.send(.Connect(assignment.clone())) }
+        .Moved(place) => tell(notices, .Call(.Moved(place)))
+        .Gone => { w.drop(orders); tell(notices, .Call(.Gone)) }
+    }
+}
+
+/// Learns from Discord's events. False when the connection dropped.
+fn Wire.hear(mut w: Wire, mut conn: http.WsConn, event: bloodycord.discord.Event, orders: std.sync.Channel<bloodycord.calls.Order>, notices: std.sync.Channel<Notice>) -> bool needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, tls.Tls } {
+    match event {
+        .Ready(ready) => {
+            w.line.me = ready.me.id
+            w.line.session = ready.session.clone()
+            // Discord forgot the place with the connection before.
+            if w.line.want is .Some(place) {
+                tell(notices, .Call(.Again))
+                w.line.join(place, std.sys.Clock.now())
+                return w.publish(mut conn)
+            }
+        }
+        .SeatsChanged(change) => for seat in change.seats { let step = w.line.seat(seat); w.follow(step, orders, notices) }
+        .CallChanged(news) => {
+            if news.channel == w.ring { w.ring_at = std.sys.Clock.now() }
+            if news.seats is .Some(seats) { for seat in seats { let step = w.line.seat(seat); w.follow(step, orders, notices) } }
+        }
+        .VoiceServer { server, channel, token, endpoint } => {
+            let step = w.line.server(server, channel, token, endpoint, std.sys.Clock.now())
+            w.follow(step, orders, notices)
+        }
+        _ => ()
+    }
+    true
+}
+
+/// Rings, and says when nobody's phone did. False when Discord ended the session.
+fn ring_them(token: str, channel: i64, notices: std.sync.Channel<Notice>, at: bloodycord.tls_ws.Endpoints) -> bool needs { http.Client } {
+    try { bloodycord.api.ring(at, token, channel)?; true } catch { why => {
+        tell(notices, .Call(.NotRung(if why is .NotAllowed { "Discord doesn't let you ring this person. They can still join the call." } else { "Couldn't ring them. They can still join the call." })))
+        !(why is .SignedOut)
+    } }
+}

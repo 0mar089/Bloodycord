@@ -70,15 +70,17 @@ fn user_panel(s: AppState, sliver: bool, t: Chrome, mut v: ui.View<Action>) {
             }
         }
         if sliver { return }
-        let muted = enabled(s, "muted")
-        let deafened = enabled(s, "deafened")
+        let calling = in_call(s)
+        let blocked = silenced(s)
+        let deafened = if calling { s.call.deafened } else { enabled(s, "deafened") }
+        let muted = blocked || if calling { s.call.muted } else { enabled(s, "muted") }
         v.row("account-tools", ui.Box { w: .Hug, align: .Center, gap: 5.0 }) { mut v =>
             sound_button(mut v, "mute", if muted || deafened { .MicOff } else { .Mic }, 20.0, muted || deafened, s.device == 1,
-                if muted { "Calls will start muted. Unmute" } else { "Calls will start unmuted. Mute" }, "Input options", t,
-                .Pref("muted", if muted { "0" } else { "1" }), .Device(1))
+                if blocked { "Speaking is restricted in this channel" } else if calling { if muted || deafened { "Unmute" } else { "Mute" } } else if muted || deafened { "Calls will start muted. Unmute" } else { "Calls will start unmuted. Mute" }, "Input options", t,
+                .Call(.Mute), .Device(1))
             sound_button(mut v, "deafen", if deafened { .HeadphonesOff } else { .Headphones }, 21.0, deafened, s.device == 2,
-                if deafened { "Calls will start deafened. Undeafen" } else { "Calls will start with sound. Deafen" }, "Output options", t,
-                .Pref("deafened", if deafened { "0" } else { "1" }), .Device(2))
+                if calling { if deafened { "Undeafen" } else { "Deafen" } } else if deafened { "Calls will start deafened. Undeafen" } else { "Calls will start with sound. Deafen" }, "Output options", t,
+                .Call(.Deafen), .Device(2))
             if linked(s) && !s.online { bar_glyph(mut v, "reconnect", .Refresh, 20.0, "Reconnect to Discord", t.dim, t, .Reconnect) }
             bar_glyph(mut v, "settings", .Settings, 24.0, tr(s, .Settings), t.dim, t, .Settings(.Account))
         }
@@ -118,7 +120,6 @@ fn sound_button(mut v: ui.View<Action>, key: str, which: Icon, glyph: f32, off: 
     }
 }
 
-/// Everything about sound waits for calls, so these menus say so instead of listing made-up devices.
 fn device_popover(s: AppState, t: Chrome, mut v: ui.View<Action>) {
     let input = s.device == 1
     let kind = if input { "Input" } else { "Output" }
@@ -131,30 +132,26 @@ fn device_popover(s: AppState, t: Chrome, mut v: ui.View<Action>) {
         v.col("device-place", ui.Box { h: .Fill, style: place, justify: .End }) { mut v =>
             let card = float_style(mut v, t, 6.0)
             v.col("device-menu", ui.Box { w: .Fixed(280.0), style: card, gap: 4.0 }) { mut v =>
-                let faded = v.style(ui.Style { opacity: 0.5 })
-                v.col("off", ui.Box { style: faded, gap: 4.0 }) { mut v =>
-                    device_line(mut v, "device", "${kind} Device", "Not available", t)
-                    menu_line(mut v, "line-a", t)
-                    device_line(mut v, "volume", "${kind} Volume", "Not available", t)
-                    if input { device_line(mut v, "noise", "Noise Suppression", "Not available", t) }
+                let row = list_row_style(mut v, t, s.call.listing)
+                v.row("device", ui.Box { h: .Fixed(44.0), style: row, align: .Center, gap: 4.0 }) { mut v =>
+                    v.on_click(.Call(.List))
+                    v.describe_label("${kind} Device: ${device_now(s, input)}")
+                    v.col("words", ui.Box { justify: .Center }) { mut v =>
+                        line_text(mut v, "name", "${kind} Device", .Fill, t.ink, 14.0, FACE_MEDIUM, 18.0)
+                        line_text(mut v, "detail", clip_text(device_now(s, input), 34), .Fill, t.muted, 12.0, FACE_REGULAR, 16.0)
+                    }
+                    icon(mut v, "open", if s.call.listing { .ChevronDown } else { .ChevronRight }, 24.0, t.ink)
                 }
-                let inset = v.style(ui.Style { pad: ui.Insets.xy(8.0, 4.0) })
-                v.col("why", ui.Box { style: inset }) { mut v => body_text(mut v, "text", NO_AUDIO, t.muted, 12.0, 16.0) }
-                menu_line(mut v, "line-b", t)
+                if s.call.listing { device_list(s, input, t, mut v) }
+                menu_line(mut v, "line-a", t)
+                if input {
+                    let inset = v.style(ui.Style { pad: ui.Insets.xy(8.0, 4.0) })
+                    v.col("why", ui.Box { style: inset }) { mut v => body_text(mut v, "text", NO_PROCESSING, t.muted, 12.0, 16.0) }
+                    menu_line(mut v, "line-b", t)
+                }
                 account_row(mut v, "voice", .Settings, "Voice Settings", .None, t, .Settings(.Voice))
             }
         }
-    }
-}
-
-/// Said wherever a control depends on calls.
-pub const NO_AUDIO: str = "Bloodycord has no calls yet, so it opens no microphone, speaker or camera. This needs a WebRTC and audio library."
-
-fn device_line(mut v: ui.View<Action>, key: str, name: str, detail: str, t: Chrome) {
-    let inset = v.style(ui.Style { pad: ui.Insets.xy(8.0, 0.0) })
-    v.col(key, ui.Box { h: .Fixed(44.0), style: inset, justify: .Center }) { mut v =>
-        line_text(mut v, "name", name, .Fill, t.ink, 14.0, FACE_MEDIUM, 18.0)
-        line_text(mut v, "detail", detail, .Fill, t.muted, 12.0, FACE_REGULAR, 16.0)
     }
 }
 

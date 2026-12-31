@@ -1,0 +1,76 @@
+/// Who is in voice, and the calls of direct conversations, as the main Gateway tells it.
+///
+/// Partly ported from Yapfast: crates/yapfast-discord/src/ready.rs and service/tracker.rs, GPL-3.0-or-later. See THIRD-PARTY-NOTICES.md.
+namespace bloodycord.discord
+
+/// Changes to who sits in the voice channels of a server, or in a direct call when `server` is 0.
+@derive(Eq, Show)
+pub struct SeatChange {
+    pub server: i64 = 0,
+    /// `seats` is everyone in the server's voice channels.
+    pub whole: bool = false,
+    pub seats: Vec<bloodycord.voice.Seat> = [],
+    pub gone: Vec<i64> = [],
+    /// The people that came with it.
+    pub people: Vec<Person> = [],
+}
+
+/// `None` in `ringing` or `seats` means that Discord didn't say it.
+@derive(Eq, Show)
+pub struct CallNews { pub channel: i64, pub ringing: Option<Vec<i64>> = .None, pub seats: Option<Vec<bloodycord.voice.Seat>> = .None }
+
+fn seat(c: std.json.Cursor, server: i64) -> bloodycord.voice.Seat fails { std.json.Bad } {
+    let user = id_of(c, "user_id")?
+    if user == 0 { if c.opt_field("member")? is .Some(member) { if member.opt_field("user")? is .Some(who) { user = id_of(who, "id")? } } }
+    bloodycord.voice.Seat {
+        user, server, channel: id_of(c, "channel_id")?, session: c.opt_str("session_id")? ?? "",
+        muted: c.bool_or("self_mute", false)?, deafened: c.bool_or("self_deaf", false)?,
+        server_muted: c.bool_or("mute", false)?, server_deafened: c.bool_or("deaf", false)?,
+        suppressed: c.bool_or("suppress", false)?,
+        video: c.bool_or("self_video", false)?, streaming: c.bool_or("self_stream", false)?,
+    }
+}
+
+fn seats_in(c: std.json.Cursor, key: str, server: i64) -> Vec<bloodycord.voice.Seat> fails { std.json.Bad } {
+    let out: Vec<bloodycord.voice.Seat> = []
+    each<std.json.Bad>(c, key) { item => let found = seat(item, server)?; if found.user != 0 { out.push(found) } }?
+    out
+}
+
+/// The seats of every server in READY and in READY_SUPPLEMENTAL.
+fn seats_of_servers(c: std.json.Cursor) -> Vec<bloodycord.voice.Seat> fails { std.json.Bad } {
+    let out: Vec<bloodycord.voice.Seat> = []
+    each<std.json.Bad>(c, "guilds") { guild =>
+        let server = id_of(guild, "id")?
+        for one in seats_in(guild, "voice_states", server)? { out.push(one.clone()) }
+    }?
+    out
+}
+
+fn seat_change(c: std.json.Cursor) -> SeatChange fails { std.json.Bad } {
+    let server = id_of(c, "guild_id")?
+    let people: Vec<Person> = []
+    if c.opt_field("member")? is .Some(member) { if member.opt_field("user")? is .Some(who) { people.push(person(who)?) } }
+    SeatChange { server, seats: [seat(c, server)?], people }
+}
+
+/// Large servers send who is in voice from time to time, instead of each change.
+fn quiet_seats(c: std.json.Cursor, whole: bool) -> SeatChange fails { std.json.Bad } {
+    let server = id_of(c, "guild_id")?
+    let gone: Vec<i64> = []
+    each<std.json.Bad>(c, "removed_voice_states") { item => gone.push(std.num.parse_i64(item.as_str()?) catch { _ => 0i64 }) }?
+    let people: Vec<Person> = []
+    each<std.json.Bad>(c, "updated_members") { item => if item.opt_field("user")? is .Some(who) { people.push(person(who)?) } }?
+    SeatChange { server, whole, seats: seats_in(c, if whole { "voice_states" } else { "updated_voice_states" }, server)?, gone, people }
+}
+
+fn call_news(c: std.json.Cursor) -> CallNews fails { std.json.Bad } {
+    let out = CallNews { channel: id_of(c, "channel_id")? }
+    if c.opt_field("ringing")? is .Some(_) {
+        let ringing: Vec<i64> = []
+        each<std.json.Bad>(c, "ringing") { item => ringing.push(std.num.parse_i64(item.as_str()?) catch { _ => 0i64 }) }?
+        out.ringing = .Some(ringing)
+    }
+    if c.opt_field("voice_states")? is .Some(_) { out.seats = .Some(seats_in(c, "voice_states", 0)?) }
+    out
+}

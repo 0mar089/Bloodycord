@@ -78,6 +78,16 @@ pub fn presence(own: bloodycord.own_status.Own) -> str {
     out.to_str() catch { _ => "" }
 }
 
+/// Op 4. Joins a call, says how this account is in it, or leaves it when there is no place.
+/// It never announces a camera.
+pub fn voice_state(place: Option<bloodycord.voice.Place>, muted: bool, deafened: bool) -> str {
+    let (server, channel) = match place {
+        .Some(p) => (if p.server == 0 { "null" } else { "\"${p.server}\"" }, "\"${p.channel}\"")
+        .None => ("null", "null")
+    }
+    "{\"op\":4,\"d\":{\"guild_id\":${server},\"channel_id\":${channel},\"self_mute\":${muted},\"self_deaf\":${deafened},\"self_video\":false}}"
+}
+
 pub fn heartbeat(sequence: Option<u64>) -> str {
     match sequence { .Some(n) => "{\"op\":1,\"d\":${n}}", .None => "{\"op\":1,\"d\":null}" }
 }

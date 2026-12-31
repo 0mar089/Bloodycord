@@ -16,7 +16,7 @@ pub enum Action {
     Profile(i64), FriendTab(u64), Settings(Section), FullProfile(i64, Tab), Reconnect, Device(u64),
     People(PeopleAct), Person(ProfileAct), Editor(EditAct), Options(OptionAct),
     Pref(str, str), Themes(ThemeAct), RestoreTheme,
-    Voice(i64), Stub(str), StartMock, Tick(u64), Refresh, Focus, Input(str), Create(str), Confirm, Vote(i64, u64), ChooseFile, FlushEffects,
+    Call(CallAct), Stub(str), StartMock, Tick(u64), Refresh, Focus, Input(str), Create(str), Confirm, Vote(i64, u64), ChooseFile, FlushEffects,
     Account, AccountStates, SetStatus(str), NoteOpen, NoteText(str), NoteClear(u64), NoteNoEmoji, NoteDrop, NoteSave,
     Copy(str), OpenPage(str), ReadServer(i64), RailMenu(i64), ToggleFolder, SwapServers(i64, i64), MoveToFolder(i64), ChannelSettings(i64), Peek(i64),
 }

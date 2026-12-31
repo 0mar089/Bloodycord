@@ -1,0 +1,413 @@
+/// The call that this account is in, who sits in voice and which conversations ring. The session worker joins
+/// and leaves on Discord, and the task of the call carries the sound. This only says what they should do.
+///
+/// Ported from Yapfast: crates/yapfast-core/src/application/calls.rs and discord_voice.rs, GPL-3.0-or-later. See THIRD-PARTY-NOTICES.md.
+namespace bloodycord
+
+@derive(Copy, Eq, Show)
+pub enum CallPhase { Off, Joining, Connected, Reconnecting, Failed }
+
+pub enum CallAct {
+    /// Enters a voice channel or the call of a conversation, or starts it there. From another call it asks first.
+    Join(i64),
+    /// What a click on a voice channel does: enters it, or shows it when already inside or when it can't be entered.
+    Enter(i64),
+    Leave, Mute, Deafen,
+    /// Answers the call that rings in this conversation.
+    Accept(i64), Decline(i64),
+    /// The answer to whether to leave one call for another.
+    Switch(bool),
+    /// Closes what the last call said when it ended.
+    Dismiss,
+    /// Goes to the channel of the call.
+    Show,
+    /// Opens the list of devices in a device menu, or closes it.
+    List,
+    /// The device to use from now on, or the system's when empty. The first word is what people read.
+    Input(str, str), Output(str, str),
+}
+
+pub struct Call {
+    pub phase: CallPhase = .Off,
+    pub place: bloodycord.voice.Place = bloodycord.voice.Place {},
+    /// The channel before Discord moved this account, whose last words can still arrive.
+    pub before: i64 = 0,
+    /// When it connected, in milliseconds.
+    pub since: u64 = 0,
+    pub muted: bool = false,
+    pub deafened: bool = false,
+    /// Why it ended, or empty.
+    pub error: str = "",
+    /// Something about the devices that doesn't end the call.
+    pub trouble: str = "",
+    /// Whether the sound is encrypted from person to person.
+    pub secured: bool = false,
+    pub speaking: Vec<i64> = [],
+    /// How long the voice server takes to answer, in milliseconds, or 0 before its first answer.
+    pub ping: u64 = 0,
+    /// The channel to switch to, while the question is open.
+    pub wanted: i64 = 0,
+    /// Everyone in the voice channels of the servers and in direct calls.
+    pub seats: Vec<bloodycord.voice.Seat> = [],
+    /// Whom each conversation with a call rings.
+    pub ringing: Map<i64, Vec<i64>> = Map.new(),
+    pub devices: Vec<bloodycord.voice_native.Device> = [],
+    /// The device menu shows its list.
+    pub listing: bool = false,
+    /// For the task of the call, sent by the desktop loop.
+    pub orders: Vec<bloodycord.calls.Order> = [],
+    priv told: Option<bloodycord.calls.Sound> = .None,
+    /// What the others see of the microphone and of the sound.
+    priv shown_muted: bool = false,
+    priv shown_deafened: bool = false,
+    priv renewed: u64 = 0,
+    /// Since when nobody else is in a direct call.
+    priv alone: u64 = 0,
+    priv clock: u64 = 0,
+}
+
+/// A direct call ends when nobody else is in it for this long.
+const ALONE_MS: u64 = 180_000
+/// A second forgotten session within this time ends the call.
+const RENEW_MS: u64 = 60_000
+
+pub fn in_call(s: AppState) -> bool { s.call.phase == .Joining || s.call.phase == .Connected || s.call.phase == .Reconnecting }
+
+/// Whether this account is in the call of a channel, or on its way.
+pub fn in_call_at(s: AppState, channel: i64) -> bool { in_call(s) && s.call.place.channel == channel }
+
+fn same_user(s: AppState, id: i64) -> bool { id == s.me || (!linked(s) && id == 1) }
+
+/// Who is in the voice of a channel, this account first and then by name. While this account is in its call it is in the list too.
+pub fn seated(s: AppState, channel: i64) -> Vec<bloodycord.voice.Seat> {
+    let found: Vec<bloodycord.voice.Seat> = []
+    let me = false
+    for seat in s.call.seats {
+        if seat.channel != channel { continue }
+        let shown = seat.clone()
+        if same_user(s, seat.user) {
+            me = true
+            if in_call_at(s, channel) { shown.muted = s.call.muted || s.call.deafened; shown.deafened = s.call.deafened }
+        }
+        found.push(shown)
+    }
+    if !me && in_call_at(s, channel) && s.call.phase != .Joining {
+        found.push(bloodycord.voice.Seat { user: if linked(s) { s.me } else { 1i64 }, channel, muted: s.call.muted || s.call.deafened, deafened: s.call.deafened })
+    }
+    let names: Vec<(str, u64)> = []
+    for i in 0..found.len() { names.push(("${if same_user(s, found[i].user) { "0" } else { "1" }}${std.text.ascii_lower_str(person_name(s, found[i].user))}\n${i}", i)) }
+    names.sort_by() { a, b => if a.0 < b.0 { .Less } else if a.0 > b.0 { .Greater } else { .Equal } }
+    let out: Vec<bloodycord.voice.Seat> = []
+    for (_name, i) in names { out.push(found[i].clone()) }
+    out
+}
+
+/// What a moderator or the channel took from this account in its call: speaking, or also hearing.
+pub fn silenced(s: AppState) -> bool {
+    if !in_call(s) { return false }
+    for seat in s.call.seats { if same_user(s, seat.user) && seat.channel == s.call.place.channel && (seat.server_muted || seat.suppressed) { return true } }
+    s.call.place.server > 0 && linked(s) && !bloodycord.discord.permits(channel_allowed(s, s.call.place.channel), bloodycord.voice.SPEAK)
+}
+
+fn made_deaf(s: AppState) -> bool {
+    for seat in s.call.seats { if same_user(s, seat.user) && seat.channel == s.call.place.channel && seat.server_deafened { return true } }
+    false
+}
+
+/// Whether people are in the voice channels of a server, and whether this account is one of them.
+pub fn server_voice(s: AppState, server: i64) -> (bool, bool) {
+    if in_call(s) && s.call.place.server == server { return (true, true) }
+    for seat in s.call.seats { if seat.server == server && seat.channel != 0 { return (true, false) } }
+    (false, false)
+}
+
+/// Voice channels that this account may enter, and conversations with one person.
+pub fn can_call(s: AppState, channel: i64) -> bool {
+    match channel_kind(s, channel) {
+        "voice" => !linked(s) || (s.online && may_connect(s, channel))
+        "dm" => linked(s) && s.online && direct_person(s, channel) is .Some(who) && !is_blocked(s, who)
+        _ => false
+    }
+}
+
+pub fn may_connect(s: AppState, channel: i64) -> bool { !linked(s) || (can_see(s, channel) && bloodycord.discord.permits(channel_allowed(s, channel), bloodycord.voice.CONNECT)) }
+
+/// Whether a conversation has a call now.
+pub fn has_call(s: AppState, channel: i64) -> bool { s.call.ringing.lookup(channel) is .Some(_) }
+
+/// Whether a conversation's call rings here. A call that this account is already in doesn't.
+pub fn rings_me(s: AppState, channel: i64) -> bool {
+    channel_kind(s, channel) == "dm" && !in_call_at(s, channel) && (s.call.ringing.lookup(channel) ?? []).contains(s.me)
+}
+
+/// The conversation that rings, first the one on screen, or 0.
+pub fn incoming(s: AppState) -> i64 {
+    if rings_me(s, s.channel) { return s.channel }
+    for channel in s.channels { if rings_me(s, channel.id) { return channel.id } }
+    0
+}
+
+/// The person that a conversation is with, as its call names them.
+pub fn caller(s: AppState, channel: i64) -> i64 { direct_person(s, channel) ?? 0 }
+
+pub fn change_call(mut s: AppState, act: CallAct) needs { sql.Db } fails { sql.Error } {
+    match act {
+        .Join(channel) => {
+            if in_call_at(s, channel) || !can_call(s, channel) { return }
+            if in_call(s) { s.call.wanted = channel } else { start_call(mut s, channel) }
+        }
+        .Enter(channel) => if in_call_at(s, channel) || !can_call(s, channel) { select_channel(mut s, channel)? } else { change_call(mut s, .Join(channel))? }
+        .Switch(yes) => {
+            let channel = s.call.wanted
+            s.call.wanted = 0
+            if yes && channel != 0 && can_call(s, channel) { leave_call(mut s); start_call(mut s, channel) }
+        }
+        .Accept(channel) => {
+            // Answering needs no other question: the call before ends.
+            if in_call_at(s, channel) || !can_call(s, channel) { return }
+            leave_call(mut s)
+            start_call(mut s, channel)
+            select_channel(mut s, channel)?
+        }
+        .Decline(channel) => {
+            s.outbox.push(.Call(.Decline(channel)))
+            stop_ring(mut s, channel)
+        }
+        .Leave => leave_call(mut s)
+        .Mute => {
+            if !in_call(s) {
+                let off = enabled(s, "muted") || enabled(s, "deafened")
+                save_pref(mut s, "muted", if off { "0" } else { "1" })?
+                if off { save_pref(mut s, "deafened", "0")? }
+            } else if s.call.deafened { s.call.deafened = false; s.call.muted = false }
+            else { s.call.muted = !s.call.muted }
+        }
+        .Deafen => {
+            if !in_call(s) { save_pref(mut s, "deafened", if enabled(s, "deafened") { "0" } else { "1" })? }
+            else { s.call.deafened = !s.call.deafened }
+        }
+        .Dismiss => { if !in_call(s) { s.call.phase = .Off; s.call.error = "" } }
+        .Show => { let channel = s.call.place.channel; if channel_kind(s, channel) != "" { select_channel(mut s, channel)? } }
+        .List => s.call.listing = !s.call.listing
+        .Input(name, id) => { save_pref(mut s, "voice_input", id)?; save_pref(mut s, "voice_input_name", name)?; s.call.listing = false }
+        .Output(name, id) => { save_pref(mut s, "voice_output", id)?; save_pref(mut s, "voice_output_name", name)?; s.call.listing = false }
+    }
+}
+
+fn start_call(mut s: AppState, channel: i64) {
+    let server = server_of(s, channel)
+    let place = bloodycord.voice.Place { server: if server > 0 { server } else { 0i64 }, channel }
+    let others = false
+    for seat in s.call.seats { if seat.channel == channel && !same_user(s, seat.user) { others = true } }
+    let deafened = enabled(s, "deafened")
+    let muted = enabled(s, "muted") || deafened
+    s.call.place = place
+    s.call.before = 0
+    s.call.since = 0
+    s.call.error = ""
+    s.call.trouble = ""
+    s.call.secured = false
+    s.call.speaking = []
+    s.call.ping = 0
+    s.call.muted = muted
+    s.call.deafened = deafened
+    s.call.wanted = 0
+    s.call.renewed = 0
+    s.call.alone = 0
+    s.call.shown_muted = muted || deafened
+    s.call.shown_deafened = deafened
+    if !linked(s) {
+        // The demo has nobody to call, so it only shows how a call looks.
+        s.call.phase = .Connected
+        s.call.since = s.now_ms
+        return
+    }
+    s.call.phase = .Joining
+    tell_sound(mut s)
+    // Joining a call that others are in, or one that rings here, makes no other phone ring.
+    let ring = place.server == 0 && !others && !has_call(s, channel)
+    s.outbox.push(.Call(.Join { place, muted: muted || deafened, deafened, ring }))
+}
+
+fn leave_call(mut s: AppState) {
+    s.call.wanted = 0
+    if !in_call(s) { return }
+    s.call.phase = .Off
+    s.call.speaking = []
+    s.call.trouble = ""
+    s.call.error = ""
+    if !linked(s) { return }
+    s.call.orders.push(.Leave)
+    s.outbox.push(.Call(.Leave))
+    let left = s.call.place.channel
+    drop_seat(mut s, s.me, s.call.place.server, left)
+}
+
+/// Ends the call with a reason that stays on screen until the person closes it.
+fn end_call(mut s: AppState, why: str) {
+    if !in_call(s) { return }
+    leave_call(mut s)
+    s.call.phase = .Failed
+    s.call.error = why.clone()
+}
+
+fn stop_ring(mut s: AppState, channel: i64) {
+    let .Some(list) = s.call.ringing.lookup(channel) else { return }
+    let left: Vec<i64> = []
+    for id in list { if id != s.me { left.push(id) } }
+    s.call.ringing.insert(channel, left)
+}
+
+fn drop_seat(mut s: AppState, user: i64, server: i64, channel: i64) {
+    let kept: Vec<bloodycord.voice.Seat> = []
+    for seat in s.call.seats { if !(seat.user == user && seat.server == server && (channel == 0 || seat.channel == channel)) { kept.push(seat.clone()) } }
+    s.call.seats = kept
+}
+
+fn take_seat(mut s: AppState, seat: bloodycord.voice.Seat) {
+    drop_seat(mut s, seat.user, seat.server, 0)
+    if seat.channel != 0 { s.call.seats.push(seat.clone()) }
+}
+
+/// A new connection to Discord tells everything again.
+fn note_ready_seats(mut s: AppState, seats: Vec<bloodycord.voice.Seat>) {
+    s.call.ringing = Map.new()
+    s.call.seats = seats.clone()
+}
+
+fn note_seats(mut s: AppState, change: bloodycord.discord.SeatChange) needs { sql.Db } fails { sql.Error } {
+    for who in change.people { if (s.names.lookup(who.id) ?? "") != who.name { remember(mut s, who)? } }
+    if change.whole {
+        let kept: Vec<bloodycord.voice.Seat> = []
+        for seat in s.call.seats { if seat.server != change.server { kept.push(seat.clone()) } }
+        s.call.seats = kept
+    }
+    for user in change.gone { drop_seat(mut s, user, change.server, 0) }
+    for seat in change.seats { take_seat(mut s, seat) }
+    ask_seated(mut s, change.server)
+}
+
+/// Asks who the people in voice are, for those that Discord only named by number.
+fn ask_seated(mut s: AppState, server: i64) {
+    let unknown: Vec<i64> = []
+    for seat in s.call.seats { if seat.server == server && s.names.lookup(seat.user) is .None { unknown.push(seat.user) } }
+    ask_members(mut s, server, unknown)
+}
+
+fn note_call(mut s: AppState, news: bloodycord.discord.CallNews) {
+    if news.ringing is .Some(list) { s.call.ringing.insert(news.channel, list.clone()) }
+    else if !has_call(s, news.channel) { s.call.ringing.insert(news.channel, []) }
+    if news.seats is .Some(seats) {
+        end_seats(mut s, news.channel)
+        for seat in seats { take_seat(mut s, seat) }
+    }
+}
+
+fn end_seats(mut s: AppState, channel: i64) {
+    let kept: Vec<bloodycord.voice.Seat> = []
+    for seat in s.call.seats { if seat.server != 0 || seat.channel != channel { kept.push(seat.clone()) } }
+    s.call.seats = kept
+}
+
+fn note_call_over(mut s: AppState, channel: i64) {
+    let _ = s.call.ringing.remove(channel)
+    end_seats(mut s, channel)
+}
+
+/// What the main Gateway's side says about this account's call.
+fn note_call_word(mut s: AppState, word: bloodycord.session.CallWord) {
+    match word {
+        .Again => { if s.call.phase == .Connected { s.call.phase = .Reconnecting } }
+        .Moved(place) => {
+            if !in_call(s) || place.server != s.call.place.server { return }
+            s.call.before = s.call.place.channel
+            s.call.place = place
+        }
+        .Gone => end_call(mut s, "You were disconnected from the call.")
+        .Failed(why) => end_call(mut s, why)
+        .NotRung(why) => { if in_call(s) { s.info = why.clone() } }
+    }
+}
+
+/// What the task of the call says.
+pub fn note_call_news(mut s: AppState, told: bloodycord.calls.Told) {
+    if told.news is .Devices(list) { s.call.devices = list.clone(); return }
+    // A late word of a call that this account already left.
+    if !in_call(s) || told.place.server != s.call.place.server || (told.place.channel != s.call.place.channel && told.place.channel != s.call.before) { return }
+    match told.news {
+        .Connected => {
+            s.call.phase = .Connected
+            if s.call.since == 0 { s.call.since = s.now_ms }
+        }
+        .Recovering => s.call.phase = .Reconnecting
+        .Renew => {
+            if s.call.renewed != 0 && s.now_ms - s.call.renewed < RENEW_MS { end_call(mut s, "Discord keeps closing the voice session."); return }
+            s.call.renewed = std.num.max(s.now_ms, 1u64)
+            if s.call.phase == .Connected { s.call.phase = .Reconnecting }
+            s.outbox.push(.Call(.Renew))
+        }
+        // Without Discord the call waits: the session joins it again when it comes back.
+        .Ended(why) => if s.online { end_call(mut s, why) } else { s.call.phase = .Reconnecting }
+        .Ping(ms) => s.call.ping = ms
+        .Speaking(users) => s.call.speaking = users.clone()
+        .Trouble(why) => s.call.trouble = why.clone()
+        .Secured(on) => s.call.secured = on
+        .Devices(_) => ()
+    }
+}
+
+fn tell_sound(mut s: AppState) {
+    let now = bloodycord.calls.Sound {
+        muted: s.call.muted, deafened: s.call.deafened || made_deaf(s), silenced: silenced(s),
+        input: preference(s, "voice_input", ""), output: preference(s, "voice_output", ""),
+    }
+    if s.call.told is .Some(before) && before == now { return }
+    s.call.told = .Some(now.clone())
+    s.call.orders.push(.Sound(now))
+}
+
+/// Keeps the sound, what the others see and the clock in step with the state. True when the clock on screen changed.
+pub fn settle_calls(mut s: AppState) -> bool {
+    if !in_call(s) || !linked(s) {
+        s.call.alone = 0
+        let shown = in_call(s) && (s.now_ms - s.call.since) / 1000 != s.call.clock
+        if shown { s.call.clock = (s.now_ms - s.call.since) / 1000 }
+        return shown
+    }
+    tell_sound(mut s)
+    let quiet = s.call.muted || s.call.deafened
+    if quiet != s.call.shown_muted || s.call.deafened != s.call.shown_deafened {
+        s.call.shown_muted = quiet
+        s.call.shown_deafened = s.call.deafened
+        s.outbox.push(.Call(.State { muted: quiet, deafened: s.call.deafened }))
+    }
+    let others = false
+    for seat in s.call.seats { if seat.channel == s.call.place.channel && seat.user != s.me { others = true } }
+    if s.call.place.server != 0 || others || s.call.phase != .Connected { s.call.alone = 0 }
+    else if s.call.alone == 0 { s.call.alone = std.num.max(s.now_ms, 1u64) }
+    else if s.now_ms - s.call.alone >= ALONE_MS { end_call(mut s, "The call ended because nobody else was in it for 3 minutes."); return true }
+    let second = if s.call.since == 0 { 0u64 } else { (s.now_ms - s.call.since) / 1000 }
+    if second == s.call.clock { return false }
+    s.call.clock = second
+    true
+}
+
+/// How long the call has been connected, as `m:ss` or `h:mm:ss`.
+pub fn call_clock(s: AppState) -> str {
+    if s.call.since == 0 { return "" }
+    let seconds = (s.now_ms - s.call.since) / 1000
+    if seconds >= 3600 { "${seconds / 3600}:${two(seconds / 60 % 60)}:${two(seconds % 60)}" } else { "${seconds / 60}:${two(seconds % 60)}" }
+}
+
+/// The names of some people as a sentence has them.
+pub fn name_list(s: AppState, people: Vec<i64>) -> str {
+    let names: Vec<str> = []
+    for id in people { names.push(person_name(s, id)) }
+    match names.len() {
+        0 => ""
+        1 => names[0].clone()
+        2 => "${names[0]} and ${names[1]}"
+        3 => "${names[0]}, ${names[1]}, and ${names[2]}"
+        n => "${names[0]}, ${names[1]}, and ${n - 2} others"
+    }
+}

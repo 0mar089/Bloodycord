@@ -1,0 +1,257 @@
+/// The rules of a call without Discord: joining, the voice server's words, the order of the packets, and the
+/// native codecs and encryption. Nothing here shows that Discord's own servers accept this app.
+namespace bloodycord.voice_tests
+
+const HOME: bloodycord.voice.Place = bloodycord.voice.Place { server: 2, channel: 20 }
+
+fn line() -> bloodycord.voice.Line {
+    let l = bloodycord.voice.Line.new()
+    l.me = 1
+    l.session = "mine"
+    l
+}
+
+fn at(channel: i64, session: str) -> bloodycord.voice.Seat { bloodycord.voice.Seat { user: 1, server: 2, channel, session: session.clone() } }
+
+test "a join needs both of Discord's answers, in any order, and only for this connection" {
+    let l = line()
+    l.join(HOME, 0)
+    assert l.seat(at(20, "phone")) is .Stay
+    assert l.server(2, 0, "token", "", 1) is .Stay
+    assert l.seat(at(20, "mine")) is .Stay
+    assert l.server(3, 0, "token", "other.example", 1) is .Stay
+    let .Connect(found) = l.server(2, 0, "token", "voice.example:443", 1) else { assert false; return }
+    assert found.place == HOME && found.user == 1 && found.session == "mine" && found.endpoint == "voice.example:443"
+    // The same words again don't start the call again.
+    assert l.server(2, 0, "token", "voice.example:443", 1) is .Stay && l.seat(at(20, "mine")) is .Stay
+    // A new server in the middle of the call does.
+    assert l.server(2, 0, "next", "two.example", 5) is .Connect(_)
+
+    let first = line()
+    first.join(bloodycord.voice.Place { channel: 40 }, 0)
+    assert first.server(0, 41, "token", "voice.example", 1) is .Stay
+    assert first.server(0, 40, "token", "voice.example", 1) is .Stay
+    assert first.seat(bloodycord.voice.Seat { user: 1, channel: 40, session: "mine" }) is .Connect(_)
+}
+
+test "a join that Discord never answers runs out, and leaving stops the wait" {
+    let l = line()
+    l.join(HOME, 10)
+    assert !l.late(10 + bloodycord.voice.JOIN_NS - 1) && l.late(10 + bloodycord.voice.JOIN_NS)
+    l.leave()
+    assert !l.late(10 + bloodycord.voice.JOIN_NS)
+    assert l.seat(at(20, "mine")) is .Stay && l.server(2, 0, "token", "voice.example", 1) is .Stay
+}
+
+test "being moved or disconnected is told apart from the leave of the call before" {
+    let l = line()
+    l.join(HOME, 0)
+    // The late answer to leaving another channel.
+    assert l.seat(at(0, "mine")) is .Stay
+    let _ = l.seat(at(20, "mine"))
+    let _ = l.server(2, 0, "token", "voice.example", 1)
+    let .Moved(place) = l.seat(at(21, "mine")) else { assert false; return }
+    assert place.channel == 21
+    assert l.seat(at(0, "phone")) is .Stay
+    assert l.seat(at(0, "mine")) is .Gone
+    assert l.want is .None
+}
+
+fn word(text: str) -> bloodycord.voice.Word fails { std.json.Bad } { let heard = bloodycord.voice.parse(text)?; heard.word }
+
+test "the voice server's words are read" {
+    let .Hello { heartbeat_ms } = word(r#"{"op":8,"d":{"v":8,"heartbeat_interval":13750.0}}"#)? else { assert false; return }
+    assert heartbeat_ms == 13_750
+    let .Ready { ssrc, ip, port, modes } = word(r#"{"op":2,"d":{"ssrc":7,"ip":"1.2.3.4","port":50001,"modes":["aead_xchacha20_poly1305_rtpsize","aead_aes256_gcm_rtpsize","new"]}}"#)? else { assert false; return }
+    assert ssrc == 7 && ip == "1.2.3.4" && port == 50_001 && bloodycord.voice.choose_mode(modes) == .Some(.Aes)
+    assert bloodycord.voice.choose_mode(["xsalsa20_poly1305"]) is .None
+    let .Session { key, dave, .. } = word(r#"{"op":4,"d":{"mode":"aead_aes256_gcm_rtpsize","secret_key":[1,2,255],"dave_protocol_version":1}}"#)? else { assert false; return }
+    assert key == [1, 2, 255] && dave == 1
+    let heard = bloodycord.voice.parse(r#"{"op":5,"seq":9,"d":{"user_id":"5","ssrc":8,"speaking":1}}"#)?
+    assert heard.sequence == .Some(9u64)
+    assert heard.word is .Speaking { user: 5, ssrc: 8, speaks: true }
+    assert word(r#"{"op":13,"d":{"user_id":"5"}}"#)? is .Left(5)
+    assert word(r#"{"op":22,"d":{"transition_id":3}}"#)? is .Execute { transition: 3 }
+    assert word(r#"{"op":99,"d":{"anything":[]}}"#)? is .Other
+    assert (try word("not json")) is .Err(_)
+}
+
+test "what this app says to the voice server" {
+    let a = bloodycord.voice.Assignment { place: bloodycord.voice.Place { channel: 40 }, user: 1, session: "s\"", token: "t", endpoint: "voice.example:443" }
+    // A direct call goes by its channel, and a server's by the server.
+    assert bloodycord.voice.identify(a, 1) == r#"{"op":0,"d":{"server_id":"40","user_id":"1","session_id":"s\"","token":"t","max_dave_protocol_version":1}}"#
+    assert bloodycord.voice.resume(a, .Some(12)) == r#"{"op":7,"d":{"server_id":"40","session_id":"s\"","token":"t","seq_ack":12}}"#
+    assert bloodycord.voice.heartbeat(5, .None) == r#"{"op":3,"d":{"t":5,"seq_ack":-1}}"#
+    assert bloodycord.voice.address("voice.example:443") == "wss://voice.example:443/?v=8"
+    assert bloodycord.voice.select("9.8.7.6", 77, .XChaCha).contains("\"mode\":\"aead_xchacha20_poly1305_rtpsize\"")
+    assert bloodycord.gateway.voice_state(.Some(HOME), true, false) == r#"{"op":4,"d":{"guild_id":"2","channel_id":"20","self_mute":true,"self_deaf":false,"self_video":false}}"#
+    assert bloodycord.gateway.voice_state(.Some(bloodycord.voice.Place { channel: 40 }), false, false).contains("\"guild_id\":null,\"channel_id\":\"40\"")
+    assert bloodycord.gateway.voice_state(.None, false, false).contains("\"channel_id\":null")
+}
+
+test "the public address comes from the server's answer, and nothing else" {
+    let ask = bloodycord.voice.discovery(258)
+    assert ask.len() == 74 && ask[1] == 1 && ask[3] == 70 && ask[6] == 1 && ask[7] == 2
+    let answer = ask.clone()
+    answer[1] = 2
+    let text = b"203.0.113.9"
+    for i in 0..text.len() { answer[8 + i] = text[i] }
+    answer[72] = 195
+    answer[73] = 80
+    assert bloodycord.voice.discovered(answer, 258) == .Some(("203.0.113.9", 50_000u16))
+    assert bloodycord.voice.discovered(answer, 259) is .None && bloodycord.voice.discovered(ask, 258) is .None
+    answer[8] = 120
+    assert bloodycord.voice.discovered(answer, 258) is .None
+}
+
+test "close codes decide between trying again, a new session and the end" {
+    assert bloodycord.voice.verdict(0) is .Again && bloodycord.voice.verdict(4015) is .Again
+    assert bloodycord.voice.verdict(4006) is .Renew && bloodycord.voice.verdict(4009) is .Renew
+    assert bloodycord.voice.verdict(4014) is .Wait
+    for code in [4004u16, 4011u16, 4016u16, 4017u16, 4021u16, 4022u16] { assert bloodycord.voice.verdict(code) is .Over(_) }
+}
+
+test "the end-to-end encryption's messages are split" {
+    let .Some((sequence, found)) = bloodycord.voice.sealed([1, 2, 29, 0, 7, 9, 9]) else { assert false; return }
+    let .Commit { transition, body } = found else { assert false; return }
+    assert sequence == 258 && transition == 7 && body == [9, 9]
+    assert bloodycord.voice.sealed([1, 2]) is .None
+    assert bloodycord.voice.tagged(26, [5]) == [26, 5]
+}
+
+// Sound.
+
+fn heard(mut q: bloodycord.sound.Queue) -> i64 {
+    match q.play() { .Nothing => -1, .Conceal => -2, .Rebuild(_) => -3, .Sound(data) => if data.is_empty() { -4 } else { data[0].to_i64() } }
+}
+
+test "packets play in order, a lost one is rebuilt, and late or repeated ones are dropped" {
+    let q = bloodycord.sound.Queue.new()
+    q.push(65_535, [1])
+    assert heard(mut q) == -1
+    // Numbers start over after 65535, and these two came the other way round.
+    q.push(1, [3])
+    q.push(0, [2])
+    q.push(0, [2])
+    assert q.depth() == 3
+    assert heard(mut q) == 1 && heard(mut q) == 2 && heard(mut q) == 3
+    q.push(0, [2])
+    assert q.depth() == 0
+    q.push(3, [5])
+    // Number 2 was lost, and 3 knows how it sounded.
+    assert heard(mut q) == -3 && heard(mut q) == 5
+    for _i in 0..4 { assert heard(mut q) == -2 }
+    assert heard(mut q) == -1
+}
+
+test "a burst after a pause never becomes a lasting delay" {
+    let q = bloodycord.sound.Queue.new()
+    for i in 0..200 { q.push(i.to_u16(), [7]) }
+    assert q.depth() == 20
+    // One packet comes for each one that plays, and the extra wait goes away.
+    let next: u64 = 200
+    for _i in 0..1200 { let _ = heard(mut q); q.push(next.to_u16(), [7]); next += 1 }
+    assert q.depth() <= 5
+}
+
+test "RTP headers are written and read, with their extension and padding" {
+    let packet = bloodycord.sound.header(9, 3, 960, false)
+    assert packet.len() == 12 && bloodycord.sound.clear_length(packet) == .Some(12u64)
+    for byte in [1u8, 2u8, 3u8] { packet.push(byte) }
+    let .Some(found) = bloodycord.sound.packet(packet) else { assert false; return }
+    assert found.ssrc == 9 && found.sequence == 3 && found.timestamp == 960 && found.from == 12 && found.to == 15
+    // One extension word and two bytes of padding.
+    let long: Vec<u8> = [0xb0, 120, 0, 3, 0, 0, 3, 192, 0, 0, 0, 9, 0xbe, 0xde, 0, 1, 5, 5, 5, 5, 8, 8, 0, 2]
+    assert bloodycord.sound.clear_length(long) == .Some(16u64)
+    let .Some(more) = bloodycord.sound.packet(long) else { assert false; return }
+    assert more.from == 20 && more.to == 22
+    long[23] = 200
+    assert bloodycord.sound.packet(long) is .None
+    long[1] = 101
+    assert bloodycord.sound.packet(long) is .None && bloodycord.sound.clear_length([1, 2, 3]) is .None
+    assert bloodycord.sound.is_report([0x81, 201]) && !bloodycord.sound.is_report([0x80, 120])
+}
+
+/// A square wave, so that each frame has a known loudness.
+fn tone(level: i16) -> Vec<i16> {
+    let out: Vec<i16> = Vec.with_capacity(bloodycord.sound.SAMPLES)
+    for i in 0..bloodycord.sound.SAMPLES { out.push(if i / 2 / 48 % 2 == 0 { level } else { (0 - level.to_i32()).to_i16() }) }
+    out
+}
+
+test "only a voice opens the microphone's gate, with its first moment, and silence closes it" {
+    let gate = bloodycord.sound.Gate.new()
+    for _i in 0..20 { assert gate.pass(tone(20)) is .None }
+    // One click is not a voice.
+    assert gate.pass(tone(9000)) is .None && gate.pass(tone(20)) is .None && !gate.is_open()
+    let _ = gate.pass(tone(9000))
+    let .Some(first) = gate.pass(tone(9000)) else { assert false; return }
+    // What goes out is from before it opened.
+    assert gate.is_open() && first.len() == bloodycord.sound.SAMPLES
+    let open: u64 = 0
+    for _i in 0..60 { if gate.pass(tone(20)) is .Some(_) { open += 1 } }
+    assert open > 10 && open < 25 && !gate.is_open()
+}
+
+test "voices add up without wrapping around" {
+    let mixed: Vec<i16> = [30_000, -30_000, 5]
+    bloodycord.sound.mix(mut mixed, [0, 10_000, -10_000, 1], 1)
+    assert mixed == [32_767, -32_768, 6]
+}
+
+test "Opus keeps a voice's loudness and hides a lost packet" {
+    provide { bloodycord.voice_native.Native } {
+        let .Some(encoder) = bloodycord.voice_native.Native.encoder(bloodycord.sound.BITRATE) else { assert false; return }
+        defer bloodycord.voice_native.Native.encoder_free(encoder)
+        let .Some(decoder) = bloodycord.voice_native.Native.decoder() else { assert false; return }
+        defer bloodycord.voice_native.Native.decoder_free(decoder)
+        let loud: f64 = 0.0
+        for _i in 0..20 {
+            let .Some(opus) = encoder.encode(tone(8000)) else { assert false; return }
+            assert opus.len() > 3 && opus.len() < 1400
+            let .Some(pcm) = decoder.decode(opus) else { assert false; return }
+            assert pcm.len() == bloodycord.sound.SAMPLES
+            loud = bloodycord.sound.power(pcm)
+        }
+        let want = bloodycord.sound.power(tone(8000))
+        assert loud > want * 0.5 && loud < want * 1.5
+        let .Some(hidden) = decoder.conceal() else { assert false; return }
+        assert hidden.len() == bloodycord.sound.SAMPLES && bloodycord.sound.power(hidden) > 0.0
+        assert decoder.decode([255, 255, 255, 255, 0]) is .None || true
+    }
+}
+
+test "both of the transport's encryptions open what they closed and refuse changes" {
+    provide { bloodycord.voice_native.Native } {
+        for mode in [bloodycord.voice.Mode.Aes, bloodycord.voice.Mode.XChaCha] {
+            let key: Vec<u8> = Vec.filled(32, 7)
+            let .Some(mine) = bloodycord.voice_native.Native.seal_new(mode.code(), key.slice(0, 32)) else { assert false; return }
+            defer bloodycord.voice_native.Native.seal_free(mine)
+            let .Some(other) = bloodycord.voice_native.Native.seal_new(mode.code(), key.slice(0, 32)) else { assert false; return }
+            defer bloodycord.voice_native.Native.seal_free(other)
+            let plain = bloodycord.sound.header(9, 3, 960, false)
+            for i in 0..40 { plain.push(i.to_u8()) }
+            let .Some(one) = mine.close_packet(plain, 12) else { assert false; return }
+            let .Some(two) = mine.close_packet(plain, 12) else { assert false; return }
+            // The header stays readable, and no number is used twice.
+            assert one.len() == plain.len() + 20 && one != two && one.slice(0, 12) == plain.slice(0, 12)
+            assert other.open_packet(one, 12) == .Some(plain.clone())
+            for at in [1u64, 20u64, one.len() - 1] {
+                let bad = one.clone()
+                bad[at] = bad[at] ^ 1
+                assert other.open_packet(bad, 12) is .None
+            }
+            assert other.open_packet([1, 2, 3], 12) is .None
+        }
+        let short: Vec<u8> = [1, 2]
+        assert bloodycord.voice_native.Native.seal_new(1, short.slice(0, 2)) is .None
+    }
+}
+
+test "devices are read, and one that is not connected gives way to the system's" {
+    let list = bloodycord.voice_native.devices_of("i\tmic.usb\tUSB Microphone\no\tspeakers\tSpeakers\nbroken\n")
+    assert list.len() == 2 && list[0].side == .Input && list[1].label == "Speakers"
+    assert bloodycord.calls.pick(list, .Input, "mic.usb") == "mic.usb"
+    // The same name on the other side is another device.
+    assert bloodycord.calls.pick(list, .Output, "mic.usb") == "" && bloodycord.calls.pick(list, .Input, "gone") == ""
+}

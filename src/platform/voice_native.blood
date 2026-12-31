@@ -1,0 +1,180 @@
+/// The native side of calls: libopus, libsodium and OpenSSL (`voice_media.c`), Discord's libdave (`voice_dave.c`)
+/// and PulseAudio (`voice_audio.c`). Only the task of a call uses these handles, and it closes each of them.
+namespace bloodycord.voice_native
+
+@derive(Copy)
+@repr(transparent)
+pub struct Encoder { priv raw: u64 }
+@derive(Copy)
+@repr(transparent)
+pub struct Decoder { priv raw: u64 }
+@derive(Copy)
+@repr(transparent)
+pub struct Seal { priv raw: u64 }
+@derive(Copy)
+@repr(transparent)
+pub struct Group { priv raw: u64 }
+@derive(Copy)
+@repr(transparent)
+pub struct Audio { priv raw: u64 }
+
+pub shareable extern service Native {
+    pub fn encoder(bitrate: i32) -> Option<Encoder> = "bloodycord_opus_encoder"
+    pub fn encoder_free(e: Encoder) = "bloodycord_opus_encoder_free"
+    priv fn encode(e: Encoder, pcm: [i16], mut out: [u8]) -> i32 = "bloodycord_opus_encode"
+    pub fn decoder() -> Option<Decoder> = "bloodycord_opus_decoder"
+    pub fn decoder_free(d: Decoder) = "bloodycord_opus_decoder_free"
+    priv fn decode(d: Decoder, data: [u8], mut pcm: [i16], rebuild: i32) -> i32 = "bloodycord_opus_decode"
+
+    pub fn seal_new(mode: i32, key: [u8]) -> Option<Seal> = "bloodycord_seal_new"
+    pub fn seal_free(s: Seal) = "bloodycord_seal_free"
+    priv fn seal_packet(s: Seal, data: [u8], clear: u64, mut out: [u8]) -> i32 = "bloodycord_seal_packet"
+    priv fn seal_open(s: Seal, data: [u8], clear: u64, mut out: [u8]) -> i32 = "bloodycord_seal_open"
+
+    /// The newest version of the end-to-end encryption that libdave speaks, or 0 without libdave.
+    pub fn dave_version() -> i32 = "bloodycord_dave_version"
+    pub fn dave_new(group: u64, me: u64) -> Option<Group> = "bloodycord_dave_new"
+    pub fn dave_free(g: Group) = "bloodycord_dave_free"
+    priv fn dave_start(g: Group, version: i32, mut out: [u8]) -> i32 = "bloodycord_dave_start"
+    pub fn dave_sender(g: Group, data: [u8]) = "bloodycord_dave_sender"
+    pub fn dave_person(g: Group, user: u64, here: i32) -> i32 = "bloodycord_dave_person"
+    priv fn dave_proposals(g: Group, data: [u8], mut out: [u8]) -> i32 = "bloodycord_dave_proposals"
+    pub fn dave_commit(g: Group, data: [u8]) -> i32 = "bloodycord_dave_commit"
+    pub fn dave_welcome(g: Group, data: [u8]) -> i32 = "bloodycord_dave_welcome"
+    pub fn dave_receive(g: Group, version: i32) = "bloodycord_dave_receive"
+    pub fn dave_send(g: Group, version: i32, ssrc: u32) -> i32 = "bloodycord_dave_send"
+    priv fn dave_encrypt(g: Group, ssrc: u32, data: [u8], mut out: [u8]) -> i32 = "bloodycord_dave_encrypt"
+    priv fn dave_decrypt(g: Group, user: u64, data: [u8], mut out: [u8]) -> i32 = "bloodycord_dave_decrypt"
+
+    pub fn audio_new() -> Option<Audio> = "bloodycord_audio_new"
+    pub fn audio_free(a: Audio) = "bloodycord_audio_free"
+    /// 0 while it connects, 1 when it is ready and 2 when there is no sound server.
+    pub fn audio_ready(a: Audio) -> i32 = "bloodycord_audio_ready"
+    priv fn audio_open(a: Audio, output: i32, name: [u8]) -> i32 = "bloodycord_audio_open"
+    priv fn audio_stop(a: Audio, output: i32) = "bloodycord_audio_stop"
+    priv fn audio_state(a: Audio, output: i32) -> i32 = "bloodycord_audio_state"
+    priv fn audio_read(a: Audio, mut out: [i16]) -> i32 = "bloodycord_audio_read"
+    priv fn audio_write(a: Audio, pcm: [i16]) = "bloodycord_audio_write"
+    pub fn audio_version(a: Audio) -> u32 = "bloodycord_audio_version"
+    priv fn audio_devices(a: Audio, mut out: [u8]) -> i32 = "bloodycord_audio_devices"
+}
+
+/// An answer of a native call that writes to `out`: its length, or nothing when it failed.
+fn kept(move out: Vec<u8>, written: i32) -> Option<Vec<u8>> {
+    if written < 0 { return .None }
+    out.truncate(written.to_u64())
+    .Some(out)
+}
+
+pub fn Encoder.encode(e: Encoder, pcm: Vec<i16>) -> Option<Vec<u8>> needs { Native } {
+    let out: Vec<u8> = Vec.filled(1400, 0)
+    let written = Native.encode(e, pcm.slice(0, pcm.len()), mut out.slice_mut(0, 1400))
+    kept(out, written)
+}
+
+/// The longest that one packet can hold: 120 ms.
+const LONGEST: u64 = bloodycord.sound.SAMPLES * 6
+
+/// The sound of a packet, for both channels.
+pub fn Decoder.decode(d: Decoder, data: Vec<u8>) -> Option<Vec<i16>> needs { Native } { heard(d, data, LONGEST, 0) }
+/// 20 ms that were lost, from the packet after them, or from nothing.
+pub fn Decoder.rebuild(d: Decoder, data: Vec<u8>) -> Option<Vec<i16>> needs { Native } { heard(d, data, bloodycord.sound.SAMPLES, 1) }
+pub fn Decoder.conceal(d: Decoder) -> Option<Vec<i16>> needs { Native } { heard(d, [], bloodycord.sound.SAMPLES, 0) }
+
+fn heard(d: Decoder, data: Vec<u8>, room: u64, rebuild: i32) -> Option<Vec<i16>> needs { Native } {
+    let out: Vec<i16> = Vec.filled(room, 0)
+    let count = Native.decode(d, data.slice(0, data.len()), mut out.slice_mut(0, room), rebuild)
+    if count <= 0 { return .None }
+    out.truncate(count.to_u64() * 2)
+    .Some(out)
+}
+
+pub fn Seal.close_packet(s: Seal, plain: Vec<u8>, clear: u64) -> Option<Vec<u8>> needs { Native } {
+    let room = plain.len() + 20
+    let out: Vec<u8> = Vec.filled(room, 0)
+    let written = Native.seal_packet(s, plain.slice(0, plain.len()), clear, mut out.slice_mut(0, room))
+    kept(out, written)
+}
+
+pub fn Seal.open_packet(s: Seal, data: Vec<u8>, clear: u64) -> Option<Vec<u8>> needs { Native } {
+    let room = data.len()
+    if room == 0 { return .None }
+    let out: Vec<u8> = Vec.filled(room, 0)
+    let written = Native.seal_open(s, data.slice(0, room), clear, mut out.slice_mut(0, room))
+    kept(out, written)
+}
+
+/// Key packages, commits and welcomes grow with the number of people.
+const LETTER: u64 = 262_144
+
+/// The key package of a new group.
+pub fn Group.start(g: Group, version: i32) -> Option<Vec<u8>> needs { Native } {
+    let out: Vec<u8> = Vec.filled(LETTER, 0)
+    let written = Native.dave_start(g, version, mut out.slice_mut(0, LETTER))
+    kept(out, written)
+}
+
+pub fn Group.proposals(g: Group, data: Vec<u8>) -> Option<Vec<u8>> needs { Native } {
+    let out: Vec<u8> = Vec.filled(LETTER, 0)
+    let written = Native.dave_proposals(g, data.slice(0, data.len()), mut out.slice_mut(0, LETTER))
+    let found = kept(out, written)
+    match move found { .Some(commit) if !commit.is_empty() => .Some(commit), _ => .None }
+}
+
+pub fn Group.encrypt(g: Group, ssrc: u32, data: Vec<u8>) -> Option<Vec<u8>> needs { Native } {
+    let room = data.len() + 256
+    let out: Vec<u8> = Vec.filled(room, 0)
+    let written = Native.dave_encrypt(g, ssrc, data.slice(0, data.len()), mut out.slice_mut(0, room))
+    kept(out, written)
+}
+
+pub fn Group.decrypt(g: Group, user: i64, data: Vec<u8>) -> Option<Vec<u8>> needs { Native } {
+    let room = data.len()
+    if room == 0 { return .None }
+    let out: Vec<u8> = Vec.filled(room, 0)
+    let written = Native.dave_decrypt(g, user.to_u64(), data.slice(0, room), mut out.slice_mut(0, room))
+    kept(out, written)
+}
+
+@derive(Copy, Eq, Show)
+pub enum Side { Input, Output }
+fn Side.code(s: Side) -> i32 { match s { .Input => 0, .Output => 1 } }
+
+@derive(Copy, Eq, Show)
+pub enum Stream { Off, Opening, Running, Lost }
+
+/// A microphone or speakers. `name` is the sound server's own, and `label` is for people.
+@derive(Eq, Show)
+pub struct Device { pub side: Side, pub name: str, pub label: str }
+
+/// No name means the system's default, also when the system changes it.
+pub fn Audio.open(a: Audio, side: Side, name: str) -> bool needs { Native } { Native.audio_open(a, side.code(), std.bytes.of_str(name)) == 0 }
+pub fn Audio.stop(a: Audio, side: Side) needs { Native } { Native.audio_stop(a, side.code()) }
+pub fn Audio.state(a: Audio, side: Side) -> Stream needs { Native } {
+    match Native.audio_state(a, side.code()) { 0 => .Off, 1 => .Opening, 2 => .Running, _ => .Lost }
+}
+
+/// The next 20 ms of the microphone, when they are all there.
+pub fn Audio.read(a: Audio) -> Option<Vec<i16>> needs { Native } {
+    let out: Vec<i16> = Vec.filled(bloodycord.sound.SAMPLES, 0)
+    if Native.audio_read(a, mut out.slice_mut(0, bloodycord.sound.SAMPLES)) == 1 { .Some(out) } else { .None }
+}
+
+pub fn Audio.write(a: Audio, pcm: Vec<i16>) needs { Native } { Native.audio_write(a, pcm.slice(0, pcm.len())) }
+
+pub fn Audio.devices(a: Audio) -> Vec<Device> needs { Native } {
+    let out: Vec<u8> = Vec.filled(65_536, 0)
+    let written = Native.audio_devices(a, mut out.slice_mut(0, 65_536))
+    let .Some(text) = kept(out, written) else { return [] }
+    devices_of(std.text.from_utf8_lossy(text.slice(0, text.len())))
+}
+
+pub fn devices_of(text: str) -> Vec<Device> {
+    let found: Vec<Device> = []
+    for line in text.split("\n") {
+        let parts = line.split("\t")
+        if parts.len() != 3 { continue }
+        found.push(Device { side: if parts[0] == "o" { .Output } else { .Input }, name: parts[1].clone(), label: parts[2].clone() })
+    }
+    found
+}

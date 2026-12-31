@@ -1,0 +1,500 @@
+/// The call on screen: its line at the bottom of the sidebar, the people under a voice channel, the stage with
+/// everyone, the call of a conversation, the one that rings and the question before leaving one for another.
+///
+/// Ported from Yapfast (yapfast-iced: call/dock.rs, call/dm.rs, call/stage/{mod,layout}.rs, sidebar/voice.rs;
+/// yapfast-iced-kit: tile.rs), GPL-3.0-or-later. See THIRD-PARTY-NOTICES.md.
+namespace bloodycord
+
+const DOCK_LEAD: f32 = 64.0
+const VOICE_PERSON_H: f32 = 30.0
+
+fn phase_color(s: AppState, t: Chrome) -> ui.Color { match s.call.phase { .Connected => t.success, .Off | .Failed => t.danger, _ => t.accent } }
+
+fn phase_text(s: AppState) -> str {
+    match s.call.phase {
+        .Off | .Failed => "Voice disconnected"
+        .Joining => "Joining voice..."
+        .Connected => if linked(s) { "Voice connected" } else { "Preview voice" }
+        .Reconnecting => "Reconnecting voice..."
+    }
+}
+
+/// Whether the sidebar has something to say about a call.
+fn dock_shown(s: AppState) -> bool { in_call(s) || s.call.phase == .Failed }
+
+/// The words under the state: why the call ended, or what is wrong with a device.
+fn dock_words(s: AppState) -> str { if !s.call.error.is_empty() { s.call.error.clone() } else { s.call.trouble.clone() } }
+
+/// How many lines they need.
+fn dock_lines(s: AppState) -> u64 { (std.text.char_count(dock_words(s)) + 37) / 38 }
+
+/// What the call's line takes from the bottom of the rail and the sidebar.
+fn dock_room(s: AppState) -> f32 {
+    if !dock_shown(s) { return 0.0 }
+    let room: f32 = 57.0
+    if dock_lines(s) > 0 && !(s.sidebar_folded && !s.sidebar_open) { room += 6.0 + dock_lines(s).to_f32() * 18.0 }
+    if in_call(s) { room } else { room + 38.0 }
+}
+
+/// How good the connection is, by the voice server's answers: under 250 ms, under 500 ms, or worse.
+pub fn signal_bars(ping: u64) -> u64 { if ping == 0 { 0 } else if ping > 500 { 2 } else if ping > 250 { 3 } else { 4 } }
+
+fn signal(ping: u64, t: Chrome, mut v: ui.View<Action>) {
+    let bars = signal_bars(ping)
+    let tone = if bars == 4 { t.success } else if bars == 3 { t.accent } else { t.danger }
+    let place = v.style(ui.Style { pad: ui.Insets { left: 3.0, top: 6.0, bottom: 4.0 } })
+    v.row("signal", ui.Box { w: .Fixed(24.0), h: .Fixed(24.0), style: place, align: .End, gap: 2.0 }) { mut v =>
+        let heights: [f32; 4] = [3.0, 6.0, 10.0, 14.0]
+        for i in 0..bars {
+            let style = surface(mut v, tone, 0.0, 1.5)
+            v.rect("bar-${i}", ui.Box { w: .Fixed(3.0), h: .Fixed(heights[i]), style })
+        }
+    }
+}
+
+/// The line above the account's bar, as wide as the rail and the sidebar together.
+fn voice_dock(s: AppState, t: Chrome, mut v: ui.View<Action>) {
+    let active = in_call(s)
+    let sliver = s.sidebar_folded && !s.sidebar_open
+    let width = bloodycord.tokens.RAIL_W + (if sliver { 34.0 } else { bloodycord.tokens.SIDEBAR_W })
+    let place = v.style(ui.Style { blocks_input: false, pad: ui.Insets { bottom: bloodycord.tokens.USER_PANEL_INSET + bloodycord.tokens.USER_PANEL_H } })
+    v.col("dock-place", ui.Box { w: .Fixed(width), h: .Fill, style: place, justify: .End }) { mut v =>
+        rule(mut v, "voice-rule", t)
+        let ground = v.style(ui.Style { overlay: true, bg: .Some(t.panel), pad: ui.Insets { top: 10.0, bottom: 8.0, right: 8.0 } })
+        v.col("voice-panel", ui.Box { h: .Fixed(dock_room(s) - 1.0), style: ground, gap: 6.0 }) { mut v =>
+            let tone = phase_color(s, t)
+            v.row("top", ui.Box { h: .Fixed(38.0), align: .Center }) { mut v =>
+                let inset = v.style(ui.Style { pad: ui.Insets { left: 24.0 } })
+                v.row("lead", ui.Box { w: .Fixed(DOCK_LEAD), h: .Fixed(38.0), style: inset, align: .Center }) { mut v =>
+                    if s.call.phase == .Connected && s.call.ping != 0 { signal(s.call.ping, t, mut v) } else { icon(mut v, "mark", .Volume, 24.0, tone) }
+                }
+                if sliver { v.space() } else {
+                    v.col("words", ui.Box { justify: .Center }) { mut v =>
+                        v.row("head", ui.Box { h: .Fixed(20.0), align: .Center, gap: 6.0 }) { mut v =>
+                            line_text(mut v, "state", phase_text(s), .Hug, tone, 15.0, FACE_BOLD, 20.0)
+                            if active { let clock = call_clock(s); if !clock.is_empty() { line_text(mut v, "clock", clock, .Hug, t.muted, 13.0, FACE_REGULAR, 18.0) } }
+                        }
+                        if active { dock_detail(s, t, mut v) }
+                    }
+                }
+                if active { dock_leave(mut v, t) }
+            }
+            if !sliver && dock_lines(s) > 0 { dock_note(mut v, "note", dock_words(s), dock_lines(s), if s.call.error.is_empty() { t.accent } else { t.ink }) }
+            if !active {
+                let inset = v.style(ui.Style { pad: ui.Insets { left: if sliver { 4.0 } else { 54.0 } } })
+                v.row("dismiss-line", ui.Box { h: .Fixed(32.0), style: inset }) { mut v => push_button(mut v, "dismiss", "Dismiss", .Ghost, .Hug, 32.0, .None, true, t, .Call(.Dismiss)) }
+            }
+        }
+    }
+}
+
+fn dock_detail(s: AppState, t: Chrome, mut v: ui.View<Action>) {
+    let how = if !linked(s) { "Sample" } else if s.call.secured { "End-to-end encrypted" } else { "Secure connection" }
+    let hot = v.hover_within(v.scope_id().child("detail"))
+    v.row("detail", ui.Box { h: .Fixed(18.0), align: .Center }) { mut v =>
+        v.on_click(.Call(.Show))
+        v.describe_label("Go to the call")
+        line_text(mut v, "text", clip_text(hide(s, "names", "${channel_name(s, s.call.place.channel)} · ${how}"), 38), .Fill, if hot { t.ink } else { t.muted }, 13.0, FACE_REGULAR, 18.0)
+    }
+}
+
+fn dock_leave(mut v: ui.View<Action>, t: Chrome) {
+    let hot = v.hover_within(v.scope_id().child("disconnect"))
+    let style = v.style(ui.Style { bg: .Some(ui.Color.clear()), hover_bg: .Some(t.danger.with_alpha(0.18)), radius: 6.0 })
+    v.row("disconnect", ui.Box { w: .Fixed(32.0), h: .Fixed(32.0), style, align: .Center, justify: .Center }) { mut v =>
+        v.on_click(.Call(.Leave))
+        v.describe_label("Leave voice")
+        icon(mut v, "icon", .Hangup, 18.0, if hot { t.danger } else { t.dim })
+    }
+}
+
+fn dock_note(mut v: ui.View<Action>, key: str, text: str, lines: u64, color: ui.Color) {
+    let inset = v.style(ui.Style { pad: ui.Insets { left: DOCK_LEAD }, clip_children: true })
+    v.row(key, ui.Box { h: .Fixed(lines.to_f32() * 18.0), style: inset }) { mut v => body_text(mut v, "text", text, color, 14.0, 18.0) }
+}
+
+// The people in a voice channel.
+
+fn talks(s: AppState, seat: bloodycord.voice.Seat) -> bool { !seat.muted && !seat.deafened && in_call_at(s, seat.channel) && s.call.speaking.contains(seat.user) }
+
+fn voice_channel_people(s: AppState, id: i64, t: Chrome, mut v: ui.View<Action>) {
+    for seat in seated(s, id) { voice_person(s, seat, t, mut v) }
+}
+
+/// The rest of the app draws this account under number 1, and the color without a picture comes from it.
+fn face_id(s: AppState, id: i64) -> i64 { if id == s.me { 1 } else { id } }
+
+/// The ring of someone who speaks goes around the picture, outside it.
+fn voice_face(s: AppState, seat: bloodycord.voice.Seat, name: str, size: f32, t: Chrome, mut v: ui.View<Action>) {
+    let speaks = talks(s, seat)
+    let room = size + 6.0
+    v.stack("face-room", ui.Box { w: .Fixed(room), h: .Fixed(room) }) { mut v =>
+        if speaks {
+            let ring = v.style(ui.Style { bg: .Some(ui.Color.clear()), border: .Some(t.success), border_w: 2.0, radius: room / 2.0 })
+            v.rect("ring", ui.Box { w: .Fixed(room), h: .Fixed(room), style: ring })
+        }
+        let inset = v.style(ui.Style { pad: ui.Insets.all(3.0), blocks_input: false })
+        v.row("face-place", ui.Box { w: .Fixed(room), h: .Fixed(room), style: inset }) { mut v =>
+            plain_avatar(s, mut v, "face", name, face_picture(s, person_avatar(s, seat.user), FACE_PX), size, "", ui.Color.clear(), t, face_id(s, seat.user))
+        }
+    }
+}
+
+fn voice_person(s: AppState, seat: bloodycord.voice.Seat, t: Chrome, mut v: ui.View<Action>) {
+    let id = seat.user
+    let own = id == s.me || (!linked(s) && id == 1)
+    let name = person_name(s, id)
+    let speaks = talks(s, seat)
+    // This account in the call from another device.
+    let elsewhere = own && !in_call_at(s, seat.channel)
+    let key = "voice-${seat.channel}-${id}"
+    let style = v.style(ui.Style { bg: .Some(ui.Color.clear()), hover_bg: .Some(t.row_hover), radius: 4.0, pad: ui.Insets { left: 1.0, right: 8.0 }, opacity: if elsewhere { 0.5 } else { 1.0 } })
+    let inset = v.style(ui.Style { pad: ui.Insets { left: 32.0 } })
+    let hot = v.hover_within(v.scope_id().child(key))
+    v.row(key, ui.Box { h: .Fixed(VOICE_PERSON_H), style: inset }) { mut v =>
+        v.row("row", ui.Box { h: .Fixed(VOICE_PERSON_H), style, align: .Center, gap: 5.0 }) { mut v =>
+            v.on_click(.Profile(id))
+            if !own { v.on_right_click(.People(.Menu(id))) }
+            v.describe_label("${name}${if elsewhere { ", connected on another client" } else if speaks { ", speaking" } else if seat.deafened || seat.server_deafened { ", deafened" } else if seat.muted || seat.server_muted { ", muted" } else { "" }}")
+            voice_face(s, seat, name, 22.0, t, mut v)
+            line_text(mut v, "name", clip_text(hide_row(s, "names", name, hot), 28), .Fill, if speaks { t.ink } else { t.dim }, 15.0, if speaks { FACE_BOLD } else { FACE_MEDIUM }, 20.0)
+            if !elsewhere { voice_marks(seat, 16.0, t, mut v) }
+        }
+    }
+}
+
+fn voice_marks(seat: bloodycord.voice.Seat, size: f32, t: Chrome, mut v: ui.View<Action>) {
+    if seat.server_muted || seat.suppressed { icon(mut v, "muted", .MicOff, size, t.danger) }
+    else if seat.muted || seat.deafened || seat.server_deafened { icon(mut v, "muted", .MicOff, size, t.muted) }
+    if seat.deafened || seat.server_deafened { icon(mut v, "deafened", .HeadphonesOff, size, if seat.server_deafened { t.danger } else { t.muted }) }
+}
+
+// The stage.
+
+const PERSON_GAP: f32 = 12.0
+const STAGE_INSET: f32 = 24.0
+const PERSON_ASPECT: f32 = 0.5625
+const PERSON_WIDEST: f32 = 420.0
+const PERSON_FITS: f32 = 120.0
+const STAGE_LINE_H: f32 = 35.0
+const STAGE_CONTROLS_H: f32 = 76.0
+const CALL_ROUND: f32 = 52.0
+
+/// How wide a tile can be in that many columns.
+fn fitted(count: u64, columns: u64, span: f32, height: f32) -> f32 {
+    let rows = ((count + columns - 1) / columns).to_f32()
+    let across = (span - (columns.to_f32() - 1.0) * PERSON_GAP) / columns.to_f32()
+    let down = (height - 2.0 * STAGE_INSET - (rows - 1.0) * PERSON_GAP) / rows / PERSON_ASPECT
+    std.num.min(PERSON_WIDEST, std.num.min(across, down))
+}
+
+/// How many columns and how wide each tile, so that a few people are as large as the room lets them.
+pub fn stage_tiles(count: u64, width: f32, height: f32) -> (u64, f32) {
+    if count == 0 { return (1u64, 0.0) }
+    let span = width - 2.0 * STAGE_INSET
+    if count <= 4 {
+        // Side by side wins unless stacking makes them a tenth larger.
+        let columns: u64 = 1
+        while columns < count && fitted(count, columns + 1, span, height) * 1.1 > fitted(count, columns, span, height) { columns += 1 }
+        return (columns, std.num.max(fitted(count, columns, span, height), 160.0))
+    }
+    let best: u64 = 1
+    for columns in 1..count + 1 { if fitted(count, columns, span, height) >= fitted(count, best, span, height) { best = columns } }
+    if fitted(count, best, span, height) >= PERSON_FITS { return (best, fitted(count, best, span, height)) }
+    let most = std.num.clamp(((span + PERSON_GAP) / (240.0 + PERSON_GAP)).to_u64(), 1u64, count)
+    (most, std.num.min(PERSON_WIDEST, (span - (most.to_f32() - 1.0) * PERSON_GAP) / most.to_f32()))
+}
+
+/// What the line over the stage says.
+fn stage_words(s: AppState, channel: i64, people: u64) -> (str, bool) {
+    if s.call.phase == .Joining { return ("Joining voice...", false) }
+    if s.call.phase == .Reconnecting { return ("Reconnecting voice...", false) }
+    if s.call.place.server == 0 && linked(s) {
+        let waiting: Vec<i64> = []
+        for id in s.call.ringing.lookup(channel) ?? [] { if id != s.me { waiting.push(id) } }
+        if !waiting.is_empty() { return (if covered(s, "names") { "Calling..." } else { "Calling ${name_list(s, waiting)}..." }, false) }
+        if people <= 1 { return ("Nobody else is in the call yet.", false) }
+        return ("The call stays connected while you browse other conversations.", true)
+    }
+    if people <= 1 { return ("You're here alone. Stay as long as you like; others can join later.", false) }
+    ("Voice stays connected while you browse other conversations.", true)
+}
+
+/// The call that this account is in: the line, everyone, and the controls.
+fn call_panel(s: AppState, channel: i64, width: f32, height: f32, t: Chrome, mut v: ui.View<Action>) {
+    let people = seated(s, channel)
+    v.col("call-panel", ui.Box { h: .Fill }) { mut v =>
+        let inset = v.style(ui.Style { pad: ui.Insets { top: 16.0, left: 16.0, right: 16.0 } })
+        v.row("line", ui.Box { h: .Fixed(STAGE_LINE_H), style: inset, align: .Center, justify: .Center, gap: 4.0 }) { mut v =>
+            let (words, hint) = stage_words(s, channel, people.len())
+            if !(hint && enabled(s, "hide_voice_hint")) {
+                line_text(mut v, "words", words, .Hug, t.muted, 14.0, FACE_REGULAR, 18.0)
+                if hint { icon_button(mut v, "close-hint", .Close, 14.0, "Don't show again", t, false, .Pref("hide_voice_hint", "1")) }
+            }
+        }
+        let room = std.num.max(height - STAGE_LINE_H - STAGE_CONTROLS_H, 60.0)
+        let (columns, tile) = stage_tiles(people.len(), width, room)
+        let rows = (people.len() + columns - 1) / columns
+        let tile_h = (tile * PERSON_ASPECT).round()
+        let grid = rows.to_f32() * tile_h + (rows.to_f32() - 1.0) * PERSON_GAP
+        v.scroll("stage", ui.Box { h: .Fill }) { mut v =>
+            v.col("grid", ui.Box { min_h: room, align: .Center, justify: .Center, gap: PERSON_GAP }) { mut v =>
+                if grid + 2.0 * STAGE_INSET > room { v.spacer("over", .Fill, .Fixed(STAGE_INSET - PERSON_GAP)) }
+                for row in 0..rows {
+                    v.row("row-${row}", ui.Box { w: .Fixed(columns.to_f32() * tile + (columns.to_f32() - 1.0) * PERSON_GAP), h: .Fixed(tile_h), gap: PERSON_GAP }) { mut v =>
+                        for i in row * columns..std.num.min((row + 1) * columns, people.len()) { stage_tile(s, people[i], tile, tile_h, t, mut v) }
+                    }
+                }
+                if grid + 2.0 * STAGE_INSET > room { v.spacer("under", .Fill, .Fixed(STAGE_INSET - PERSON_GAP)) }
+            }
+        }
+        call_controls(s, t, mut v)
+    }
+}
+
+fn stage_tile(s: AppState, seat: bloodycord.voice.Seat, w: f32, h: f32, t: Chrome, mut v: ui.View<Action>) {
+    let id = seat.user
+    let name = person_name(s, id)
+    let speaks = talks(s, seat)
+    let small = h < 200.0
+    let below: f32 = if small { 40.0 } else { 16.0 }
+    let side = std.num.min(h * 0.45, 80.0)
+    if small { side = std.num.max(std.num.min(side, h - below - 8.0), 16.0) }
+    side = side.round()
+    let ground = v.style(ui.Style { bg: .Some(t.raised), border: .Some(if speaks { t.success } else { ui.Color.clear() }), border_w: 3.0, radius: 12.0 })
+    v.stack("tile-${id}", ui.Box { w: .Fixed(w), h: .Fixed(h), style: ground }) { mut v =>
+        v.on_click(.Profile(id))
+        if id != s.me && linked(s) { v.on_right_click(.People(.Menu(id))) }
+        v.describe_label("${name}: ${seat_words(s, seat)}")
+        let inner = v.style(ui.Style { pad: ui.Insets { bottom: below }, blocks_input: false })
+        v.col("middle", ui.Box { w: .Fixed(w), h: .Fixed(h), style: inner, align: .Center, justify: .Center }) { mut v =>
+            plain_avatar(s, mut v, "face", name, face_picture(s, person_avatar(s, id), PROFILE_PX), side, "", t.raised, t, face_id(s, id))
+        }
+        let foot = v.style(ui.Style { pad: ui.Insets.all(10.0), blocks_input: false })
+        v.col("foot", ui.Box { w: .Fixed(w), h: .Fixed(h), style: foot, align: .Start, justify: .End }) { mut v =>
+            let glass = v.style(ui.Style { bg: .Some(ui.Color.from_rgb(0x000000, 0.65)), radius: 6.0, pad: ui.Insets.xy(8.0, 0.0), clip_children: true })
+            v.row("chip", ui.Box { w: .Hug, h: .Fixed(26.0), max_w: w - 20.0, style: glass, align: .Center, gap: 6.0 }) { mut v =>
+                if seat.server_muted || seat.suppressed || (seat.muted && !seat.deafened) { icon(mut v, "muted", .MicOff, 14.0, t.danger) }
+                if seat.deafened || seat.server_deafened { icon(mut v, "deafened", .HeadphonesOff, 14.0, t.danger) }
+                line_text(mut v, "name", clip_text(hide(s, "names", name), std.num.max((w / 11.0).to_u64(), 6u64)), .Hug, rgb(0xffffff), 14.0, FACE_BOLD, 18.0)
+            }
+        }
+    }
+}
+
+fn seat_words(s: AppState, seat: bloodycord.voice.Seat) -> str {
+    if seat.deafened || seat.server_deafened { "Deafened" }
+    else if seat.server_muted || seat.suppressed { "Speaking restricted" }
+    else if seat.muted { "Muted" }
+    else if talks(s, seat) { "Speaking" }
+    else { "Listening" }
+}
+
+fn call_controls(s: AppState, t: Chrome, mut v: ui.View<Action>) {
+    let blocked = silenced(s)
+    let mic_off = s.call.muted || s.call.deafened || blocked
+    let ready = s.call.phase == .Connected || s.call.phase == .Reconnecting
+    let alert = ui.Color.mix_srgb(t.base, t.danger, 0.18)
+    let inset = v.style(ui.Style { pad: ui.Insets { top: 8.0, bottom: 16.0, left: 16.0, right: 16.0 } })
+    v.row("controls", ui.Box { h: .Fixed(STAGE_CONTROLS_H), style: inset, align: .Center, justify: .Center, gap: 12.0 }) { mut v =>
+        round_button(mut v, "mute", if mic_off { .MicOff } else { .Mic }, CALL_ROUND, 22.0, if blocked { "Speaking is restricted in this channel" } else if mic_off { "Unmute" } else { "Mute" },
+            if mic_off { alert } else { t.raised }, t.button_hover, t.ink, ready && !blocked, .Call(.Mute))
+        round_button(mut v, "deafen", if s.call.deafened { .HeadphonesOff } else { .Headphones }, CALL_ROUND, 22.0, if s.call.deafened { "Undeafen" } else { "Deafen" },
+            if s.call.deafened { alert } else { t.raised }, t.button_hover, t.ink, ready, .Call(.Deafen))
+        let red = v.style(ui.Style { bg: .Some(t.danger), hover_bg: .Some(t.danger_hover), radius: CALL_ROUND / 2.0 })
+        v.row("leave", ui.Box { w: .Fixed(76.0), h: .Fixed(CALL_ROUND), style: red, align: .Center, justify: .Center }) { mut v =>
+            v.on_click(.Call(.Leave))
+            v.describe_label("Leave voice")
+            icon(mut v, "icon", .Hangup, 22.0, t.on_danger)
+        }
+    }
+}
+
+/// A voice channel's place: its call, or a way to join it.
+fn voice_stage(s: AppState, width: f32, height: f32, t: Chrome, mut v: ui.View<Action>) {
+    if in_call_at(s, s.channel) { call_panel(s, s.channel, width, height, t, mut v); return }
+    let locked = !may_connect(s, s.channel)
+    let panel = v.style(ui.Style { pad: ui.Insets.all(32.0) })
+    v.col("voice-stage", ui.Box { h: .Fill, style: panel, align: .Center, justify: .Center, gap: 14.0 }) { mut v =>
+        let disc = v.style(ui.Style { bg: .Some(t.raised), radius: 40.0 })
+        v.row("badge", ui.Box { w: .Fixed(80.0), h: .Fixed(80.0), style: disc, align: .Center, justify: .Center }) { mut v => icon(mut v, "mark", .Volume, 38.0, t.dim) }
+        line_text(mut v, "name", clip_text(channel_name(s, s.channel), 48), .Hug, t.ink, 26.0, FACE_BOLD, 34.0)
+        line_text(mut v, "about", join_words(s, locked), .Hug, t.dim, 15.0, FACE_REGULAR, 20.0)
+        v.spacer("space", .Fill, .Fixed(2.0))
+        push_button(mut v, "join", if in_call(s) { "Switch voice channel" } else { "Join voice" }, .Primary, .Hug, 40.0, .None, can_call(s, s.channel), t, .Call(.Join(s.channel)))
+    }
+}
+
+fn join_words(s: AppState, locked: bool) -> str {
+    if locked { return "Your roles on this Discord server don't let you join this channel." }
+    let join = if enabled(s, "muted") || enabled(s, "deafened") { "Join muted and hang out." } else { "Join and hang out." }
+    let here: Vec<i64> = []
+    for seat in seated(s, s.channel) { here.push(seat.user) }
+    if here.is_empty() || covered(s, "names") { return "${join} The channel stays here when empty." }
+    "${name_list(s, here)} ${if here.len() == 1 { "is" } else { "are" }} here. ${join}"
+}
+
+// The calls of conversations.
+
+/// How much of a conversation its call takes, or 0 when it has none.
+pub fn direct_call_room(s: AppState, height: f32) -> f32 {
+    if channel_kind(s, s.channel) != "dm" { return 0.0 }
+    if in_call_at(s, s.channel) {
+        let most = std.num.max(height - 120.0, 180.0)
+        return std.num.min(std.num.max(height * 0.8 / 1.8, 260.0), most)
+    }
+    if has_call(s, s.channel) { 210.0 } else { 0.0 }
+}
+
+fn direct_call(s: AppState, width: f32, room: f32, t: Chrome, mut v: ui.View<Action>) {
+    v.col("direct-call", ui.Box { h: .Fixed(room) }) { mut v =>
+        if in_call_at(s, s.channel) { call_panel(s, s.channel, width, room - 1.0, t, mut v) }
+        else { call_invite(s, t, mut v) }
+        rule(mut v, "call-rule", t)
+    }
+}
+
+/// Who is in a conversation's call, and a way to answer or to join.
+fn call_invite(s: AppState, t: Chrome, mut v: ui.View<Action>) {
+    let rings = rings_me(s, s.channel)
+    let people: Vec<i64> = []
+    for seat in seated(s, s.channel) { if seat.user != s.me { people.push(seat.user) } }
+    let words = if people.is_empty() || covered(s, "names") { if rings { "Incoming call." } else { "Call in progress." } }
+        else { "${name_list(s, people)} ${if people.len() == 1 { "is" } else { "are" }} ${if rings { "calling you." } else { "in the call." }}" }
+    v.col("invite", ui.Box { h: .Fill, align: .Center, justify: .Center, gap: 12.0 }) { mut v =>
+        if people.is_empty() { people.push(caller(s, s.channel)) }
+        v.row("faces", ui.Box { w: .Hug, h: .Fixed(56.0), gap: 8.0 }) { mut v =>
+            for id in people { plain_avatar(s, mut v, "face-${id}", person_name(s, id), face_picture(s, person_avatar(s, id), PROFILE_PX), 56.0, "", t.base, t, id) }
+        }
+        line_text(mut v, "words", words, .Hug, t.dim, 15.0, FACE_REGULAR, 20.0)
+        answer_buttons(s, s.channel, rings, 16.0, t, mut v)
+    }
+}
+
+fn answer_buttons(s: AppState, channel: i64, rings: bool, gap: f32, t: Chrome, mut v: ui.View<Action>) {
+    v.row("answers", ui.Box { w: .Hug, h: .Hug, gap }) { mut v =>
+        if rings { call_button(mut v, "decline", .Hangup, "Decline", t.danger, true, t, .Call(.Decline(channel))) }
+        call_button(mut v, "accept", .Phone, if rings { "Accept" } else { "Join the call" }, t.success, can_call(s, channel), t, .Call(.Accept(channel)))
+    }
+}
+
+/// A pill with its word under it.
+fn call_button(mut v: ui.View<Action>, key: str, which: Icon, name: str, fill: ui.Color, usable: bool, t: Chrome, move action: Action) {
+    let faded = v.style(ui.Style { opacity: if usable { 1.0 } else { 0.5 } })
+    v.col(key, ui.Box { w: .Hug, h: .Hug, style: faded, align: .Center, gap: 6.0 }) { mut v =>
+        let style = v.style(ui.Style { bg: .Some(fill), hover_bg: .Some(ui.Color.mix_srgb(rgb(0x000000), fill, 0.85)), radius: 24.0 })
+        v.row("pill", ui.Box { w: .Fixed(64.0), h: .Fixed(48.0), style, align: .Center, justify: .Center }) { mut v =>
+            if usable { v.on_click(move action) }
+            v.describe_label(name)
+            icon(mut v, "icon", which, 22.0, rgb(0xffffff))
+        }
+        line_text(mut v, "name", name, .Hug, t.dim, 13.0, FACE_REGULAR, 18.0)
+    }
+}
+
+/// How bright the ring around a caller is, which pulses once a second.
+pub fn pulse(ms: u64) -> f32 {
+    let turn = (ms % 1000).to_f32() / 1000.0
+    // A triangle is close enough to the sine at this size.
+    let wave = if turn < 0.25 { turn * 4.0 } else if turn < 0.75 { 2.0 - turn * 4.0 } else { turn * 4.0 - 4.0 }
+    0.45 + 0.4 * wave
+}
+
+/// A call that rings in a conversation that is not on screen. The open one answers in its own place.
+fn incoming_card(s: AppState, t: Chrome, mut v: ui.View<Action>) {
+    let channel = incoming(s)
+    if channel == 0 || (channel == s.channel && s.panel == .Chat) { return }
+    let who = caller(s, channel)
+    let name = person_name(s, who)
+    let layer = v.style(ui.Style { overlay: true, blocks_input: false, pad: ui.Insets { top: 64.0 } })
+    v.col("incoming-layer", ui.Box { h: .Fill, style: layer, align: .Center }) { mut v =>
+        let card = dialog_style(mut v, t)
+        v.col("incoming", ui.Box { w: .Fixed(300.0), h: .Hug, style: card, align: .Center, gap: 10.0 }) { mut v =>
+            let ring = v.style(ui.Style { bg: .Some(ui.Color.clear()), border: .Some(t.success.with_alpha(if t.motion { pulse(s.now_ms) } else { 0.85 })), border_w: 3.0, radius: 46.0 })
+            v.row("ring", ui.Box { w: .Fixed(92.0), h: .Fixed(92.0), style: ring, align: .Center, justify: .Center }) { mut v =>
+                plain_avatar(s, mut v, "face", name, face_picture(s, person_avatar(s, who), PROFILE_PX), 72.0, "", t.raised, t, who)
+            }
+            line_text(mut v, "name", clip_text(hide(s, "names", name), 32), .Hug, t.ink, 18.0, FACE_BOLD, 24.0)
+            line_text(mut v, "words", "Incoming call", .Hug, t.dim, 15.0, FACE_REGULAR, 20.0)
+            v.spacer("space", .Fill, .Fixed(0.0))
+            answer_buttons(s, channel, true, 20.0, t, mut v)
+        }
+    }
+}
+
+/// Leaving a call for another one asks first.
+fn switch_dialog(s: AppState, t: Chrome, mut v: ui.View<Action>) {
+    if s.call.wanted == 0 || !in_call(s) { return }
+    let muted = if enabled(s, "muted") || enabled(s, "deafened") { " You'll join muted." } else { "" }
+    let words = hide(s, "names", "You're already in ${channel_name(s, s.call.place.channel)}. Leave it and join ${channel_name(s, s.call.wanted)}?${muted}")
+    let layer = v.style(ui.Style { overlay: true })
+    v.stack("switch-layer", ui.Box { h: .Fill, style: layer }) { mut v =>
+        v.key(.Escape, ui.Mods {}, .Call(.Switch(false)))
+        v.key(.Enter, ui.Mods {}, .Call(.Switch(true)))
+        backdrop(mut v, 0.6, .Call(.Switch(false)))
+        let place = v.style(ui.Style { blocks_input: false })
+        v.col("switch-place", ui.Box { h: .Fill, style: place, align: .Center, justify: .Center }) { mut v =>
+            let card = dialog_style(mut v, t)
+            v.col("switch", ui.Box { w: .Fixed(std.num.min(420.0, v.vp().w - 48.0)), h: .Hug, style: card, gap: 18.0 }) { mut v =>
+                v.row("ask", ui.Box { h: .Hug, gap: 14.0 }) { mut v =>
+                    let disc = v.style(ui.Style { bg: .Some(t.mention_bg), radius: 20.0 })
+                    v.row("badge", ui.Box { w: .Fixed(40.0), h: .Fixed(40.0), style: disc, align: .Center, justify: .Center }) { mut v => icon(mut v, "mark", .Volume, 20.0, t.accent) }
+                    v.col("words", ui.Box { h: .Hug, gap: 6.0 }) { mut v =>
+                        line_text(mut v, "title", "Switch voice channel?", .Fill, t.ink, 18.0, FACE_BOLD, 24.0)
+                        body_text(mut v, "text", words, t.dim, 15.0, 20.0)
+                    }
+                }
+                v.row("buttons", ui.Box { h: .Hug, justify: .End, gap: 8.0 }) { mut v =>
+                    push_button(mut v, "cancel", "Cancel", .Ghost, .Hug, 40.0, .None, true, t, .Call(.Switch(false)))
+                    push_button(mut v, "go", "Switch channel", .Primary, .Hug, 40.0, .None, true, t, .Call(.Switch(true)))
+                }
+            }
+        }
+    }
+}
+
+// The device menus.
+
+/// The devices of one side as rows: what to save, and what people read. The system's own comes first,
+/// and a chosen one that is not connected last.
+pub fn device_rows(s: AppState, input: bool) -> Vec<(str, str, bool)> {
+    let out: Vec<(str, str, bool)> = [("", "System default", true)]
+    let chosen = preference(s, if input { "voice_input" } else { "voice_output" }, "")
+    let here = chosen.is_empty()
+    for device in s.call.devices {
+        if (device.side == bloodycord.voice_native.Side.Input) != input { continue }
+        out.push((device.name.clone(), device.label.clone(), true))
+        if device.name == chosen { here = true }
+    }
+    if !here { out.push((chosen, "${preference(s, if input { "voice_input_name" } else { "voice_output_name" }, "Chosen device")} (not connected)", false)) }
+    out
+}
+
+/// The name of the device in use.
+pub fn device_now(s: AppState, input: bool) -> str {
+    let chosen = preference(s, if input { "voice_input" } else { "voice_output" }, "")
+    for (id, name, _here) in device_rows(s, input) { if id == chosen { return name.clone() } }
+    "System default"
+}
+
+/// Echo cancellation and noise suppression don't exist here, and the menu of the microphone says so.
+pub const NO_PROCESSING: str = "Bloodycord doesn't cancel echo or suppress noise yet. Use headphones."
+
+fn device_list(s: AppState, input: bool, t: Chrome, mut v: ui.View<Action>) {
+    let chosen = preference(s, if input { "voice_input" } else { "voice_output" }, "")
+    let rows = device_rows(s, input)
+    v.scroll("devices", ui.Box { h: .Fixed(std.num.min(rows.len(), 5u64).to_f32() * 34.0 + 4.0) }) { mut v =>
+        v.col("rows", ui.Box { gap: 2.0 }) { mut v =>
+            for i in 0..rows.len() {
+                let (id, name, here) = rows[i]
+                let style = list_row_style(mut v, t, false)
+                v.row("device-${i}", ui.Box { h: .Fixed(32.0), style, align: .Center, gap: 8.0 }) { mut v =>
+                    if here { v.on_click(.Call(if input { .Input(name.clone(), id.clone()) } else { .Output(name.clone(), id.clone()) })) }
+                    v.describe_label("${name}${if id == chosen { ", in use" } else { "" }}")
+                    line_text(mut v, "name", clip_text(name, 34), .Fill, if here { t.ink } else { t.muted }, 14.0, FACE_MEDIUM, 18.0)
+                    if id == chosen { icon(mut v, "mark", .Check, 16.0, t.accent) }
+                }
+            }
+        }
+    }
+}

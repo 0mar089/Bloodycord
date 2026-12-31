@@ -1,0 +1,192 @@
+/// The sound of a call as numbers, without any I/O: RTP packets, the wait for late ones, the voice gate and the mix.
+///
+/// Ported from Yapfast: crates/yapfast-discord/src/rtp.rs, call_connection.rs and
+/// crates/yapfast-core/src/discord_audio.rs.
+namespace bloodycord.sound
+
+/// 20 ms at 48 kHz, for each channel, and for both.
+pub const FRAME: u64 = 960
+pub const SAMPLES: u64 = 1920
+pub const TICK_NS: u64 = 20_000_000
+pub const BITRATE: i32 = 128_000
+const OPUS: u8 = 120
+
+pub fn silence() -> Vec<u8> { [248, 255, 254] }
+/// Discord's apps send this many silent frames when somebody stops talking.
+pub const SILENT_FRAMES: u64 = 5
+
+pub fn header(ssrc: u32, sequence: u16, timestamp: u32, first: bool) -> Vec<u8> {
+    let out: Vec<u8> = [128, if first { OPUS | 128 } else { OPUS }]
+    bloodycord.voice.push_big(mut out, sequence.to_u64(), 2)
+    bloodycord.voice.push_big(mut out, timestamp.to_u64(), 4)
+    bloodycord.voice.push_big(mut out, ssrc.to_u64(), 4)
+    out
+}
+
+/// Reports about the sound travel on the same socket.
+pub fn is_report(packet: Vec<u8>) -> bool { packet.len() >= 2 && packet[1] >= 192 && packet[1] <= 223 }
+
+/// How much of a packet is not encrypted: the header, its sources, and the start of its extension.
+pub fn clear_length(packet: Vec<u8>) -> Option<u64> {
+    if packet.len() < 12 || packet[0] >> 6 != 2 { return .None }
+    let clear: u64 = 12 + (packet[0] & 15).to_u64() * 4 + (if (packet[0] & 16) != 0 { 4 } else { 0 })
+    if packet.len() < clear { .None } else { .Some(clear) }
+}
+
+@derive(Eq, Show)
+pub struct Packet { pub ssrc: u32, pub sequence: u16, pub timestamp: u32, pub from: u64, pub to: u64 }
+
+/// Where the sound is in a packet that was already decrypted. Other kinds of packets have none.
+pub fn packet(plain: Vec<u8>) -> Option<Packet> {
+    let .Some(clear) = clear_length(plain) else { return .None }
+    if (plain[1] & 127) != OPUS { return .None }
+    let from = clear
+    if (plain[0] & 16) != 0 { from += bloodycord.voice.big(plain, clear - 2, 2) * 4 }
+    let to = plain.len()
+    if (plain[0] & 32) != 0 {
+        if to == 0 || plain[to - 1].to_u64() > to { return .None }
+        to -= plain[to - 1].to_u64()
+    }
+    if from > to { return .None }
+    .Some(Packet {
+        ssrc: bloodycord.voice.big(plain, 8, 4).to_u32(), sequence: bloodycord.voice.big(plain, 2, 2).to_u16(),
+        timestamp: bloodycord.voice.big(plain, 4, 4).to_u32(), from, to,
+    })
+}
+
+/// Sound starts once this many packets wait: 60 ms.
+const START: u64 = 3
+/// At most 400 ms wait. The oldest go first, so a pause of the network never becomes a lasting delay.
+const MOST: u64 = 20
+/// After this many missing packets the person stopped.
+const GONE: u64 = 5
+
+struct Waiting { sequence: u16, sound: Vec<u8> }
+
+/// One person's packets in order.
+pub struct Queue {
+    priv waiting: Vec<Waiting> = [],
+    /// The number to play next, while something plays.
+    priv next: Option<u16> = .None,
+    priv missing: u64 = 0,
+    /// The fewest that waited in the last second, to notice a delay that nobody needs.
+    priv fewest: u64 = MOST,
+    priv counted: u64 = 0,
+    pub concealed: u64 = 0,
+}
+
+pub enum Play {
+    Nothing,
+    Sound(Vec<u8>),
+    /// The missing packet, from what the one after it says about it.
+    Rebuild(Vec<u8>),
+    /// Goes on from what played last.
+    Conceal,
+}
+
+fn earlier(a: u16, b: u16) -> bool { a != b && ((b.to_u64() + 65_536 - a.to_u64()) & 65_535) < 32_768 }
+pub fn following(n: u16) -> u16 { ((n.to_u64() + 1) & 65_535).to_u16() }
+
+pub fn Queue.new() -> Queue { Queue {} }
+pub fn Queue.depth(q: Queue) -> u64 { q.waiting.len() }
+
+fn Queue.first(mut q: Queue) -> Vec<u8> {
+    let taken = q.waiting.remove(0) catch { _ => return [] }
+    taken.sound
+}
+
+pub fn Queue.push(mut q: Queue, sequence: u16, move sound: Vec<u8>) {
+    if q.next is .Some(next) { if earlier(sequence, next) { return } }
+    let at = q.waiting.len()
+    while at > 0 && earlier(sequence, q.waiting[at - 1].sequence) { at -= 1 }
+    if at > 0 && q.waiting[at - 1].sequence == sequence { return }
+    q.waiting.insert(at, Waiting { sequence, sound }) catch { _ => return }
+    while q.waiting.len() > MOST {
+        let _ = q.first()
+        if q.next is .Some(_) { q.next = .Some(q.waiting[0].sequence) }
+    }
+}
+
+/// The next 20 ms.
+pub fn Queue.play(mut q: Queue) -> Play {
+    let .Some(next) = q.next else {
+        if q.waiting.len() < START { return .Nothing }
+        q.next = .Some(following(q.waiting[0].sequence))
+        return .Sound(q.first())
+    }
+    if !q.waiting.is_empty() && q.waiting[0].sequence == next {
+        q.missing = 0
+        q.next = .Some(following(next))
+        let sound = q.first()
+        q.fewest = std.num.min(q.fewest, q.waiting.len())
+        q.counted += 1
+        if q.counted == 50 {
+            // More than the start's wait for a whole second: one frame goes, and the delay shrinks.
+            if q.fewest >= START && q.waiting[0].sequence == following(next) {
+                q.next = .Some(following(following(next)))
+                sound = q.first()
+            }
+            q.counted = 0
+            q.fewest = MOST
+        }
+        return .Sound(sound)
+    }
+    q.missing += 1
+    if q.missing >= GONE {
+        q.next = .None
+        q.missing = 0
+        q.counted = 0
+        q.fewest = MOST
+        return .Nothing
+    }
+    q.concealed += 1
+    // With nothing after it, the packet is late rather than lost, so it still plays next.
+    if q.waiting.is_empty() { return .Conceal }
+    q.next = .Some(following(next))
+    if q.waiting[0].sequence == following(next) { .Rebuild(q.waiting[0].sound.clone()) } else { .Conceal }
+}
+
+/// The mean square of a frame, where 1 is as loud as it gets.
+pub fn power(pcm: Vec<i16>) -> f64 {
+    if pcm.is_empty() { return 0.0 }
+    let sum: f64 = 0.0
+    for sample in pcm { let x = sample.to_f64() / 32_768.0; sum += x * x }
+    sum / pcm.len().to_f64()
+}
+
+/// -50 dBFS: quieter sound is the room, not a voice.
+const OPEN_POWER: f64 = 0.000_01
+/// Frames that must be loud before the gate opens, so that a click doesn't open it.
+const OPEN_AFTER: u64 = 2
+/// Stays open for 400 ms after the last loud frame.
+const HOLD: u64 = 20
+/// Sent from before it opened, because words start quietly.
+const BEFORE: u64 = 4
+
+/// Only lets the microphone through while somebody talks.
+pub struct Gate { priv loud: u64 = 0, priv hold: u64 = 0, priv kept: Vec<Vec<i16>> = [] }
+
+pub fn Gate.new() -> Gate { Gate {} }
+pub fn Gate.is_open(g: Gate) -> bool { g.hold > 0 }
+
+/// Takes a frame of the microphone and gives the ones to send, a little later than they came.
+/// An empty answer is silence.
+pub fn Gate.pass(mut g: Gate, move pcm: Vec<i16>) -> Option<Vec<i16>> {
+    if power(pcm) >= OPEN_POWER { g.loud += 1 } else { g.loud = 0 }
+    if g.loud >= OPEN_AFTER { g.hold = HOLD } else if g.hold > 0 { g.hold -= 1 }
+    g.kept.push(pcm)
+    if g.kept.len() <= BEFORE { return .None }
+    let first = g.kept.remove(0) catch { _ => return .None }
+    if g.hold > 0 { .Some(first) } else { .None }
+}
+
+/// Adds a voice to the mix without wrapping around.
+pub fn mix(mut into: Vec<i16>, voice: Vec<i16>, from: u64) {
+    for i in 0..into.len() {
+        if from + i >= voice.len() { break }
+        into[i] = std.num.clamp(into[i].to_i32() + voice[from + i].to_i32(), -32_768i32, 32_767i32).to_i16()
+    }
+}
+
+/// Loud enough to light somebody's picture.
+pub fn is_loud(pcm: Vec<i16>) -> bool { power(pcm) >= OPEN_POWER }

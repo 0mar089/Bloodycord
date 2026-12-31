@@ -17,6 +17,7 @@ pub fn shell(s: AppState, mut v: ui.View<Action>) {
                 chat(s, t, mut v)
             }
         }
+        if dock_shown(s) { voice_dock(s, t, mut v) }
         account_card(s, t, mut v)
         if s.picker != .Closed && s.channel != 0 && !s.note_open { picker_popout(s, t, mut v) }
         if s.panel == .Profile { profile_popout(s, t, mut v) }
@@ -31,6 +32,8 @@ pub fn shell(s: AppState, mut v: ui.View<Action>) {
         title_bar(s, t, mut v)
         if s.viewing is .Some(_) { picture_viewer(s, t, mut v) }
         if !s.leaving.is_empty() { leaving_dialog(s, t, mut v) }
+        incoming_card(s, t, mut v)
+        switch_dialog(s, t, mut v)
         if !s.info.is_empty() { toast(s, t, mut v) }
         if !s.tip.is_empty() { rail_tip(s, t, mut v) }
     }
@@ -112,8 +115,7 @@ fn sidebar(s: AppState, t: Chrome, mut v: ui.View<Action>) {
                 v.spacer("bottom", .Fill, .Fixed(8.0))
             }
         }
-        if s.voice != 0 { voice_panel(s, t, mut v) }
-        v.spacer("account-room", .Fill, .Fixed(ACCOUNT_ROOM))
+        v.spacer("account-room", .Fill, .Fixed(ACCOUNT_ROOM + dock_room(s)))
     }
 }
 
@@ -210,7 +212,7 @@ fn channel_button(s: AppState, channel: bloodycord.models.CachedChannel, t: Chro
     let tone = channel_tone(s, id)
     if channel.server_id < 0 { direct_row(s, channel, tone, t, mut v) }
     else {
-        sidebar_item(mut v, "channel-${id}", channel_icon(s, id, kind), channel.name, t, tone, true, channel_mentions(s, id), .Channel(id))
+        sidebar_item(mut v, "channel-${id}", channel_icon(s, id, kind), channel.name, t, tone, true, channel_mentions(s, id), if kind == "voice" { .Call(.Enter(id)) } else { .Channel(id) })
     }
     v.on_right_click(.ChannelSettings(id))
     v.on_input_masked(ui.InputMask.of(.Down), |move ev| {
@@ -313,6 +315,7 @@ fn direct_row(s: AppState, channel: bloodycord.models.CachedChannel, tone: Tone,
                     else { let note = hide_row(s, cover, direct_note(s, id), hot); if !note.is_empty() { note_line(s, mut v, "note", note, 38, t.muted, 12.0, 15.0) } }
                 }
             }
+            if has_call(s, id) || in_call_at(s, id) { icon(mut v, "call", .Phone, 16.0, t.success) }
             if channel_mentions(s, id) > 0 { count_badge(mut v, "mentions", channel_mentions(s, id), t) }
         }
     }
@@ -331,34 +334,6 @@ fn group_faces(s: AppState, people: [i64], ring: ui.Color, t: Chrome, mut v: ui.
             }
         }
     }
-}
-
-fn voice_panel(s: AppState, t: Chrome, mut v: ui.View<Action>) {
-    let style = v.style(ui.Style { bg: .Some(t.user_panel), pad: ui.Insets.xy(8.0, 0.0) })
-    v.row("voice-panel", ui.Box { h: .Fixed(48.0), style, align: .Center }) { mut v =>
-        v.col("voice-text", ui.Box {}) { mut v =>
-            line_text(mut v, "voice-live", "Voice Connected", .Fill, rgb(bloodycord.tokens.ONLINE), 14.0, FACE_SEMIBOLD, 18.0)
-            line_text(mut v, "voice-room", "${channel_name(s, s.voice)} · simulated", .Fill, t.dim, 12.0, FACE_REGULAR, 16.0)
-        }
-        icon_button(mut v, "disconnect", .Hangup, 20.0, "Disconnect", t, false, .Voice(0))
-    }
-    rule(mut v, "voice-rule", t)
-}
-
-fn voice_channel_people(s: AppState, id: i64, t: Chrome, mut v: ui.View<Action>) {
-    if linked(s) || channel_name(s, id) != "voice" { return }
-    let people: Vec<i64> = [100, 101]
-    if s.voice == id { people.push(1) }
-    for i in 0..std.num.min(people.len(), 5u64) {
-        let person = people[i]
-        let name = hide(s, "names", person_name(s, person))
-        let style = v.style(ui.Style { bg: .Some(ui.Color.clear()), hover_bg: .Some(t.row_hover), radius: 4.0, pad: ui.Insets { left: 36.0, right: 8.0 } })
-        v.row("voice-${id}-${person}", ui.Box { h: .Fixed(32.0), style, align: .Center, gap: 8.0 }) { mut v =>
-            avatar(s, mut v, "voice-face", name, 24.0, t, person)
-            line_text(mut v, "voice-name", name, .Fill, t.channel_read, 14.0, FACE_MEDIUM, 18.0)
-        }
-    }
-    if people.len() > 5 { caption(mut v, "voice-more-${id}", "+${people.len() - 5} more", t) }
 }
 
 fn list_row_style(mut v: ui.View<Action>, t: Chrome, active: bool) -> ui.StyleId { row_style(mut v, t, active, 8.0) }

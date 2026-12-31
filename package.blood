@@ -19,13 +19,15 @@ Package {
             "bloodycord_frame_*", "bloodycord_desk_*", "bloodycord_font_path", "bloodycord_utc_offset", "bloodycord_emoji_length",
             "bloodycord_image_decode", "bloodycord_image_emoji", "bloodycord_image_take",
             "bloodycord_motion_open", "bloodycord_motion_next", "bloodycord_motion_close", "bloodycord_motion_rewind",
+            "bloodycord_opus_*", "bloodycord_seal_*", "bloodycord_dave_*", "bloodycord_audio_*",
         ]
         common: Link {
             c_sources: ["src/platform/native/session_crypto.c", "src/platform/native/window_frame.c", "src/platform/native/desktop_bus.c",
-                "src/platform/native/assets.c", "src/platform/native/image.c"]
+                "src/platform/native/assets.c", "src/platform/native/image.c",
+                "src/platform/native/voice_media.c", "src/platform/native/voice_dave.c", "src/platform/native/voice_audio.c"]
             c_flags: ["-std=c11", "-D_GNU_SOURCE", "-Wall", "-Wextra", "-O2"]
         }
-        linux: Link { libs: ["crypto", "png", "jpeg", "webp", "webpdemux", "m", "optional=wayland-client"] }
+        linux: Link { libs: ["crypto", "png", "jpeg", "webp", "webpdemux", "m", "opus", "sodium", "pulse", "optional=wayland-client"] }
     }
     grants: [
         Grant { source: .Blood, via: ["http", "schedule"], caps: [.Clock] }

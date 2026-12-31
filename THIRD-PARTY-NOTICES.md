@@ -40,6 +40,13 @@ Bloodycord ports parts of its interface from Rust to Blood, starting from commit
 | `src/ui/chat.blood` (header, start of a conversation, dividers) | `crates/yapfast-iced/src/{header,timeline/*}.rs` |
 | `src/ui/composer.blood` (the row and its buttons) | `crates/yapfast-iced/src/composer.rs` |
 | `src/ui/components/text_area.blood` (behaviour and measures) | `crates/yapfast-iced-kit/src/field.rs` |
+| `src/ui/call.blood` | `crates/yapfast-iced/src/call/{dock,dm}.rs`, `call/stage/{mod,layout}.rs`, `call/popups/device.rs`, `sidebar/voice.rs`, `crates/yapfast-iced-kit/src/tile.rs` |
+| `src/app/calls.blood` | `crates/yapfast-core/src/application/calls.rs`, `crates/yapfast-core/src/discord_voice.rs` |
+| `src/core/voice.blood`, `src/platform/calls.blood` | `crates/yapfast-discord/src/{voice_connection,call_connection,dave}.rs`, `crates/yapfast-discord/src/service/voice_join.rs` |
+| `src/core/sound.blood` | `crates/yapfast-discord/src/{rtp,call_connection}.rs`, `crates/yapfast-core/src/discord_audio.rs` |
+| `src/core/seats.blood` | `crates/yapfast-discord/src/ready.rs`, `crates/yapfast-discord/src/service/tracker.rs` |
+
+The files about calls come from commit `e737dc7f25b36c34859d53de2b3e7563ae6c0cd8`.
 
 ## Other components
 
@@ -56,6 +63,8 @@ Bloodycord ports parts of its interface from Rust to Blood, starting from commit
 - The emoji names in `src/ui/emoji_data.blood` come from [Emojibase](https://github.com/milesj/emojibase), as shipped with GTK. License: MIT, in `packaging/licenses/Emojibase-MIT.txt`.
 - [rlottie](https://github.com/Samsung/rlottie) draws Lottie stickers. The program opens it at run time when it is present. The packages include Ubuntu's unmodified build. License: LGPL 2.1 or later, with parts under the FreeType, MIT, BSD and MPL 1.1 licenses. The full text travels in the packages.
 - [FFmpeg](https://ffmpeg.org) 6.1.7 plays the videos of GIF links, also opened at run time. The packages include an unmodified build with only the MP4 reader and the H.264 decoder, made by `scripts/motion-libs.sh`. License: LGPL 2.1 or later. H.264 may be covered by patents in some countries.
+- [libdave](https://github.com/discord/libdave), Discord's end-to-end encryption for calls, is opened at run time. `scripts/build-libdave.sh` builds it, unmodified, from a fixed commit, with [mlspp](https://github.com/cisco/mlspp) and [nlohmann/json](https://github.com/nlohmann/json) inside. Licenses: MIT, BSD 2-Clause and MIT. The packages carry the first two texts beside it. `src/platform/native/libdave.h` declares its C functions.
+- Calls link the system's [libopus](https://opus-codec.org) (BSD 3-Clause), [libsodium](https://libsodium.org) (ISC) and [PulseAudio](https://www.freedesktop.org/wiki/Software/PulseAudio/) client library (LGPL 2.1 or later).
 
 ## Lucide license
 

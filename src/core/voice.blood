@@ -1,0 +1,325 @@
+/// The rules of a call, without any I/O: joining through the main Gateway, and what the voice server
+/// says and hears (voice Gateway version 8). Tokens and session ids pass through here and are never shown.
+///
+/// Ported from Yapfast: crates/yapfast-discord/src/voice_connection.rs, dave.rs and service/voice_join.rs.
+namespace bloodycord.voice
+
+/// A voice channel of a server, or the call of a direct conversation, which has no server.
+@derive(Copy, Eq, Show)
+pub struct Place { pub server: i64 = 0, pub channel: i64 = 0 }
+
+/// Somebody's place in voice. `channel` is 0 when they left.
+@derive(Eq, Show)
+pub struct Seat {
+    pub user: i64, pub server: i64 = 0, pub channel: i64 = 0,
+    /// The connection that is in the call. One account can have several.
+    pub session: str = "",
+    pub muted: bool = false, pub deafened: bool = false,
+    /// What a moderator did.
+    pub server_muted: bool = false, pub server_deafened: bool = false,
+    /// Only listens, as the audience of a stage does.
+    pub suppressed: bool = false,
+    pub video: bool = false, pub streaming: bool = false,
+}
+
+/// Everything that the voice server needs to let this account in.
+pub struct Assignment { pub place: Place, pub user: i64, pub session: str, pub token: str, pub endpoint: str }
+
+pub fn Assignment.wipe(mut a: Assignment) { std.text.zeroize(mut a.token); std.text.zeroize(mut a.session) }
+
+/// How long Discord may take to say who and where.
+pub const JOIN_NS: u64 = 15_000_000_000
+
+/// The main Gateway's half of a call: where this account wants to be, and what Discord said about it.
+pub struct Line {
+    pub me: i64 = 0,
+    /// This Gateway connection's session. Seats of the account's other devices have others.
+    pub session: str = "",
+    pub want: Option<Place> = .None,
+    pub muted: bool = false,
+    pub deafened: bool = false,
+    priv seated: bool = false,
+    priv token: str = "",
+    priv endpoint: str = "",
+    /// When waiting ends, or 0.
+    pub until: u64 = 0,
+}
+
+pub fn Line.new() -> Line { Line {} }
+
+pub enum Step {
+    Stay,
+    Connect(Assignment),
+    /// Someone moved this account. Discord names the voice server next, if it is another one.
+    Moved(Place),
+    /// Someone disconnected this account, or it left with another device.
+    Gone,
+}
+
+pub fn Line.join(mut l: Line, place: Place, now: u64) {
+    l.want = .Some(place)
+    l.seated = false
+    std.text.zeroize(mut l.token)
+    l.token = ""
+    l.endpoint = ""
+    l.until = now + JOIN_NS
+}
+
+pub fn Line.leave(mut l: Line) {
+    l.want = .None
+    l.seated = false
+    std.text.zeroize(mut l.token)
+    l.token = ""
+    l.endpoint = ""
+    l.until = 0
+}
+
+pub fn Line.late(l: Line, now: u64) -> bool { l.until != 0 && now >= l.until }
+
+fn Line.settle(mut l: Line) -> Step {
+    let .Some(place) = l.want else { return .Stay }
+    if l.until == 0 || !l.seated || l.token.is_empty() || l.endpoint.is_empty() { return .Stay }
+    l.until = 0
+    .Connect(Assignment { place, user: l.me, session: l.session.clone(), token: l.token.clone(), endpoint: l.endpoint.clone() })
+}
+
+/// A voice state of this account. Only the ones of this connection answer.
+pub fn Line.seat(mut l: Line, seat: Seat) -> Step {
+    let .Some(place) = l.want else { return .Stay }
+    if seat.user != l.me || seat.session != l.session || seat.server != place.server { return .Stay }
+    if seat.channel == place.channel { l.seated = true; return l.settle() }
+    // The leave of the call before can arrive after the next join.
+    if !l.seated { return .Stay }
+    if seat.channel == 0 {
+        // While a new server is on its way the seat can go and come back.
+        if l.until != 0 { l.seated = false; return .Stay }
+        l.leave()
+        return .Gone
+    }
+    let next = Place { server: place.server, channel: seat.channel }
+    l.want = .Some(next)
+    .Moved(next)
+}
+
+/// The voice server for a join, or a new one for a call under way. An empty endpoint means that one is being found.
+pub fn Line.server(mut l: Line, server: i64, channel: i64, token: str, endpoint: str, now: u64) -> Step {
+    let .Some(place) = l.want else { return .Stay }
+    if server != place.server || (server == 0 && channel != place.channel) { return .Stay }
+    if token == l.token && endpoint == l.endpoint && l.until == 0 { return .Stay }
+    std.text.zeroize(mut l.token)
+    l.token = token.clone()
+    l.endpoint = endpoint.clone()
+    if l.until == 0 { l.until = now + JOIN_NS }
+    l.settle()
+}
+
+// The voice Gateway.
+
+/// What the voice server says, as far as a call needs it.
+pub enum Word {
+    Hello { heartbeat_ms: u64 },
+    Ready { ssrc: u32, ip: str, port: u16, modes: Vec<str> },
+    Session { mode: Mode, key: Vec<u8>, dave: u64 },
+    Resumed,
+    BeatAck,
+    /// Whose sound comes with a number, and whether they said that they speak.
+    Speaking { user: i64, ssrc: u32, speaks: bool },
+    Here(Vec<i64>),
+    Left(i64),
+    Prepare { transition: u64, version: u64 },
+    Execute { transition: u64 },
+    Epoch { epoch: u64, version: u64 },
+    Other,
+}
+
+@derive(Copy, Eq, Show)
+pub enum Mode { Aes, XChaCha }
+
+pub fn Mode.code(m: Mode) -> i32 { match m { .Aes => 1, .XChaCha => 2 } }
+pub fn Mode.wire(m: Mode) -> str { match m { .Aes => "aead_aes256_gcm_rtpsize", .XChaCha => "aead_xchacha20_poly1305_rtpsize" } }
+
+pub fn mode_of(name: str) -> Option<Mode> {
+    match name { "aead_aes256_gcm_rtpsize" => .Some(.Aes), "aead_xchacha20_poly1305_rtpsize" => .Some(.XChaCha), _ => .None }
+}
+
+/// The best way to encrypt that both sides know. Discord always offers XChaCha20.
+pub fn choose_mode(offered: Vec<str>) -> Option<Mode> {
+    let known: Vec<Mode> = [.Aes, .XChaCha]
+    for mode in known { if offered.contains(mode.wire()) { return .Some(mode) } }
+    .None
+}
+
+pub struct Heard { pub word: Word, pub sequence: Option<u64> }
+
+pub fn parse(text: str) -> Heard fails { std.json.Bad } {
+    let c = std.json.Cursor.new(text)
+    let sequence = c.opt_u64("seq")?
+    let op = c.u64_or("op", 99)?
+    let .Some(d) = c.opt_field("d")? else { return Heard { word: if op == 6 { .BeatAck } else if op == 9 { .Resumed } else { .Other }, sequence } }
+    let word: Word = match op {
+        2 => {
+            let modes: Vec<str> = []
+            bloodycord.discord.each<std.json.Bad>(d, "modes") { item => modes.push(item.as_str()?.clone()) }?
+            .Ready { ssrc: d.u64_or("ssrc", 0)?.to_u32(), ip: d.str_or("ip", "")?, port: d.u64_or("port", 0)?.to_u16(), modes }
+        }
+        4 => {
+            let key: Vec<u8> = []
+            bloodycord.discord.each<std.json.Bad>(d, "secret_key") { item => key.push((item.as_u64()? & 255).to_u8()) }?
+            match mode_of(d.str_or("mode", "")?) {
+                .Some(mode) => .Session { mode, key, dave: d.u64_or("dave_protocol_version", 0)? }
+                .None => .Other
+            }
+        }
+        5 => .Speaking { user: bloodycord.discord.id_of(d, "user_id")?, ssrc: d.u64_or("ssrc", 0)?.to_u32(), speaks: (d.u64_or("speaking", 0)? & 1) != 0 }
+        6 => .BeatAck
+        8 => .Hello { heartbeat_ms: (d.f64_or("heartbeat_interval", 41_250.0)?).to_u64() }
+        9 => .Resumed
+        11 => {
+            let users: Vec<i64> = []
+            bloodycord.discord.each<std.json.Bad>(d, "user_ids") { item => users.push(std.num.parse_i64(item.as_str()?) catch { _ => 0i64 }) }?
+            .Here(users)
+        }
+        // Sent for everyone in the call, so it also names the sound of people who already talked.
+        12 => .Speaking { user: bloodycord.discord.id_of(d, "user_id")?, ssrc: d.u64_or("audio_ssrc", 0)?.to_u32(), speaks: false }
+        13 => .Left(bloodycord.discord.id_of(d, "user_id")?)
+        21 => .Prepare { transition: d.u64_or("transition_id", 0)?, version: d.u64_or("protocol_version", 0)? }
+        22 => .Execute { transition: d.u64_or("transition_id", 0)? }
+        24 => .Epoch { epoch: d.u64_or("epoch", 0)?, version: d.u64_or("protocol_version", 0)? }
+        _ => .Other
+    }
+    Heard { word, sequence }
+}
+
+/// The end-to-end encryption's own messages come as bytes: a number, the kind, and the rest.
+pub enum Sealed { Sender(Vec<u8>), Proposals(Vec<u8>), Commit { transition: u64, body: Vec<u8> }, Welcome { transition: u64, body: Vec<u8> }, Other }
+
+pub fn sealed(data: Vec<u8>) -> Option<(u64, Sealed)> {
+    if data.len() < 3 { return .None }
+    let sequence = big(data, 0, 2)
+    let word: Sealed = match data[2] {
+        25 => .Sender(after(data, 3))
+        27 => .Proposals(after(data, 3))
+        29 if data.len() > 5 => .Commit { transition: big(data, 3, 2), body: after(data, 5) }
+        30 if data.len() > 5 => .Welcome { transition: big(data, 3, 2), body: after(data, 5) }
+        _ => .Other
+    }
+    .Some((sequence, word))
+}
+
+fn after(data: Vec<u8>, from: u64) -> Vec<u8> {
+    let out: Vec<u8> = []
+    for i in from..data.len() { out.push(data[i]) }
+    out
+}
+
+pub fn big(data: Vec<u8>, at: u64, count: u64) -> u64 {
+    let out: u64 = 0
+    for i in at..at + count { out = (out << 8) | data[i].to_u64() }
+    out
+}
+
+pub fn push_big(mut out: Vec<u8>, value: u64, count: u64) {
+    for i in 0..count { out.push(((value >> ((count - 1 - i) * 8)) & 255).to_u8()) }
+}
+
+/// `body` after its kind, as the client sends it.
+pub fn tagged(kind: u8, body: Vec<u8>) -> Vec<u8> {
+    let out: Vec<u8> = [kind]
+    for byte in body { out.push(byte) }
+    out
+}
+
+pub fn address(endpoint: str) -> str { "wss://${endpoint}/?v=8" }
+
+/// A server by its id, and a direct call by its channel's.
+fn home(place: Place) -> i64 { if place.server == 0 { place.channel } else { place.server } }
+
+pub fn identify(a: Assignment, dave: i32) -> str {
+    let out = std.bytes.Bytes.new()
+    out.push_str("{\"op\":0,\"d\":{\"server_id\":\"${home(a.place)}\",\"user_id\":\"${a.user}\",\"session_id\":")
+    std.json.push_str(mut out, a.session)
+    out.push_str(",\"token\":")
+    std.json.push_str(mut out, a.token)
+    out.push_str(",\"max_dave_protocol_version\":${dave}}}")
+    out.to_str() catch { _ => "" }
+}
+
+pub fn resume(a: Assignment, sequence: Option<u64>) -> str {
+    let out = std.bytes.Bytes.new()
+    out.push_str("{\"op\":7,\"d\":{\"server_id\":\"${home(a.place)}\",\"session_id\":")
+    std.json.push_str(mut out, a.session)
+    out.push_str(",\"token\":")
+    std.json.push_str(mut out, a.token)
+    out.push_str(",\"seq_ack\":${heard_up_to(sequence)}}}")
+    out.to_str() catch { _ => "" }
+}
+
+fn heard_up_to(sequence: Option<u64>) -> str { match sequence { .Some(n) => "${n}", .None => "-1" } }
+
+/// 120 is the usual number for Opus.
+pub fn select(address: str, port: u16, mode: Mode) -> str {
+    let out = std.bytes.Bytes.new()
+    out.push_str("{\"op\":1,\"d\":{\"protocol\":\"udp\",\"codecs\":[{\"name\":\"opus\",\"type\":\"audio\",\"priority\":1000,\"payload_type\":120}],\"data\":{\"address\":")
+    std.json.push_str(mut out, address)
+    out.push_str(",\"port\":${port},\"mode\":\"${mode.wire()}\"}}}")
+    out.to_str() catch { _ => "" }
+}
+
+pub fn heartbeat(nonce: u64, sequence: Option<u64>) -> str { "{\"op\":3,\"d\":{\"t\":${nonce},\"seq_ack\":${heard_up_to(sequence)}}}" }
+pub fn speaking(on: bool, ssrc: u32) -> str { "{\"op\":5,\"d\":{\"speaking\":${if on { "1" } else { "0" }},\"delay\":0,\"ssrc\":${ssrc}}}" }
+pub fn transition_ready(transition: u64) -> str { "{\"op\":23,\"d\":{\"transition_id\":${transition}}}" }
+pub fn refused_group(transition: u64) -> str { "{\"op\":31,\"d\":{\"transition_id\":${transition}}}" }
+
+// Finding this computer's public address, which the voice server tells over UDP.
+
+pub fn discovery(ssrc: u32) -> Vec<u8> {
+    let out: Vec<u8> = [0, 1, 0, 70]
+    push_big(mut out, ssrc.to_u64(), 4)
+    for _i in 0..66 { out.push(0) }
+    out
+}
+
+pub fn discovered(answer: Vec<u8>, ssrc: u32) -> Option<(str, u16)> {
+    if answer.len() < 74 || big(answer, 0, 2) != 2 || big(answer, 4, 4) != ssrc.to_u64() { return .None }
+    let text = std.bytes.Bytes.new()
+    for i in 8..72 { if answer[i] == 0 { break }; text.push_byte(answer[i]) }
+    let address = text.to_str() catch { _ => return .None }
+    let _ = std.sys.IpAddr.parse(address) catch { _ => return .None }
+    .Some((address, big(answer, 72, 2).to_u16()))
+}
+
+// How a connection ends.
+
+pub enum Verdict {
+    /// Try the same session again.
+    Again,
+    /// Discord forgot the session. A new join gets another one.
+    Renew,
+    /// Disconnected or moved. A new server may follow.
+    Wait,
+    Over(str),
+}
+
+/// What a close code of the voice server means. 0 is a connection that just dropped.
+pub fn verdict(code: u16) -> Verdict {
+    match code {
+        4006 | 4009 => .Renew
+        4014 => .Wait
+        4004 => .Over("Discord refused the voice session.")
+        4011 => .Over("Discord couldn't find the voice server.")
+        4012 | 4016 => .Over("Discord doesn't know this way to connect to voice.")
+        4017 => .Over("This call needs end-to-end encryption, which Discord didn't accept from here.")
+        4021 => .Over("Discord is limiting voice connections. Wait a while.")
+        4020 | 4022 => .Over("The call ended.")
+        _ => .Again
+    }
+}
+
+pub const RETRIES: u64 = 3
+/// A connection that held for this long starts counting again.
+pub const STEADY_NS: u64 = 60_000_000_000
+
+// Permissions.
+
+pub const CONNECT: u64 = 1 << 20
+pub const SPEAK: u64 = 1 << 21

@@ -47,7 +47,7 @@ test "presence tells phones, custom statuses and activities apart" {
     assert found[0].id == 5 && found[0].status == "Mobile" && found[0].note == "🔥 away soon"
     // A profile shows both, each in its place.
     assert found[0].said == "🔥 away soon" && found[0].doing.len() == 1 && found[0].doing[0].name == "Chess"
-    let .PresencesSaved(more) = decoded(r#"{"op":0,"s":1,"t":"READY_SUPPLEMENTAL","d":{"merged_presences":{"guilds":[[{"user_id":"7","status":"idle","activities":[{"type":2,"name":"Spotify"}]}]],"friends":[{"user_id":"5","status":"dnd","client_status":{"desktop":"dnd","mobile":"online"},"activities":[]}]}}}"#)? else { assert false; return }
+    let .Supplied { presences: more, .. } = decoded(r#"{"op":0,"s":1,"t":"READY_SUPPLEMENTAL","d":{"merged_presences":{"guilds":[[{"user_id":"7","status":"idle","activities":[{"type":2,"name":"Spotify"}]}]],"friends":[{"user_id":"5","status":"dnd","client_status":{"desktop":"dnd","mobile":"online"},"activities":[]}]}}}"#)? else { assert false; return }
     assert more.len() == 2 && more[0].note == "Listening to Spotify" && more[1].status == "Do not disturb"
 }
 
