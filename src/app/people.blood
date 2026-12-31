@@ -236,7 +236,7 @@ fn apply_reply(mut s: AppState, reply: bloodycord.social.Reply) needs { sql.Db }
                 s.options.grants = left
                 s.options.waiting = ""
             }
-            _ => ()
+            other => deed_done(mut s, other)?
         }
         .Failed { ask, reason } => match ask {
             .Relate { id, .. } => { s.people.busy.remove(id); s.people.failed.insert(id, reason.clone()); if s.panel != .Friends { s.info = reason.clone() } }
@@ -246,7 +246,8 @@ fn apply_reply(mut s: AppState, reply: bloodycord.social.Reply) needs { sql.Db }
             .Memo { .. } => s.info = "The note was not saved. ${reason}"
             .Save { .. } => { s.editor.busy = false; s.editor.error = reason.clone() }
             .Links => { s.options.asked = false; s.options.error = reason.clone() }
-            _ => { s.options.waiting = ""; s.options.error = reason.clone() }
+            .ShowLink { .. } | .DropLink { .. } | .LinkPage(_) | .DropGrant(_) => { s.options.waiting = ""; s.options.error = reason.clone() }
+            other => deed_failed(mut s, other, reason)
         }
         .Profile(found) => {
             keep_profile(mut s, found)?
@@ -259,6 +260,8 @@ fn apply_reply(mut s: AppState, reply: bloodycord.social.Reply) needs { sql.Db }
             if s.editor.server == found.member.server { start_editor(mut s, found.member.server) }
         }
         .Links { links, grants } => { s.options.links = links.clone(); s.options.grants = grants.clone(); s.options.ready = true; s.options.asked = false; s.options.error = "" }
+        .Message { ask, message } => { apply_event(mut s, if ask is .EditMessage { .. } { .MessageEdited { id: message.id, content: message.content.clone(), media: message.media.clone(), raw: message.raw.clone(), pinned: message.pinned } } else { .MessageAdded(message.clone()) })?; deed_done(mut s, ask)? }
+        .Pins { channel, messages } => keep_pins(mut s, channel, messages)?
         .Page(page) => { s.options.waiting = ""; s.options.page = page.clone() }
     }
 }

@@ -15,11 +15,13 @@ pub struct State {
     pub own: bool = false,
     pub maximized: bool = false,
     pub fullscreen: bool = false,
+    /// Another window has the keyboard. Only Wayland tells, so it stays false elsewhere.
+    pub behind: bool = false,
 }
 
 pub fn state() -> State needs { Native } {
     let bits = Native.frame_state()
-    State { own: bits & 1 != 0, maximized: bits & 2 != 0, fullscreen: bits & 4 != 0 }
+    State { own: bits & 1 != 0, maximized: bits & 2 != 0, fullscreen: bits & 4 != 0, behind: bits & 24 == 16 }
 }
 
 /// Call after opening the window. The bar drags the window between its two groups of buttons.

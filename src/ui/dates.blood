@@ -16,6 +16,13 @@ pub fn day_of(date: str) -> i64 {
     365 * y + y / 4 - y / 100 + y / 400 + days - 719468
 }
 
+/// The same day in digits.
+pub fn short_date(s: AppState, day: i64) -> str {
+    let iso = std.time.format_date(std.time.civil_from_days(day))
+    let parts = iso.split("-")
+    match preference(s, "date_format", "0") { "1" => "${parts[1]}/${parts[2]}/${parts[0]}", "2" => iso.clone(), _ => "${parts[2]}/${parts[1]}/${parts[0]}" }
+}
+
 /// `day` counts from 1970.
 pub fn long_date(s: AppState, day: i64) -> str {
     let iso = std.time.format_date(std.time.civil_from_days(day))

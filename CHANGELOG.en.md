@@ -4,6 +4,12 @@
 
 ## Unreleased
 
+**Messages**
+
+- With a Discord account you can edit and delete messages, reply, react, pin, forward to up to five places and mark as unread. The menu, the bar under the pointer, the reactions, the edit box, the pinned messages and both dialogs follow Yapfast. Nothing changes on screen before Discord accepts, a refusal says why, and nothing is sent twice. The menu only offers what the permissions allow. Checked against the local fake server and with unit tests, not against the real Discord. A pinned message that this device has not loaded can't be opened from the list yet.
+- Read marks go to Discord and come from it (Settings, Discord). Reads within a second travel together, and a channel only counts as read while the window has the keyboard. X11 does not tell which window has it, so there an open channel always counts. Channels that you can't access can show locked; Bloodycord never asks for what they hold. Role changes made while connected don't update the permissions until the next connection.
+- `tools/yapfast/reference.py` runs Yapfast with its own made-up people and takes captures, to compare both programs. It never uses an account.
+
 **License**
 
 - Bloodycord is now free software under the GPL, version 3 or later, the license of Yapfast. That allows porting parts of its interface, which the notices list file by file.

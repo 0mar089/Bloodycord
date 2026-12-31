@@ -23,7 +23,7 @@ pub fn icon_button(mut v: ui.View<Action>, key: str, which: Icon, size: f32, hin
 }
 
 pub fn channel_icon(s: AppState, id: i64, kind: str) -> Icon {
-    if enabled(s, "hidden:${id}") { return .Lock }
+    if enabled(s, "hidden:${id}") || !can_see(s, id) { return .Lock }
     match kind {
         "voice" => .Volume
         "forum" => .Forum

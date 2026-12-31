@@ -123,7 +123,7 @@ Keep changes focused, preserve the package namespaces and run the checks before 
 
 Connections use AWS-LC, built into the program through Blood's `tls.awslc`. The QR session key uses system OpenSSL. Tokens go to the OS keyring, never SQLite. Signing out clears local credentials and Discord cache but does not revoke the remote session. Discord may suspend accounts using unofficial clients. The Blood AWS-LC adapter and HTTP package have no external audit.
 
-Editing, reactions, voice, video, screen sharing, plugins and Rich Presence remain unavailable. See [QR login](docs/QR_LOGIN.md), [security](docs/SEGURIDAD.md) and [limitations](docs/LIMITACIONES.md).
+Voice, video, screen sharing, plugins and Rich Presence remain unavailable. See [QR login](docs/QR_LOGIN.md), [security](docs/SEGURIDAD.md) and [limitations](docs/LIMITACIONES.md).
 
 ## Roadmap
 

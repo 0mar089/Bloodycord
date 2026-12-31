@@ -4,6 +4,12 @@
 
 ## Sin publicar
 
+**Mensajes**
+
+- Con una cuenta de Discord puedes editar y borrar mensajes, responder, reaccionar, fijar, reenviar a un máximo de cinco sitios y marcar como no leído. El menú, la barra bajo el puntero, las reacciones, el cuadro de edición, los mensajes fijados y los dos diálogos siguen a Yapfast. Nada cambia en pantalla antes de que Discord acepte, un rechazo dice por qué y nada se envía dos veces. El menú solo ofrece lo que permiten los permisos. Comprobado contra el servidor falso local y con pruebas unitarias, no contra el Discord real. Un mensaje fijado que este equipo no ha cargado todavía no se puede abrir desde la lista.
+- Las marcas de lectura van a Discord y vuelven de él (Ajustes, Discord). Las lecturas de un mismo segundo viajan juntas y un canal solo cuenta como leído mientras la ventana tiene el teclado. X11 no dice qué ventana lo tiene, así que allí un canal abierto cuenta siempre. Los canales sin acceso se pueden mostrar bloqueados; Bloodycord nunca pide lo que contienen. Los cambios de roles hechos con la conexión abierta no actualizan los permisos hasta la siguiente conexión.
+- `tools/yapfast/reference.py` ejecuta Yapfast con sus propias personas inventadas y hace capturas, para comparar los dos programas. Nunca usa una cuenta.
+
 **Licencia**
 
 - Bloodycord pasa a ser software libre con la GPL, versión 3 o posterior, la licencia de Yapfast. Así se pueden portar partes de su interfaz, que los avisos enumeran archivo por archivo.

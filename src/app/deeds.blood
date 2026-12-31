@@ -1,0 +1,479 @@
+/// What the reader does to messages: edit, delete, react, pin, forward and mark as read.
+/// With an account Discord decides, and nothing changes on screen before it accepts.
+namespace bloodycord
+
+pub struct Deeds {
+    /// What the account is in each server, to work out its permissions again when a channel changes.
+    pub access: Map<i64, bloodycord.discord.Access> = Map.new(),
+    /// Messages that wait for Discord.
+    pub busy: Map<i64, bool> = Map.new(),
+    /// Text of the message that is being edited, and why the last try failed.
+    pub text: str = "",
+    pub before: str = "",
+    pub error: str = "",
+    /// The message that the emoji picker reacts to, or 0.
+    pub react_to: i64 = 0,
+    /// Pinned messages of one channel.
+    pub pins_of: i64 = 0,
+    pub pins: Vec<Pinned> = [],
+    pub pins_busy: bool = false,
+    pub pins_error: str = "",
+    /// Where a message goes: what the reader looks for, chose and adds.
+    pub find: str = "",
+    pub places: Vec<i64> = [],
+    pub note: str = "",
+    pub waiting: Vec<i64> = [],
+    /// Channels read here that Discord doesn't know about yet, and when to tell it.
+    pub reads: Map<i64, i64> = Map.new(),
+    pub due: u64 = 0,
+    /// The last message that Discord knows as read, by channel.
+    pub known: Map<i64, i64> = Map.new(),
+    /// A channel that the reader marked unread and still has open.
+    pub held: i64 = 0,
+    /// The window has the keyboard.
+    pub watching: bool = true,
+}
+
+pub struct Pinned { pub id: i64, pub author: i64, pub content: str, pub at: i64 }
+
+pub enum DeedAct { Text(str), Save, Cancel, AddReaction(i64), Erase(i64), Find(str), Choose(i64), Note(str), Send, PinsAgain, EditEmoji }
+
+/// In place of a message, for the emoji that go into the text being edited.
+pub const IN_EDIT: i64 = -1
+
+/// Forwarding reaches five places at most, as in Discord.
+pub const FORWARD_MOST: u64 = 5
+/// Reads within a second go to Discord together.
+const READ_DELAY_NS: u64 = 1_000_000_000
+const READ_MOST: u64 = 100
+
+pub fn channel_allowed(s: AppState, id: i64) -> i64 {
+    for channel in s.channels { if channel.id == id { return channel.allowed } }
+    -1
+}
+
+/// Whether the account may open a channel. Asking Discord for one that it hides is never right.
+pub fn can_see(s: AppState, id: i64) -> bool { bloodycord.discord.sees(channel_allowed(s, id)) }
+
+fn may(s: AppState, id: i64, bits: u64) -> bool { !linked(s) || server_of(s, id) < 0 || bloodycord.discord.permits(channel_allowed(s, id), bits) }
+
+pub fn can_write(s: AppState, id: i64) -> bool { may(s, id, bloodycord.discord.SEND_MESSAGES) }
+pub fn can_react(s: AppState, id: i64) -> bool { may(s, id, bloodycord.discord.ADD_REACTIONS) }
+/// Discord split pinning from managing messages, and either permission is enough.
+pub fn can_pin(s: AppState, id: i64) -> bool { may(s, id, bloodycord.discord.PIN_MESSAGES) || may(s, id, bloodycord.discord.MANAGE_MESSAGES) }
+
+/// Direct conversations have no one who manages the messages of others.
+pub fn can_erase(s: AppState, channel: i64, author: i64) -> bool {
+    if is_me(s, author) { return true }
+    linked(s) && server_of(s, channel) > 0 && bloodycord.discord.permits(channel_allowed(s, channel), bloodycord.discord.MANAGE_MESSAGES)
+}
+
+pub fn row_of(s: AppState, id: i64) -> Option<bloodycord.models.CachedMessage> {
+    for row in s.rows { if row.id == id { return .Some(row.clone()) } }
+    .None
+}
+
+pub fn is_pinned(s: AppState, id: i64) -> bool { if linked(s) { s.pinned.contains(id) } else { enabled(s, "pin:${id}") } }
+
+/// The emoji that the menus offer at once: the last ones used, then common ones.
+pub fn quick_signs(s: AppState, most: u64) -> Vec<str> {
+    let out: Vec<str> = []
+    for sign in preference(s, "recent_emoji", "").split(" ") {
+        if sign.is_empty() || out.len() >= most || out.contains(sign) { continue }
+        if sign.starts_with("#") && emote_named(s, sign) is .None { continue }
+        out.push(sign.clone())
+    }
+    for sign in REACTIONS { if out.len() < most && !out.contains(sign) { out.push(sign.clone()) } }
+    out
+}
+
+/// A server's emoji from its short form, `#id`.
+pub fn emote_named(s: AppState, sign: str) -> Option<bloodycord.models.CachedEmote> {
+    for emote in s.emotes { if sign == "#${emote.id}" { return .Some(emote.clone()) } }
+    .None
+}
+
+/// The picture of a sign, which is an emoji or `#id`.
+pub fn sign_source(s: AppState, sign: str) -> str {
+    if !sign.starts_with("#") { return "emoji:${sign}" }
+    if emote_named(s, sign) is .Some(emote) { return "emojis/${if emote.animated != 0 { "a_" } else { "" }}${emote.id}" }
+    "emojis/${sign[1..sign.len()]}"
+}
+
+/// A reaction as it shows: its sign, how many people and whether the reader is one.
+pub struct Chip { pub sign: str, pub source: str, pub name: str, pub count: i64, pub mine: bool }
+
+pub fn chips_of(s: AppState, id: i64) -> Vec<Chip> {
+    let out: Vec<Chip> = []
+    if linked(s) {
+        for one in s.reactions.lookup(id) ?? [] {
+            if one.emoji_id == 0 { out.push(Chip { sign: one.name.clone(), source: "emoji:${one.name}", name: one.name.clone(), count: one.count, mine: one.mine != 0 }) }
+            else { out.push(Chip { sign: "#${one.emoji_id}", source: "emojis/${if one.animated != 0 { "a_" } else { "" }}${one.emoji_id}", name: ":${one.name}:", count: one.count, mine: one.mine != 0 }) }
+        }
+        return out
+    }
+    for sign in preference(s, "reacted:${id}", "").split(" ") {
+        if !sign.is_empty() { out.push(Chip { sign: sign.clone(), source: sign_source(s, sign), name: sign.clone(), count: 1, mine: true }) }
+    }
+    out
+}
+
+/// How Discord names a reaction in an address: the emoji, or name:id.
+fn reaction_code(s: AppState, message: i64, sign: str) -> str {
+    if !sign.starts_with("#") { return sign.clone() }
+    if emote_named(s, sign) is .Some(emote) { return "${emote.name}:${emote.id}" }
+    for one in s.reactions.lookup(message) ?? [] { if sign == "#${one.emoji_id}" { return "${one.name}:${one.emoji_id}" } }
+    ""
+}
+
+/// Marks a message as waiting. `false` when it already waits or nobody is there to answer.
+fn start_deed(mut s: AppState, id: i64) -> bool {
+    if !s.online { s.info = "Offline. Nothing changed."; return false }
+    if s.deeds.busy.contains(id) { return false }
+    s.deeds.busy.insert(id, true)
+    true
+}
+
+pub fn react(mut s: AppState, id: i64, sign: str) needs { sql.Db } fails { sql.Error } {
+    if !linked(s) {
+        let kept: Vec<str> = []
+        let had = false
+        for old in preference(s, "reacted:${id}", "").split(" ") { if old == sign { had = true } else if !old.is_empty() { kept.push(old.clone()) } }
+        if !had { kept.push(sign.clone()) }
+        save_pref(mut s, "reacted:${id}", std.text.join(kept, " "))?
+        return
+    }
+    let mine = false
+    let there = false
+    for chip in chips_of(s, id) { if chip.sign == sign { mine = chip.mine; there = true } }
+    // Joining a reaction that is already there needs no permission.
+    if !mine && !there && !can_react(s, s.channel) { s.info = "You can't add reactions here."; return }
+    let emoji = reaction_code(s, id, sign)
+    if emoji.is_empty() || !start_deed(mut s, id) { return }
+    s.outbox.push(.Social(.React { channel: s.channel, id, emoji, added: !mine }))
+}
+
+pub fn begin_edit(mut s: AppState, id: i64) needs { sql.Db } fails { sql.Error } {
+    let .Some(row) = row_of(s, id) else { return }
+    if !is_me(s, row.author_id) { return }
+    s.edit = id
+    s.deeds.error = ""
+    let raw = sql"SELECT raw FROM messages WHERE id=$id".scalar_opt<str>()? ?? ""
+    // The names of files are not part of the text.
+    s.deeds.text = if raw.is_empty() { split_files(row.content).0 } else { raw }
+    s.deeds.before = s.deeds.text.clone()
+    s.panel = .Chat
+}
+
+fn end_edit(mut s: AppState) { s.edit = 0; if s.deeds.react_to == IN_EDIT { s.deeds.react_to = 0; s.picker = .Closed }; s.deeds.text = ""; s.deeds.error = "" }
+
+fn save_edit(mut s: AppState) needs { sql.Db } fails { sql.Error } {
+    let id = s.edit
+    if id == 0 { return }
+    let text = expand_emotes(s, s.deeds.text.trim())
+    if text == s.deeds.before { end_edit(mut s); return }
+    // An empty text deletes the message, after asking.
+    if text.is_empty() && (s.media.lookup(id) ?? []).is_empty() {
+        end_edit(mut s)
+        s.selected = id
+        s.panel = .Delete
+        return
+    }
+    if linked(s) {
+        s.deeds.error = ""
+        if start_deed(mut s, id) { s.outbox.push(.Social(.EditMessage { channel: s.channel, id, text })) }
+        return
+    }
+    let _ = sql"UPDATE messages SET content=$text WHERE id=$id AND author_id=1".exec()?
+    save_pref(mut s, "edited:${id}", "1")?
+    end_edit(mut s)
+    read_window(mut s, s.page, true)?
+}
+
+pub fn erase(mut s: AppState, id: i64) needs { sql.Db } fails { sql.Error } {
+    s.panel = .Chat
+    let .Some(row) = row_of(s, id) else { return }
+    if !can_erase(s, row.channel_id, row.author_id) { s.info = "You can't delete this message."; return }
+    if linked(s) {
+        if start_deed(mut s, id) { s.outbox.push(.Social(.DeleteMessage { channel: row.channel_id, id })) }
+        return
+    }
+    let _ = sql"DELETE FROM messages WHERE id=$id AND author_id=1".exec()?
+    read_window(mut s, s.page, true)?
+}
+
+pub fn toggle_pin(mut s: AppState, id: i64) needs { sql.Db } fails { sql.Error } {
+    s.panel = .Chat
+    if !linked(s) { save_pref(mut s, "pin:${id}", if enabled(s, "pin:${id}") { "0" } else { "1" })?; return }
+    if !can_pin(s, s.channel) { s.info = "You can't pin messages here."; return }
+    if start_deed(mut s, id) { s.outbox.push(.Social(.Pin { channel: s.channel, id, pinned: !is_pinned(s, id) })) }
+}
+
+pub fn open_pins(mut s: AppState) needs { sql.Db } fails { sql.Error } {
+    let channel = s.channel
+    if linked(s) {
+        if s.deeds.pins_of != channel { s.deeds.pins = [] }
+        s.deeds.pins_of = channel
+        s.deeds.pins_error = ""
+        if !can_see(s, channel) { return }
+        if !s.online { s.deeds.pins_error = "Offline. Pinned messages can't load."; return }
+        s.deeds.pins_busy = true
+        s.outbox.push(.Social(.Pins(channel)))
+        return
+    }
+    s.deeds.pins_of = channel
+    s.deeds.pins = []
+    for row in sql"SELECT m.id,m.channel_id,m.author_id,m.content,m.timestamp FROM messages m JOIN ui_preferences p ON p.key='pin:' || m.id AND p.value='1' WHERE m.channel_id=$channel ORDER BY m.id DESC LIMIT 50".query_as<bloodycord.models.CachedMessage>()? {
+        s.deeds.pins.push(Pinned { id: row.id, author: row.author_id, content: row.content.clone(), at: row.timestamp })
+    }
+}
+
+/// The list is complete below its limit, so a saved message that it lacks is no longer pinned.
+fn keep_pins(mut s: AppState, channel: i64, messages: Vec<bloodycord.discord.Message>) needs { sql.Db } fails { sql.Error } {
+    for message in messages { remember(mut s, message.author)? }
+    sql.tx_write<()>() { mut tx =>
+        if messages.len() < 50 { let _ = tx.exec(sql"UPDATE messages SET pinned=0 WHERE channel_id=$channel AND pinned=1")? }
+        for message in messages { let id = message.id; let _ = tx.exec(sql"UPDATE messages SET pinned=1 WHERE id=$id")? }
+    }?
+    if channel == s.channel { load_media(mut s)?; s.revisions += 1 }
+    if channel != s.deeds.pins_of { return }
+    s.deeds.pins_busy = false
+    s.deeds.pins = []
+    for message in messages { s.deeds.pins.push(Pinned { id: message.id, author: message.author.id, content: message.content.clone(), at: bloodycord.discord.created_at(message.id) }) }
+}
+
+pub fn begin_forward(mut s: AppState, id: i64) {
+    s.selected = id
+    s.create_kind = "forward"
+    s.deeds.find = ""
+    s.deeds.places = []
+    s.deeds.note = ""
+    s.deeds.waiting = []
+    s.deeds.error = ""
+    s.panel = .Create
+}
+
+/// Conversations that a message can go to, narrowed by the search.
+pub fn forward_places(s: AppState) -> Vec<bloodycord.models.CachedChannel> {
+    let wanted = std.text.ascii_lower_str(s.deeds.find.trim())
+    let out: Vec<bloodycord.models.CachedChannel> = []
+    for channel in s.channels {
+        if out.len() >= 60 { break }
+        let kind = channel.channel_type
+        if !(kind == "text" || kind == "dm" || kind == "group") || channel.waiting != 0 { continue }
+        if linked(s) && !(can_chat(s, channel.id) && can_write(s, channel.id)) { continue }
+        if wanted.is_empty() || std.text.ascii_lower_str(channel.name).contains(wanted) { out.push(channel.clone()) }
+    }
+    out
+}
+
+fn send_forward(mut s: AppState) needs { sql.Db } fails { sql.Error } {
+    let id = s.selected
+    if s.deeds.places.is_empty() || !s.deeds.waiting.is_empty() { return }
+    let note = expand_emotes(s, s.deeds.note.trim())
+    if linked(s) {
+        if !s.online { s.deeds.error = "Offline. Nothing was forwarded."; return }
+        let server = server_of(s, s.channel)
+        s.deeds.error = ""
+        s.deeds.waiting = s.deeds.places.clone()
+        for to in s.deeds.places { s.outbox.push(.Social(.Forward { server, channel: s.channel, id, to })) }
+        return
+    }
+    let content = message_text(id)?
+    if content.is_empty() { return }
+    for to in s.deeds.places {
+        let copy = put_message(to, 1, content)?
+        save_pref(mut s, "forward:${copy}", "${id}")?
+        if !note.is_empty() { let _ = put_message(to, 1, note)? }
+    }
+    s.panel = .Chat
+    read_window(mut s, s.page, true)?
+    s.info = "Message forwarded."
+}
+
+/// A place stops waiting. The words that go with the message follow it once it arrived.
+fn forwarded(mut s: AppState, to: i64, arrived: bool) {
+    let left: Vec<i64> = []
+    for one in s.deeds.waiting { if one != to { left.push(one) } }
+    s.deeds.waiting = left
+    if arrived {
+        let kept: Vec<i64> = []
+        for one in s.deeds.places { if one != to { kept.push(one) } }
+        s.deeds.places = kept
+        let note = expand_emotes(s, s.deeds.note.trim())
+        if !note.is_empty() { s.outbox.push(.Send(bloodycord.api.Outgoing { channel: to, content: note })) }
+    }
+    if s.deeds.waiting.is_empty() && s.deeds.places.is_empty() {
+        if s.panel == .Create && s.create_kind == "forward" { s.panel = .Chat }
+        s.info = "Message forwarded."
+    }
+}
+
+pub fn change_deeds(mut s: AppState, move act: DeedAct) needs { sql.Db } fails { sql.Error } {
+    match move act {
+        .Text(text) => s.deeds.text = move text
+        .Save => save_edit(mut s)?
+        .Cancel => end_edit(mut s)
+        .AddReaction(id) => {
+            s.deeds.react_to = id
+            s.panel = .Chat
+            s.picker = .Emoji
+            s.picker_filter = ""
+            s.picker_top = 0.0
+        }
+        .EditEmoji => { s.deeds.react_to = IN_EDIT; s.picker = .Emoji; s.picker_filter = ""; s.picker_top = 0.0 }
+        .Erase(id) => erase(mut s, id)?
+        .Find(text) => s.deeds.find = move text
+        .Choose(id) => {
+            let kept: Vec<i64> = []
+            for one in s.deeds.places { if one != id { kept.push(one) } }
+            if kept.len() == s.deeds.places.len() && kept.len() < FORWARD_MOST { kept.push(id) }
+            s.deeds.places = kept
+        }
+        .Note(text) => s.deeds.note = move text
+        .Send => send_forward(mut s)?
+        .PinsAgain => open_pins(mut s)?
+    }
+}
+
+/// Discord accepted.
+fn deed_done(mut s: AppState, ask: bloodycord.social.Ask) needs { sql.Db } fails { sql.Error } {
+    match ask {
+        .EditMessage { id, .. } => { s.deeds.busy.remove(id); if s.edit == id { end_edit(mut s) } }
+        .DeleteMessage { id, .. } => { s.deeds.busy.remove(id); apply_event(mut s, .MessageRemoved(id))? }
+        .React { id, emoji, added, .. } => {
+            s.deeds.busy.remove(id)
+            let parts = emoji.split(":")
+            let reaction = if parts.len() == 2 && !parts[1].is_empty() {
+                let moving = false
+                for one in s.emotes { if "${one.id}" == parts[1] { moving = one.animated != 0 } }
+                bloodycord.discord.Reaction { name: parts[0].clone(), emoji_id: std.num.parse_i64(parts[1]) catch { _ => 0i64 }, animated: moving }
+            } else { bloodycord.discord.Reaction { name: emoji.clone() } }
+            apply_event(mut s, .ReactionChanged { message: id, who: s.me, reaction, added })?
+        }
+        .Pin { id, pinned, channel } => {
+            s.deeds.busy.remove(id)
+            let mark = if pinned { 1i64 } else { 0i64 }
+            let _ = sql"UPDATE messages SET pinned=$mark WHERE id=$id".exec()?
+            if !pinned && s.deeds.pins_of == channel {
+                let kept: Vec<Pinned> = []
+                for one in s.deeds.pins { if one.id != id { kept.push(Pinned { id: one.id, author: one.author, content: one.content.clone(), at: one.at }) } }
+                s.deeds.pins = kept
+            }
+            load_media(mut s)?
+            s.revisions += 1
+        }
+        .Forward { to, .. } => forwarded(mut s, to, true)
+        .Read(list) => for (channel, id) in list { s.deeds.known.insert(channel, id) }
+        _ => ()
+    }
+}
+
+fn deed_failed(mut s: AppState, ask: bloodycord.social.Ask, reason: str) {
+    match ask {
+        .EditMessage { id, .. } => { s.deeds.busy.remove(id); if s.edit == id { s.deeds.error = reason.clone() } else { s.info = "The message was not edited. ${reason}" } }
+        .DeleteMessage { id, .. } => { s.deeds.busy.remove(id); s.info = "The message was not deleted. ${reason}" }
+        .React { id, .. } => { s.deeds.busy.remove(id); s.info = "The reaction did not change. ${reason}" }
+        .Pin { id, .. } => { s.deeds.busy.remove(id); s.info = "The pin did not change. ${reason}" }
+        .Pins(channel) => if channel == s.deeds.pins_of { s.deeds.pins_busy = false; s.deeds.pins_error = reason.clone() }
+        .Forward { to, .. } => { s.deeds.error = "Not forwarded to ${channel_name(s, to)}. ${reason}"; forwarded(mut s, to, false) }
+        .Unread { .. } => s.info = "Discord did not mark it unread. ${reason}"
+        // The next message in the channel tells Discord again.
+        _ => ()
+    }
+}
+
+/// Notes that the open channel is read up to its last message.
+pub fn note_read(mut s: AppState) needs { sql.Db } fails { sql.Error } {
+    if s.follow && s.deeds.watching && s.deeds.held != s.channel && s.panel != .Friends { read_channel(mut s, s.channel)? }
+}
+
+/// Queues what Discord has to know about a channel that was just read.
+pub fn read_channel(mut s: AppState, id: i64) needs { sql.Db } fails { sql.Error } {
+    if !linked(s) || !bloodycord.discord.is_synced(id) || !option_on(s, "sync_reads") || !can_see(s, id) { return }
+    let last = sql"SELECT last FROM channels WHERE id=$id".scalar_opt<i64>()? ?? 0
+    if last == 0 || last <= (s.deeds.known.lookup(id) ?? 0) { return }
+    if s.deeds.reads.is_empty() { s.deeds.due = std.perf.now_ns() + READ_DELAY_NS }
+    s.deeds.reads.insert(id, last)
+}
+
+/// Sends the reads that waited long enough, as one request.
+pub fn flush_reads(mut s: AppState, now: u64) {
+    if s.deeds.reads.is_empty() || now < s.deeds.due || !s.online { return }
+    let list: Vec<(i64, i64)> = []
+    let later: Map<i64, i64> = Map.new()
+    for channel in s.channels {
+        let .Some(last) = s.deeds.reads.lookup(channel.id) else { continue }
+        if list.len() < READ_MOST { list.push((channel.id, last)) } else { later.insert(channel.id, last) }
+    }
+    s.deeds.reads = later
+    s.deeds.due = now + READ_DELAY_NS
+    if !list.is_empty() { s.outbox.push(.Social(.Read(list))) }
+}
+
+/// The channel counts as unread from this message on, here and on Discord.
+pub fn mark_unread(mut s: AppState, id: i64) needs { sql.Db } fails { sql.Error } {
+    let channel = s.channel
+    s.unread = id
+    s.panel = .Chat
+    if s.server > 0 { save_pref(mut s, "unread_server:${s.server}", "1")? }
+    if !linked(s) || !option_on(s, "sync_reads") { return }
+    s.deeds.held = channel
+    s.deeds.reads.remove(channel)
+    if !s.online { s.info = "Offline. Only this device marks it unread."; return }
+    // Discord takes the message before the first unread one.
+    let before = sql"SELECT max(id) FROM messages WHERE channel_id=$channel AND id<$id".scalar_opt<i64>() catch { _ => .None }
+    let me = s.me
+    let mentions = if server_of(s, channel) < 0 { sql"SELECT count(*) FROM messages WHERE channel_id=$channel AND id>=$id AND author_id<>$me AND author_id<>1".scalar<i64>()? } else { 0i64 }
+    s.outbox.push(.Social(.Unread { channel, id: before ?? (id - 1), mentions }))
+}
+
+/// What Discord says about one channel, from another device or from this one.
+fn apply_reading(mut s: AppState, reading: bloodycord.discord.Reading) needs { sql.Db } fails { sql.Error } {
+    s.deeds.known.insert(reading.channel, reading.last)
+    if !option_on(s, "sync_reads") || channel_kind(s, reading.channel) == "" { return }
+    let id = reading.channel
+    let last = sql"SELECT last FROM channels WHERE id=$id".scalar_opt<i64>()? ?? 0
+    let unread = last > reading.last
+    if unread != channel_unread(s, id) { save_pref(mut s, "unread_channel:${id}", if unread { "1" } else { "0" })? }
+    if reading.mentions != channel_mentions(s, id) { save_pref(mut s, "mentions:${id}", "${reading.mentions}")? }
+    settle_server(mut s, server_of(s, id))?
+}
+
+/// A server shows as unread while one of its channels is.
+fn settle_server(mut s: AppState, server: i64) needs { sql.Db } fails { sql.Error } {
+    if server <= 0 { return }
+    let any = false
+    for channel in s.channels { if channel.server_id == server && channel_unread(s, channel.id) && !enabled(s, "mute_channel:${channel.id}") { any = true; break } }
+    if any != enabled(s, "unread_server:${server}") { save_pref(mut s, "unread_server:${server}", if any { "1" } else { "0" })? }
+}
+
+/// The whole read state, on connecting. A channel that Discord does not list was never opened and counts as read.
+fn apply_readings(mut s: AppState, list: Vec<bloodycord.discord.Reading>) needs { sql.Db } fails { sql.Error } {
+    for one in list { s.deeds.known.insert(one.channel, one.last) }
+    if !option_on(s, "sync_reads") { return }
+    let mentions: Map<i64, i64> = Map.new()
+    for one in list { mentions.insert(one.channel, one.mentions) }
+    let changes: Vec<(str, str)> = []
+    let loud: Map<i64, bool> = Map.new()
+    for channel in s.channels {
+        if channel.channel_type == "category" { continue }
+        let known = s.deeds.known.lookup(channel.id)
+        let unread = (known is .Some(at) && channel.last > at) && can_see(s, channel.id)
+        if unread && !enabled(s, "mute_channel:${channel.id}") { loud.insert(channel.server_id, true) }
+        if unread != channel_unread(s, channel.id) { changes.push(("unread_channel:${channel.id}", if unread { "1" } else { "0" })) }
+        let count = mentions.lookup(channel.id) ?? 0
+        if count != channel_mentions(s, channel.id) { changes.push(("mentions:${channel.id}", "${count}")) }
+    }
+    for server in s.servers {
+        let any = loud.contains(server.id)
+        if any != enabled(s, "unread_server:${server.id}") { changes.push(("unread_server:${server.id}", if any { "1" } else { "0" })) }
+    }
+    if !changes.is_empty() {
+        sql.tx_write<()>() { mut tx =>
+            for (key, value) in changes { let _ = tx.exec(sql"INSERT INTO ui_preferences(key,value) VALUES($key,$value) ON CONFLICT(key) DO UPDATE SET value=excluded.value")? }
+        }?
+        s.prefs = sql"SELECT key,value FROM ui_preferences ORDER BY key".query_as<Preference>()?
+    }
+    if s.channel != 0 && s.panel == .Chat && s.follow { mark_read(mut s, s.channel)?; note_read(mut s)? }
+}

@@ -2,7 +2,7 @@
 /// Usage: DIRECTORY [SECTION...]. GALLERY_SIZE=960x600 changes the size of the window.
 namespace bloodycord.ui_gallery
 
-const SECTIONS: [str; 80] = [
+const SECTIONS: [str; 90] = [
     "chat", "hover", "context-menu", "profile", "emoji", "gifs", "stickers", "settings", "accessibility", "themes", "friends",
     "add-friend", "pending", "direct", "search", "switcher", "voice", "composer", "browse", "delete", "unread", "media", "account", "status", "around", "around-direct",
     "status-emoji", "device", "blocked", "no-match", "person-menu", "nickname", "add-error", "full", "own-card", "long-expanded",
@@ -12,6 +12,7 @@ const SECTIONS: [str; 80] = [
     "ref-friends", "ref-friends-online", "ref-friends-blocked", "ref-friends-add", "ref-requests", "ref-spam", "ref-dm", "ref-account", "ref-status",
     "ref-full", "ref-person-menu", "ref-set-account", "ref-set-discord", "ref-set-messages", "ref-set-appearance", "ref-set-notifications", "ref-set-search",
     "ref-set-accessibility", "ref-set-language", "ref-set-themes", "ref-set-theme-editor", "ref-set-theme-color", "ref-set-window", "ref-set-streamer", "ref-set-advanced", "ref-set-about", "ref-set-light",
+    "ref-hover", "ref-menu", "ref-edit", "ref-delete", "ref-pins", "ref-no-pins", "ref-forward", "ref-react", "ref-general", "ref-hidden",
 ]
 
 fn prepare(mut s: bloodycord.AppState, section: str) needs { sql.Db, std.sys.Fs, std.sys.Env, std.sys.Process } fails { sql.Error } {
@@ -102,6 +103,15 @@ fn prepare(mut s: bloodycord.AppState, section: str) needs { sql.Db, std.sys.Fs,
         "ref-set-about" => [.Home, .Settings(.About)]
         "ref-set-light" => [.Home, .Themes(.Choose("lavender")), .Settings(.Appearance)]
         "ref-set-search" => [.Home, .Settings(.Account), .Options(.Filter("theme"))]
+        "ref-hover" => [.Channel(REF + 41), .MessageHover(REF_DAY + REF_MINUTE, true)]
+        "ref-menu" => [.Channel(REF + 41), .Menu(REF_DAY + REF_MINUTE)]
+        "ref-edit" => [.Channel(REF + 41), .Edit(REF_DAY + REF_MINUTE)]
+        "ref-delete" => [.Channel(REF + 41), .Delete(REF_DAY + REF_MINUTE)]
+        "ref-pins" | "ref-no-pins" => [.Channel(REF + 41), .Open(.Pins)]
+        "ref-forward" => [.Channel(REF + 41), .Forward(REF_DAY + REF_MINUTE), .Deed(.Choose(REF + 42))]
+        "ref-react" => [.Channel(REF + 41), .Deed(.AddReaction(REF_DAY + REF_MINUTE))]
+        "ref-general" => [.Channel(REF + 31)]
+        "ref-hidden" => [.Pref("hidden_channels", "1"), .Channel(REF + 32)]
         "set-search" => [.Settings(.Account), .Options(.Filter("play"))]
         _ => []
     }
@@ -130,7 +140,11 @@ fn prepare(mut s: bloodycord.AppState, section: str) needs { sql.Db, std.sys.Fs,
         s.press_y = 180.0
     }
     if section == "media" { s.uploads = ["docs/capturas/chat.png", "README.md"] }
+    if section == "ref-menu" { s.press_x = 560.0; s.press_y = 155.0 }
+    if section == "ref-pins" || section == "ref-no-pins" { s.press_x = 914.0 }
     for action in actions { bloodycord.update(mut s, action.clone(), mut cmds)? }
+    if section == "ref-pins" { bloodycord.apply_notice(mut s, .Social(.Pins { channel: REF + 41, messages: [say(REF_DAY, REF + 41, who(2, "Bob"), "Did you see the trip notes?")] }))? }
+    if section == "ref-no-pins" { bloodycord.apply_notice(mut s, .Social(.Pins { channel: REF + 41, messages: [] }))? }
 }
 
 /// A made-up account, because the local demo has no member list.
@@ -164,6 +178,9 @@ fn around(mut s: bloodycord.AppState) needs { sql.Db } fails { sql.Error } {
     for i in 1..3u64 { for channel in [general, 4 * base + i.to_i64()] { bloodycord.apply_notice(mut s, .Event(.TypingStarted(bloodycord.discord.Typing { channel, id: people[i].id })))? } }
 }
 
+/// 2 October 2026, 9:02 in the reference.
+const REF_DAY: i64 = 1_555_330_000_000_000_000
+const REF_MINUTE: i64 = 251_658_240_000
 const REF: i64 = 1_000_000_000_000_000_000
 
 fn who(id: i64, name: str) -> bloodycord.discord.Person { bloodycord.discord.Person { id: REF + id, name: name.clone(), username: std.text.ascii_lower_str(name) } }
@@ -198,19 +215,25 @@ fn reference(mut s: bloodycord.AppState) needs { sql.Db, std.sys.Fs, std.sys.Env
         bloodycord.discord.Friend { person: dave.clone(), relation: .Blocked }, bloodycord.discord.Friend { person: erin.clone(), relation: .Incoming },
     ]
     let ready = bloodycord.discord.Ready { me: alice.clone(), friends, people: [alice.clone(), bob.clone(), carol.clone(), dave.clone(), erin.clone(), spammer.clone()], directs, presences, servers: [
-        bloodycord.discord.Server { id: server, name: "Server", channels: [bloodycord.discord.Channel { id: general, server, name: "general", kind: "text", position: 0, parent: 0, readers: "everyone" }] }] }
+        bloodycord.discord.Server { id: server, name: "Server", channels: [bloodycord.discord.Channel { id: general, server, name: "general", kind: "text", position: 0, parent: 0, readers: "everyone" },
+            bloodycord.discord.Channel { id: REF + 32, server, name: "staff", kind: "text", position: 1, parent: 0, allowed: 0 }] }] }
     s.welcome = false
     bloodycord.apply_notice(mut s, .Event(.Ready(ready)))?
     bloodycord.apply_notice(mut s, .Online)?
-    let day: i64 = 1_555_330_000_000_000_000
-    let minute: i64 = 251_658_240_000
+    let day = REF_DAY
+    let minute = REF_MINUTE
     bloodycord.apply_notice(mut s, .History { channel: REF + 41, messages: [
         say(day, REF + 41, bob, "Did you see the trip notes?"), say(day + minute, REF + 41, alice, "Yes, bringing snacks"),
         say(day + 2 * minute, REF + 41, bob, "Great"), say(day + 2 * minute + 1000, REF + 41, bob, "See you at nine")] })?
+    let far = day + 1_000_000
+    let last = say(far + 3 * minute, general, bob, "Message 55: 👍 sounds good")
+    last.reactions = [bloodycord.discord.Reaction { name: "🎉", count: 4, mine: true }, bloodycord.discord.Reaction { name: "😂", count: 2 }, bloodycord.discord.Reaction { name: "❤️", count: 1 }]
+    bloodycord.apply_notice(mut s, .History { channel: general, messages: [say(far, general, bob, "Message 51: 👍 sounds good"), say(far + minute, general, bob, "Message 52: short one"), say(far + 2 * minute, general, bob, "Message 53: a longer line about the plan for the weekend, so it wraps across the timeline at ordinary window widths"), last] })?
     bloodycord.apply_notice(mut s, .Event(.MessageAdded(say(day + 9, REF + 45, erin, "Hi Alice, Bob gave me your name. Can I ask about the trip?"))))?
     bloodycord.apply_notice(mut s, .Event(.MessageAdded(say(day + 10, REF + 46, spammer, "You won a prize"))))?
     let cmds = ui.Cmds.new<bloodycord.Action>()
     bloodycord.update(mut s, .Pref("blocked_note_closed", "1"), mut cmds)?
+    bloodycord.update(mut s, .Pref("recent_emoji", "🔥 💯 😆 💖"), mut cmds)?
     bloodycord.apply_notice(mut s, .Own(bloodycord.own_status.Own { status: "online", note: bloodycord.own_status.Note { text: "Testing Yapfast", emoji: "🧪" } }))?
 }
 

@@ -41,48 +41,6 @@ fn menu_line(mut v: ui.View<Action>, key: str, t: Chrome) {
     }
 }
 
-fn message_menu(s: AppState, t: Chrome, mut v: ui.View<Action>) {
-    let id = s.selected
-    let own = false
-    for row in s.rows { if row.id == id && row.author_id == 1 { own = true } }
-    let copies = option_on(s, "developer")
-    let height: f32 = (if linked(s) { 80.0 } else if own { 345.0 } else { 281.0 }) + (if copies { 41.0 } else { 0.0 })
-    context_menu(s, height, t, mut v) { mut v =>
-        if !linked(s) {
-            v.row("quick-react", ui.Box { h: .Fixed(40.0), justify: .SpaceBetween }) { mut v =>
-                for sign in REACTIONS {
-                    let style = v.style(ui.Style {
-                        bg: .Some(if enabled(s, "reaction:${id}:${sign}") { t.mention_bg } else { t.panel }), hover_bg: .Some(t.selected),
-                        radius: 16.0,
-                    })
-                    v.row(sign, ui.Box { w: .Fixed(32.0), h: .Fixed(32.0), style, align: .Center, justify: .Center }) { mut v =>
-                        v.on_click(.React(id, sign.clone()))
-                        v.describe_label("React with ${sign}")
-                        sign_view(s, mut v, sign, 18.0, t)
-                    }
-                }
-            }
-            if own { menu_item(mut v, "edit", "Edit Message", .Edit, false, t, .Edit(id)) }
-            menu_item(mut v, "reply", "Reply", .Reply, false, t, .Reply(id))
-            menu_item(mut v, "forward", "Forward", .Forward, false, t, .Forward(id))
-            menu_item(mut v, "thread", "Create Thread", .Thread, false, t, .Create("thread"))
-            menu_line(mut v, "line-a", t)
-            menu_item(mut v, "pin", if enabled(s, "pin:${id}") { "Unpin Message" } else { "Pin Message" }, .Pin, false, t, .Pin(id))
-        }
-        menu_item(mut v, "copy-text", "Copy Text", .Copy, false, t, .Copy(s.input.clone()))
-        menu_item(mut v, "unread", "Mark Unread", .Unread, false, t, .Unread(id))
-        if own {
-            menu_line(mut v, "line-b", t)
-            menu_item(mut v, "delete", "Delete Message", .Delete, true, t, .Delete(id))
-        }
-        if !own && !linked(s) { menu_item(mut v, "copy-link", "Copy Message Link", .Link, false, t, .Copy("bloodycord://message/${id}")) }
-        if copies {
-            menu_line(mut v, "line-c", t)
-            menu_item(mut v, "copy-id", "Copy Message ID", .Copy, false, t, .Copy("${id}"))
-        }
-    }
-}
-
 pub fn rail_menu(s: AppState, t: Chrome, mut v: ui.View<Action>) {
     let id = s.selected
     if id == 0 {

@@ -173,6 +173,8 @@ fn run_window(commands: std.sync.Channel<bloodycord.session.Command>, notices: s
         let frame_now = bloodycord.frame.state()
         if frame_now != app.state.frame {
             app.state.frame = frame_now
+            app.state.deeds.watching = !frame_now.behind
+            note_read(mut app.state) catch { _ => () }
             changed = true
         }
         // A few uploads per frame keep scrolling smooth.
@@ -247,6 +249,7 @@ fn run_window(commands: std.sync.Channel<bloodycord.session.Command>, notices: s
                 .Keep { name, text } => { let _ = jobs.try_send(.KeepTheme { name, text }) }
             }
         }
+        flush_reads(mut app.state, std.perf.now_ns())
         for command in std.mem.take(mut app.state.outbox) { let _ = commands.try_send(command.clone()) }
     }
     close_reels(mut shelf)

@@ -35,6 +35,17 @@ pub enum Ask {
     /// The page where the person links an account of this service.
     LinkPage(str),
     DropGrant(str),
+    /// Messages. `emoji` is the emoji itself, or name:id for one of a server.
+    EditMessage { channel: i64, id: i64, text: str },
+    DeleteMessage { channel: i64, id: i64 },
+    React { channel: i64, id: i64, emoji: str, added: bool },
+    Pin { channel: i64, id: i64, pinned: bool },
+    Pins(i64),
+    Forward { server: i64, channel: i64, id: i64, to: i64 },
+    /// Channels read up to a message.
+    Read(Vec<(i64, i64)>),
+    /// Unread from the message after `id`.
+    Unread { channel: i64, id: i64, mentions: i64 },
 }
 
 @derive(Eq, Show)
@@ -47,6 +58,9 @@ pub enum Reply {
     Saved(bloodycord.discord.Profile),
     Links { links: Vec<bloodycord.discord.Linked>, grants: Vec<bloodycord.discord.Grant> },
     Page(str),
+    /// A message as Discord has it after an edit or a forward.
+    Message { ask: Ask, message: bloodycord.discord.Message },
+    Pins { channel: i64, messages: Vec<bloodycord.discord.Message> },
 }
 
 pub enum Problem { SignedOut, NoAccess, Missing, RateLimited, Captcha, Refused(str), Unreadable(str), TooLarge, Unavailable }
@@ -107,6 +121,38 @@ fn answer(at: bloodycord.tls_ws.Endpoints, token: str, ask: Ask) -> Reply needs 
             if !page.starts_with("https://") { fail .Unavailable }
             return .Page(page)
         }
+        .EditMessage { channel, id, text } => {
+            let body = call(at, token, .Patch, "/channels/${channel}/messages/${id}", object([("content", quoted(text))]))?
+            return .Message { ask: ask.clone(), message: bloodycord.discord.message(std.json.Cursor.new(body.view_of())) catch { _ => fail .Unavailable } }
+        }
+        // One that is already gone is as good as deleted.
+        .DeleteMessage { channel, id } => {
+            let gone: Vec<u8> = []
+            let _ = call(at, token, .Delete, "/channels/${channel}/messages/${id}", "") catch { why => if why is .Missing { gone } else { fail why } }
+        }
+        .React { channel, id, emoji, added } => {
+            let path = "/channels/${channel}/messages/${id}/reactions/${part(emoji)}/@me"
+            let _ = call(at, token, if added { .Put } else { .Delete }, path, "")?
+        }
+        .Pin { channel, id, pinned } => { let _ = call(at, token, if pinned { .Put } else { .Delete }, "/channels/${channel}/messages/pins/${id}", "")? }
+        .Pins(channel) => {
+            let body = call(at, token, .Get, "/channels/${channel}/messages/pins?limit=50", "")?
+            return .Pins { channel, messages: bloodycord.discord.pins(body.view_of()) catch { _ => fail .Unavailable } }
+        }
+        .Forward { server, channel, id, to } => {
+            let from = object([("type", "1"), ("guild_id", if server > 0 { "\"${server}\"" } else { "null" }), ("channel_id", "\"${channel}\""), ("message_id", "\"${id}\"")])
+            let body = call(at, token, .Post, "/channels/${to}/messages", object([("content", "\"\""), ("tts", "false"), ("message_reference", from)]))?
+            return .Message { ask: ask.clone(), message: bloodycord.discord.message(std.json.Cursor.new(body.view_of())) catch { _ => fail .Unavailable } }
+        }
+        .Read(list) => {
+            if list.len() == 1 { let _ = call(at, token, .Post, "/channels/${list[0].0}/messages/${list[0].1}/ack", "{\"token\":null}")? }
+            else {
+                let states: Vec<str> = []
+                for (channel, id) in list { states.push(object([("channel_id", "\"${channel}\""), ("message_id", "\"${id}\"")])) }
+                let _ = call(at, token, .Post, "/read-states/ack-bulk", "{\"read_states\":[${std.text.join(states, ",")}]}")?
+            }
+        }
+        .Unread { channel, id, mentions } => { let _ = call(at, token, .Post, "/channels/${channel}/messages/${id}/ack", "{\"manual\":true,\"mention_count\":${mentions}}")? }
         .DropGrant(id) => { let _ = call(at, token, .Delete, "/oauth2/tokens/${part(id)}", "")? }
     }
     .Done(ask.clone())
@@ -164,6 +210,12 @@ pub fn problem(status: u16, body: [u8]) -> Problem {
         80003 => "You can't send a friend request to yourself."
         80004 => "No user has that username. Check the spelling."
         80007 => "You are already friends."
+        10008 => "That message is gone."
+        30003 => "This channel has reached the maximum number of pins."
+        30010 => "That message has reached the maximum number of reactions."
+        50005 => "You can only edit your own messages."
+        50013 => "You don't have permission to do that here."
+        90001 => "You can't react here, because this person blocked you."
         30002 => "You have reached the maximum number of friends."
         _ => ""
     }

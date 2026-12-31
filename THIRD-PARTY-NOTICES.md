@@ -24,6 +24,8 @@ Bloodycord ports parts of its interface from Rust to Blood, starting from commit
 | `src/ui/friends.blood` | `crates/yapfast-iced/src/friends/mod.rs` |
 | `src/ui/active_now.blood` | `crates/yapfast-iced/src/active_now.rs` |
 | `src/ui/requests.blood` | `crates/yapfast-iced/src/friends/requests.rs` |
+| `src/ui/message_actions.blood` | `crates/yapfast-iced/src/{timeline/view,menus,dialogs,header_popovers,found,forward}.rs`, `message/hover_bar.rs` |
+| `src/app/deeds.blood` (when reads go to Discord) | `crates/yapfast-discord/src/service/read_acks.rs` |
 | `src/ui/shell.blood` (home sidebar) | `crates/yapfast-iced/src/sidebar/{top,channels,dms}.rs` |
 
 ## Other components

@@ -27,26 +27,35 @@ fn send_draft(mut s: AppState) needs { sql.Db } fails { sql.Error } {
     let content = expand_emotes(s, s.draft.trim())
     if (content.is_empty() && s.uploads.is_empty()) || s.channel == 0 { return }
     let channel = s.channel
-    let edit = s.edit
-    if edit != 0 {
-        let _ = sql"UPDATE messages SET content=$content WHERE id=$edit AND author_id=1".exec()?
-        save_pref(mut s, "edited:${edit}", "1")?
-    } else {
-        let files = std.mem.take(mut s.uploads)
-        for path in files { content = "${content}\n[file: ${bloodycord.api.file_name(path)}]".trim() }
-        let id = put_message(channel, 1, content)?
-        for i in 0..files.len() { keep_local_file(id, i, files[i])? }
-        if s.reply != 0 { save_pref(mut s, "reply:${id}", "${s.reply}")? }
-        add_log(mut s, "Local message ${id} sent")
-    }
+    let files = std.mem.take(mut s.uploads)
+    for path in files { content = "${content}\n[file: ${bloodycord.api.file_name(path)}]".trim() }
+    let id = put_message(channel, 1, content)?
+    for i in 0..files.len() { keep_local_file(id, i, files[i])? }
+    if s.reply != 0 { save_pref(mut s, "reply:${id}", "${s.reply}")? }
+    add_log(mut s, "Local message ${id} sent")
     save_pref(mut s, "draft:${channel}", "")?
     s.draft = ""
-    s.edit = 0
     s.reply = 0
     s.reply_text = ""
     s.picker = .Closed
-    if edit == 0 { s.follow = true }
-    read_window(mut s, if edit == 0 { std.i64.MAX } else { s.page }, true)?
+    s.follow = true
+    read_window(mut s, std.i64.MAX, true)?
+}
+
+/// The name of a chosen emoji between colons.
+fn sign_text(s: AppState, token: str) -> str {
+    for i in 0..EMOJI.len() { if EMOJI[i].text == token { return ":${EMOJI[i].code}:" } }
+    if emote_named(s, token) is .Some(emote) { ":${emote.name}:" } else { token.clone() }
+}
+
+/// Keeps the last emoji used, the newest first.
+fn note_recent(mut s: AppState, token: str) needs { sql.Db } fails { sql.Error } {
+    let recent = token.clone()
+    let count: u64 = 1
+    for old in preference(s, "recent_emoji", "").split(" ") {
+        if old != token && !old.is_empty() && count < 21 { recent.push(" ${old}"); count += 1 }
+    }
+    save_pref(mut s, "recent_emoji", recent)?
 }
 
 fn create_local(mut s: AppState) needs { sql.Db } fails { sql.Error } {
@@ -77,15 +86,6 @@ fn create_local(mut s: AppState) needs { sql.Db } fails { sql.Error } {
         let _ = put_message(channel, 1, "[poll] ${name}")?
         read_window(mut s, std.i64.MAX, true)?
         s.panel = .Chat
-    } else if kind == "forward" {
-        let dest = std.num.parse_i64(name) catch { _ => 0i64 }
-        if channel_kind(s, dest) == "" { s.info = "Enter a valid channel ID."; return }
-        let content = message_text(selected)?
-        if !content.is_empty() {
-            let id = put_message(dest, 1, content)?
-            save_pref(mut s, "forward:${id}", "${selected}")?
-            navigate(mut s, dest)?
-        }
     } else if kind == "friend" {
         save_pref(mut s, "friend_request", name)?
         s.panel = .Friends
@@ -175,10 +175,7 @@ fn change(mut s: AppState, move msg: Action, mut cmds: ui.Cmds<Action>) needs { 
             s.picker = .Closed
             if panel == .Search { search(mut s)? }
             if panel == .ChannelSettings { s.selected = s.channel }
-            if panel == .Pins {
-                let channel = s.channel
-                s.results = sql"SELECT m.id,m.channel_id,m.author_id,m.content,m.timestamp FROM messages m JOIN ui_preferences p ON p.key='pin:' || m.id AND p.value='1' WHERE m.channel_id=$channel ORDER BY m.id DESC LIMIT 50".query_as<bloodycord.models.CachedMessage>()?
-            }
+            if panel == .Pins { open_pins(mut s)? }
             if panel == .Search || panel == .Switcher {
                 cmds.focus(ui.key("root").child("overlay").child("place").child("dialog").child("query"))
             }
@@ -191,12 +188,13 @@ fn change(mut s: AppState, move msg: Action, mut cmds: ui.Cmds<Action>) needs { 
             else if s.options.recording is .Some(_) { s.options.recording = .None }
             else if s.device != 0 { s.device = 0 }
             else if s.account { s.account = false }
-            else if s.picker != .Closed { s.picker = .Closed }
+            else if s.picker != .Closed { s.picker = .Closed; s.deeds.react_to = 0 }
             else if s.panel == .Settings && s.options.section == .Profiles && is_dirty(s.editor) && !s.editor.nudged { s.editor.nudged = true }
             else if s.panel != .Chat && s.panel != .Friends {
                 s.profiles.menu = false
                 s.panel = s.under
             }
+            else if s.panel == .Chat && s.edit != 0 { end_edit(mut s) }
             else if s.panel == .Friends { s.panel = .Chat }
             else {
                 s.unread = 0
@@ -261,6 +259,7 @@ fn change(mut s: AppState, move msg: Action, mut cmds: ui.Cmds<Action>) needs { 
         }
         .MemberFilter(text) => s.member_filter = move text
         .Pick(picker) => {
+            s.deeds.react_to = 0
             s.picker = if s.picker == picker { .Closed } else { picker }
             s.picker_filter = ""
             s.picker_top = 0.0
@@ -272,19 +271,21 @@ fn change(mut s: AppState, move msg: Action, mut cmds: ui.Cmds<Action>) needs { 
         }
         .PickEmoji(token) => {
             if s.note_open { pick_note_emoji(mut s, token); return }
+            let target = std.mem.replace(mut s.deeds.react_to, 0i64)
+            if target == IN_EDIT {
+                s.picker = .Closed
+                s.deeds.text = "${s.deeds.text}${if s.deeds.text.is_empty() || s.deeds.text.ends_with(" ") { "" } else { " " }}${sign_text(s, token)}"
+                note_recent(mut s, token)?
+                cmds.focus(edit_field_id(s.edit))
+                return
+            }
+            if target != 0 { s.picker = .Closed; react(mut s, target, token)?; note_recent(mut s, token)?; return }
             // The text field has no color pictures, so the draft holds the name until it is sent.
-            let text = token.clone()
-            for i in 0..EMOJI.len() { if EMOJI[i].text == token { text = ":${EMOJI[i].code}:"; break } }
-            for emote in s.emotes { if token == "#${emote.id}" { text = ":${emote.name}:" } }
+            let text = sign_text(s, token)
             s.draft.push("${text} ")
             save_pref(mut s, "draft:${s.channel}", s.draft.clone())?
             tell_typing(mut s)
-            let recent = token.clone()
-            let count: u64 = 1
-            for old in preference(s, "recent_emoji", "").split(" ") {
-                if old != token && !old.is_empty() && count < 21 { recent.push(" ${old}"); count += 1 }
-            }
-            save_pref(mut s, "recent_emoji", recent)?
+            note_recent(mut s, token)?
         }
         .PickerJump(section) => s.picker_jump = .Some(section)
         .SendGif(place) => send_gif(mut s, place)
@@ -322,38 +323,34 @@ fn change(mut s: AppState, move msg: Action, mut cmds: ui.Cmds<Action>) needs { 
             cmds.send(.Focus)
         }
         .Edit(id) => {
-            if sql"SELECT author_id FROM messages WHERE id=$id".scalar_opt<i64>()? == .Some(1i64) {
-                s.edit = id
-                s.reply = 0
-                s.draft = message_text(id)?
-                s.panel = .Chat
-                cmds.send(.Focus)
-            }
+            begin_edit(mut s, id)?
+            if s.edit == id { cmds.focus(edit_field_id(id)) }
         }
-        .Pin(id) => {
-            let key = "pin:${id}"
-            save_pref(mut s, key, if enabled(s, key) { "0" } else { "1" })?
-            s.panel = .Chat
-        }
+        .Pin(id) => toggle_pin(mut s, id)?
         .Delete(id) => {
-            if sql"SELECT author_id FROM messages WHERE id=$id".scalar_opt<i64>()? == .Some(1i64) {
+            let author = sql"SELECT author_id FROM messages WHERE id=$id".scalar_opt<i64>()? ?? 0
+            if can_erase(s, s.channel, author) {
                 s.selected = id
                 s.panel = .Delete
             } else { s.info = "You can only delete your own messages." }
         }
-        .Forward(id) => { s.selected = id; s.panel = .Create; s.create_kind = "forward"; s.input = "" }
+        .Forward(id) => {
+            begin_forward(mut s, id)
+            cmds.focus(ui.key("root").child("overlay").child("place").child("dialog").child("forward-search"))
+        }
+        .Deed(act) => {
+            let opens = act is .AddReaction(_)
+            change_deeds(mut s, move act)?
+            if opens { cmds.focus(ui.key("root").child("picker-layer").child("picker-place").child("picker").child("picker-head").child("picker-filter")) }
+        }
         .React(id, sign) => {
-            let key = "reaction:${id}:${sign}"
-            save_pref(mut s, key, if enabled(s, key) { "0" } else { "1" })?
+            react(mut s, id, sign)?
+            note_recent(mut s, sign)?
             if s.panel == .Menu { s.panel = .Chat }
         }
         .Reveal(id) => s.reveal = if s.reveal == id { 0i64 } else { id }
         .Expand(id) => s.expanded = id
-        .Unread(id) => {
-            s.unread = id
-            save_pref(mut s, "unread_server:${s.server}", "1")?
-            s.panel = .Chat
-        }
+        .Unread(id) => mark_unread(mut s, id)?
         .Profile(id) => open_profile(mut s, id, .None)
         .FullProfile(id, tab) => open_profile(mut s, id, .Some(tab))
         .People(act) => change_people(mut s, move act)?
@@ -381,6 +378,7 @@ fn change(mut s: AppState, move msg: Action, mut cmds: ui.Cmds<Action>) needs { 
                 for id in ids { save_pref(mut s, "folder-member:${id}", "0")? }
             }
             save_pref(mut s, key, value)?
+            if key == "hidden_channels" { refresh_navigation(mut s)? }
             if key == "compact" { read_window(mut s, s.page, true)? }
         }
         .Themes(act) => change_themes(mut s, move act)?
@@ -421,10 +419,7 @@ fn change(mut s: AppState, move msg: Action, mut cmds: ui.Cmds<Action>) needs { 
         .Create(kind) => { s.panel = .Create; s.create_kind = move kind; s.input = "" }
         .Confirm => {
             if s.panel == .Delete {
-                let id = s.selected
-                let _ = sql"DELETE FROM messages WHERE id=$id AND author_id=1".exec()?
-                read_window(mut s, s.page, true)?
-                s.panel = .Chat
+                erase(mut s, s.selected)?
             } else if s.panel == .Create { create_local(mut s)? }
         }
         .Vote(id, vote) => {
@@ -486,7 +481,7 @@ fn change(mut s: AppState, move msg: Action, mut cmds: ui.Cmds<Action>) needs { 
             s.panel = if s.channel == 0 { .Friends } else { .Chat }
             let channels: Vec<i64> = []
             for channel in s.channels { if channel.server_id == id { channels.push(channel.id) } }
-            for channel in channels { mark_read(mut s, channel)? }
+            for channel in channels { mark_read(mut s, channel)?; read_channel(mut s, channel)? }
             save_pref(mut s, "unread_server:${id}", "0")?
             if s.server == id { s.unread = 0 }
         }

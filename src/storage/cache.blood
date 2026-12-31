@@ -68,6 +68,16 @@ pub fn prepare_local() needs { sql.Db } fails { sql.Error } {
             up: "ALTER TABLE people ADD COLUMN username TEXT NOT NULL DEFAULT ''; ALTER TABLE channels ADD COLUMN waiting INTEGER NOT NULL DEFAULT 0;",
         },
     ])?
+    let _ = sql.migrate([
+        sql.Migration {
+            version: 8,
+            name: "reactions_pins_and_permissions",
+            up: "ALTER TABLE channels ADD COLUMN allowed INTEGER NOT NULL DEFAULT -1; ALTER TABLE channels ADD COLUMN last INTEGER NOT NULL DEFAULT 0;
+                ALTER TABLE messages ADD COLUMN raw TEXT NOT NULL DEFAULT ''; ALTER TABLE messages ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0;
+                CREATE TABLE reactions(message_id INTEGER NOT NULL, name TEXT NOT NULL, emoji_id INTEGER NOT NULL, animated INTEGER NOT NULL, count INTEGER NOT NULL, mine INTEGER NOT NULL, PRIMARY KEY(message_id, name, emoji_id));
+                CREATE TRIGGER messages_reactions AFTER DELETE ON messages BEGIN DELETE FROM reactions WHERE message_id=OLD.id; END;",
+        },
+    ])?
 }
 
 pub fn refresh_navigation(mut s: AppState) needs { sql.Db } fails { sql.Error } {
@@ -77,11 +87,19 @@ pub fn refresh_navigation(mut s: AppState) needs { sql.Db } fails { sql.Error } 
     s.stickers = sql"SELECT id,server_id,name,format FROM stickers ORDER BY server_id,id".query_as<bloodycord.models.CachedSticker>()?
     if linked(s) {
         s.servers = sql"SELECT id,name,icon_url FROM servers WHERE id >= $edge ORDER BY id".query_as<bloodycord.models.CachedServer>()?
-        s.channels = sql"SELECT id,server_id,name,type AS channel_type,position,parent,icon,waiting FROM channels WHERE id >= $edge ORDER BY CASE type WHEN 'voice' THEN 1 ELSE 0 END,position,id".query_as<bloodycord.models.CachedChannel>()?
+        s.channels = sql"SELECT id,server_id,name,type AS channel_type,position,parent,icon,waiting,allowed,last FROM channels WHERE id >= $edge ORDER BY CASE type WHEN 'voice' THEN 1 ELSE 0 END,position,id".query_as<bloodycord.models.CachedChannel>()?
+        if !enabled(s, "hidden_channels") { drop_hidden(mut s) }
         return
     }
     s.servers = sql"SELECT id,name,icon_url FROM servers WHERE id > 0 AND id < $edge ORDER BY id".query_as<bloodycord.models.CachedServer>()?
-    s.channels = sql"SELECT id,server_id,name,type AS channel_type,position,parent,icon,waiting FROM channels WHERE id < $edge ORDER BY CASE WHEN server_id < 0 THEN -id ELSE id END,id".query_as<bloodycord.models.CachedChannel>()?
+    s.channels = sql"SELECT id,server_id,name,type AS channel_type,position,parent,icon,waiting,allowed,last FROM channels WHERE id < $edge ORDER BY CASE WHEN server_id < 0 THEN -id ELSE id END,id".query_as<bloodycord.models.CachedChannel>()?
+}
+
+/// Takes out the channels that this account can't open.
+fn drop_hidden(mut s: AppState) {
+    let kept: Vec<bloodycord.models.CachedChannel> = []
+    for channel in s.channels { if channel.channel_type == "category" || bloodycord.discord.sees(channel.allowed) { kept.push(channel.clone()) } }
+    s.channels = kept
 }
 
 /// Clears unread state for one channel.
@@ -123,6 +141,7 @@ pub fn select_channel(mut s: AppState, id: i64) needs { sql.Db } fails { sql.Err
             s.reply = 0
             s.reply_text = ""
             s.edit = 0
+            s.deeds.held = 0
             s.reveal = 0
             s.unread = 0
             s.typing = false
@@ -137,6 +156,7 @@ pub fn select_channel(mut s: AppState, id: i64) needs { sql.Db } fails { sql.Err
             save_pref(mut s, if bloodycord.discord.is_synced(id) { "synced_channel" } else { "channel" }, "${id}")?
             read_window(mut s, std.i64.MAX, true)?
             request_history(mut s, id)
+            read_channel(mut s, id)?
             return
         }
     }
@@ -165,6 +185,8 @@ pub fn read_window(mut s: AppState, position: i64, invalidate: bool) needs { sql
 
 fn load_media(mut s: AppState) needs { sql.Db } fails { sql.Error } {
     s.media = Map.new()
+    s.reactions = Map.new()
+    s.pinned = Set.new()
     if s.rows.is_empty() { return }
     let channel = s.channel
     let first = s.rows[0].id
@@ -172,6 +194,11 @@ fn load_media(mut s: AppState) needs { sql.Db } fails { sql.Error } {
     for item in sql"SELECT a.message_id,a.kind,a.name,a.note,a.url,a.page,a.w,a.h FROM media a JOIN messages m ON m.id=a.message_id WHERE m.channel_id=$channel AND a.message_id BETWEEN $first AND $last ORDER BY a.message_id,a.position".query_as<bloodycord.models.CachedMedia>()? {
         s.media.push_entry(item.message_id, item.clone())
     }
+    if !linked(s) { return }
+    for item in sql"SELECT r.message_id,r.name,r.emoji_id,r.animated,r.count,r.mine FROM reactions r JOIN messages m ON m.id=r.message_id WHERE m.channel_id=$channel AND r.message_id BETWEEN $first AND $last ORDER BY r.message_id,r.rowid".query_as<bloodycord.models.CachedReaction>()? {
+        s.reactions.push_entry(item.message_id, item.clone())
+    }
+    for item in sql"SELECT id FROM messages WHERE channel_id=$channel AND pinned=1 AND id BETWEEN $first AND $last".query_as<OnlyId>()? { s.pinned.insert(item.id) }
 }
 
 pub fn put_message(channel: i64, author: i64, content: str) -> i64 needs { sql.Db } fails { sql.Error } {

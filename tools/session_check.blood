@@ -1,5 +1,5 @@
 /// Runs the real session worker against `tools/fake_discord.py`. It is not part of the shipped app.
-/// Usage: PORT CA_FILE (sign-in|resume|dm|older|send|upload|sticker|gif|status|people|sign-out|untrusted|window)
+/// Usage: PORT CA_FILE (sign-in|resume|dm|older|send|upload|sticker|gif|status|people|deeds|sign-out|untrusted|window)
 namespace bloodycord.session_check
 
 layer TestRoots(pem: str): std.sys.TlsRoots {
@@ -77,6 +77,29 @@ fn people_step(mut s: bloodycord.AppState, step: u64, notice: bloodycord.session
     good
 }
 
+/// One step of the round that changes messages. `last` is the id of the message that was sent for it.
+fn deeds_step(mut s: bloodycord.AppState, step: u64, last: i64) -> bool needs { sql.Db, std.sys.Stdio, std.sys.Fs, std.sys.Env, std.sys.Process } fails { sql.Error } {
+    let cmds = ui.Cmds.new<bloodycord.Action>()
+    let actions: Vec<bloodycord.Action> = []
+    let chips = bloodycord.chips_of(s, last)
+    let good = match step {
+        0 => { actions = [.Edit(last), .Deed(.Text("Edited :spark:")), .Deed(.Save)]; s.total >= 8 }
+        1 => { let ok = s.edit == 0 && s.deeds.error.is_empty() && bloodycord.message_text(last)? == "Edited <:spark:6000000000000000001>"; actions = [.React(last, "👍")]; ok }
+        2 => { let ok = chips.len() == 1 && chips[0].count == 1 && chips[0].mine; actions = [.React(last, "#6000000000000000001")]; ok }
+        3 => { let ok = chips.len() == 2 && chips[1].sign == "#6000000000000000001"; actions = [.React(last, "👍")]; ok }
+        4 => { let ok = chips.len() == 1; actions = [.React(last, "🔥")]; ok }
+        5 => { let ok = chips.len() == 1 && s.info.contains("blocked you"); actions = [.Pin(last)]; ok }
+        6 => { let ok = bloodycord.is_pinned(s, last); actions = [.Open(.Pins)]; ok }
+        7 => { let ok = s.deeds.pins.len() == 1 && s.deeds.pins[0].content == "The pinned one." && !bloodycord.is_pinned(s, last); actions = [.Close, .Unread(last)]; ok }
+        8 => { actions = [.Forward(last), .Deed(.Choose(4_000_000_000_000_000_001)), .Deed(.Send)]; true }
+        9 => { let ok = s.panel == .Chat && s.info == "Message forwarded."; actions = [.Deed(.Erase(last))]; ok }
+        _ => bloodycord.row_of(s, last) is .None
+    }
+    if !good { std.sys.Stdio.eprintln("message step ${step} is wrong: ${s.info} ${s.deeds.error} total=${s.total}") }
+    for action in actions { bloodycord.update(mut s, action.clone(), mut cmds)? }
+    good
+}
+
 fn run(mode: str, at: bloodycord.tls_ws.Endpoints) -> u8
     needs { sql.Db, std.sys.Stdio, std.sys.Process, std.sys.Fs, std.sys.Env, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup, http.Client, tls.Tls, bloodycord.rsa.Native, bloodycord.assets.Native, std.tasks.Tasks }
     fails { sql.Error } {
@@ -96,6 +119,7 @@ fn run(mode: str, at: bloodycord.tls_ws.Endpoints) -> u8
             let confirmed = false
             let seen = false
             let step: u64 = 0
+            let last: i64 = 0
             while std.sys.Clock.now() < deadline {
                 let notice = match notices.recv_timeout(200_000_000) { .Ok(found) => found, .Err(_) => continue }
                 std.sys.Stdio.eprintln(describe(notice))
@@ -104,6 +128,21 @@ fn run(mode: str, at: bloodycord.tls_ws.Endpoints) -> u8
                     good = people_step(mut s, step, notice)?
                     step += 1
                     if !good || step == 15 { break }
+                }
+                if mode == "deeds" {
+                    if notice is .History { .. } && last == 0 {
+                        s.draft = "For the check."
+                        bloodycord.send_to_discord(mut s)?
+                    }
+                    // Reads go in between, so their answers do not count as a step.
+                    bloodycord.flush_reads(mut s, std.perf.now_ns() + 2_000_000_000)
+                    let counts = match notice { .Sent(_) => true, .Social(.Done(.Read(_))) => { seen = true; false }, .Social(_) => true, _ => false }
+                    if notice is .Sent(message) { last = message.id }
+                    if counts {
+                        good = deeds_step(mut s, step, last)?
+                        step += 1
+                        if !good || step == 11 { good = good && seen; break }
+                    }
                 }
                 if notice is .Event(.Ready(_)) && mode == "send" {
                     s.draft = "Sent from the check."
@@ -210,7 +249,7 @@ fn run(mode: str, at: bloodycord.tls_ws.Endpoints) -> u8
                 if notice is .Event(.Ready(_)) && mode == "sign-out" { let _ = commands.send(.SignOut) }
                 if notice is .SignedOut && mode == "sign-out" { good = !bloodycord.linked(s); break }
                 if notice is .Failed(_) { good = mode == "untrusted"; break }
-                if notice is .Event(.MessageAdded(_)) && mode != "sign-out" && mode != "send" && mode != "older" && mode != "dm" && mode != "upload" && mode != "sticker" && mode != "status" && mode != "gif" && mode != "people" { good = s.total == 8 && !s.welcome; break }
+                if notice is .Event(.MessageAdded(_)) && mode != "sign-out" && mode != "send" && mode != "older" && mode != "dm" && mode != "upload" && mode != "sticker" && mode != "status" && mode != "gif" && mode != "people" && mode != "deeds" { good = s.total == 8 && !s.welcome; break }
                 for command in std.mem.take(mut s.outbox) { let _ = commands.send(command.clone()) }
             }
             let secrets = sql"SELECT count(*) FROM ui_preferences WHERE value LIKE '%fake.session.token%'".scalar<i64>()?

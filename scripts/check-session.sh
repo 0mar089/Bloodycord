@@ -69,6 +69,17 @@ expected = [["POST", me + "/relationships", {"username": name, "discriminator": 
     ["PATCH", me, {"global_name": "Omar \"O\"", "avatar": photo}], ["PATCH", me + "/profile", {"bio": "Before\nSecond"}],
     ["PATCH", me + "/connections/github/77", {"visibility": 0}], ["DELETE", "/oauth2/tokens/88", {}], ["DELETE", me + "/connections/github/77", {}]]
 assert seen == expected, seen' "$work/photo.png"
+        # Each change to a message once, in order. Read marks may come in between.
+        curl -sk "https://localhost:$port/stats" | python3 -c '
+import json, sys
+seen = json.load(sys.stdin)["deeds"]
+at = "/channels/3000000000000000002/messages/"
+marks = [d for d in seen if d[1].endswith("/ack") or d[1].endswith("ack-bulk")]
+assert any(d[2].get("manual") is True and d[2]["mention_count"] == 0 for d in marks if d[1].endswith("/ack")), marks
+react = lambda verb, emoji: [verb, f"{at}MESSAGE/reactions/{emoji}/@me", None]
+expected = [["PATCH", at + "MESSAGE", {"content": "Edited <:spark:6000000000000000001>"}], react("PUT", "\U0001f44d"), react("PUT", "spark:6000000000000000001"), react("DELETE", "\U0001f44d"),
+    react("PUT", "\U0001f525"), ["PUT", at + "pins/MESSAGE", None], ["POST", "/channels/4000000000000000001/messages", {"forward": True, "content": ""}], ["DELETE", at + "MESSAGE", None]]
+assert [d for d in seen if d not in marks] == expected, seen'
         # The server got the same bytes that are on disk.
         curl -sk "https://localhost:$port/stats" | grep -q "$(sha256sum "$work/photo.png" | cut -d' ' -f1)"
     fi
@@ -82,7 +93,7 @@ fi
 round 18803 --captcha-refused untrusted >"$work/refused.log" 2>&1 & refused=$!
 round 18804 --bad-fingerprint untrusted >"$work/fingerprint.log" 2>&1 & fingerprint=$!
 # These use the keyring, so they go one after another.
-round 18801 "" sign-in resume dm older send upload sticker gif status people sign-out
+round 18801 "" sign-in resume dm older send upload sticker gif status people deeds sign-out
 [ -z "$(secret-tool lookup application bloodycord kind session || true)" ]
 round 18802 --captcha sign-in sign-out
 round 18805 --revoked untrusted

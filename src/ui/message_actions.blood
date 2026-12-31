@@ -1,0 +1,519 @@
+/// What can be done to a message: its menu, the bar under the pointer, reactions, the edit box, the
+/// pinned messages, and the dialogs that delete and forward.
+/// Measures, order and words follow Yapfast 98f12ca (GPL-3.0-or-later): timeline/view.rs, menu.rs,
+/// dialogs.rs, header_popovers.rs, found.rs and forward.rs. See THIRD-PARTY-NOTICES.md.
+namespace bloodycord
+
+const MESSAGE_MENU_W: f32 = 224.0
+const DELETE_W: f32 = 520.0
+const FORWARD_W: f32 = 440.0
+const PINS_W: f32 = 420.0
+const TIP_GREEN: u32 = 0x5eb479
+
+fn wash(t: Chrome) -> ui.Color { ui.Color.mix_srgb(t.menu, t.ink, 0.06) }
+
+/// An emoji as a picture, or as text until it loads.
+fn sign_view(s: AppState, mut v: ui.View<Action>, sign: str, source: str, size: f32, t: Chrome) {
+    if picture(s, picture_key(source, GLYPH_PX, false)) is .Some(found) { v.image("sign", ui.Size { w: size, h: size }, found.id) }
+    else if sign.starts_with("#") { v.spacer("sign", .Fixed(size), .Fixed(size)) }
+    else { line_text(mut v, "sign", sign, .Hug, t.ink, size * 0.8, ui.FACE_REGULAR, size) }
+}
+
+fn action_row(mut v: ui.View<Action>, key: str, name: str, which: Icon, hint: str, danger: bool, t: Chrome, move action: Action) {
+    let style = v.style(ui.Style {
+        bg: .Some(ui.Color.clear()), hover_bg: .Some(if danger { ui.Color.mix_srgb(t.menu, t.danger, 0.1) } else { wash(t) }), radius: 4.0,
+        pad: ui.Insets.xy(8.0, 0.0),
+    })
+    let color = if danger { ui.Color.mix_srgb(t.danger, t.ink, 0.3) } else { t.ink }
+    v.row(key, ui.Box { h: .Fixed(36.0), style, align: .Center, gap: 8.0 }) { mut v =>
+        v.on_click(move action)
+        v.describe_label(name)
+        icon(mut v, "icon", which, 16.0, if danger { color } else { t.dim })
+        line_text(mut v, "name", name, .Fill, color, 14.0, FACE_MEDIUM, 18.0)
+        if !hint.is_empty() { line_text(mut v, "hint", hint, .Hug, t.muted, 12.0, FACE_MEDIUM, 16.0) }
+    }
+}
+
+fn action_line(mut v: ui.View<Action>, key: str, t: Chrome) {
+    let line = surface(mut v, ui.Color.mix_srgb(t.menu, t.ink, 0.1), 0.0, 0.0)
+    v.row(key, ui.Box { h: .Fixed(17.0), align: .Center }) { mut v => v.rect("line", ui.Box { h: .Fixed(1.0), style: line }) }
+}
+
+pub fn message_menu(s: AppState, t: Chrome, mut v: ui.View<Action>) {
+    let id = s.selected
+    let .Some(row) = row_of(s, id) else { return }
+    let own = is_me(s, row.author_id)
+    let reacts = can_react(s, row.channel_id)
+    let writes = can_write(s, row.channel_id)
+    let pins = can_pin(s, row.channel_id)
+    let erases = can_erase(s, row.channel_id, row.author_id)
+    let copies = option_on(s, "developer")
+    let link = if linked(s) { "https://discord.com/channels/${if s.server > 0 { "${s.server}" } else { "@me" }}/${row.channel_id}/${id}" } else { "bloodycord://message/${id}" }
+    let height: f32 = 20.0 + 36.0 * 4.0
+    if reacts { height += 48.0 + 36.0 }
+    if own { height += 36.0 }
+    if writes { height += 36.0 }
+    if !linked(s) { height += 36.0 }
+    if pins { height += 36.0 }
+    if erases { height += 53.0 }
+    if copies { height += 53.0 }
+    let layer = v.style(ui.Style { overlay: true })
+    v.stack("overlay", ui.Box { h: .Fill, style: layer }) { mut v =>
+        v.key(.Escape, ui.Mods {}, .Close)
+        let plain = ui.Mods {}
+        if reacts { v.key(.Char { ch: 97 }, plain, .Deed(.AddReaction(id))) }
+        if own { v.key(.Char { ch: 101 }, plain, .Edit(id)) }
+        if writes { v.key(.Char { ch: 114 }, plain, .Reply(id)) }
+        v.key(.Char { ch: 102 }, plain, .Forward(id))
+        if !linked(s) { v.key(.Char { ch: 116 }, plain, .Create("thread")) }
+        v.key(.Char { ch: 99 }, plain, .Copy(s.input.clone()))
+        if pins { v.key(.Char { ch: 112 }, plain, .Pin(id)) }
+        v.key(.Char { ch: 117 }, plain, .Unread(id))
+        v.key(.Char { ch: 108 }, plain, .Copy(link.clone()))
+        if erases {
+            v.key(.Delete, plain, .Delete(id))
+            v.key(.Delete, ui.Mods { shift: true }, .Deed(.Erase(id)))
+        }
+        let signs = quick_signs(s, 4)
+        let digits = option_on(s, "reaction_digits")
+        if reacts && digits { for i in 0..signs.len() { v.key(.Char { ch: 49 + i.to_u32() }, plain, .React(id, signs[i].clone())) } }
+        backdrop(mut v, 0.0, .Close)
+        let left = std.num.clamp(s.press_x, 8.0, std.num.max(8.0, v.vp().w - MESSAGE_MENU_W - 8.0))
+        let top = std.num.clamp(s.press_y, 8.0, std.num.max(8.0, v.vp().h - height - 8.0))
+        let place = v.style(ui.Style { blocks_input: false, pad: ui.Insets { left, top } })
+        v.col("menu-place", ui.Box { h: .Fill, style: place }) { mut v =>
+            let card = v.style(ui.Style {
+                overlay: true, bg: .Some(t.menu), border: .Some(t.edge), border_w: 1.0, radius: 8.0, pad: ui.Insets.all(9.0),
+                shadow_blur: 16.0, shadow_dy: 8.0, shadow_alpha: 0.24,
+            })
+            v.col("menu", ui.Box { w: .Fixed(MESSAGE_MENU_W), style: card }) { mut v =>
+                if reacts {
+                    let row_style = v.style(ui.Style { pad: ui.Insets { left: 2.0, right: 2.0, bottom: 4.0 } })
+                    v.row("quick-react", ui.Box { h: .Fixed(48.0), style: row_style, gap: 4.0 }) { mut v =>
+                        for i in 0..signs.len() { quick_react(s, id, signs[i], if digits { "${i + 1}" } else { "" }, t, mut v) }
+                    }
+                    action_row(mut v, "react", "Add reaction", .Emoji, "A", false, t, .Deed(.AddReaction(id)))
+                }
+                if own { action_row(mut v, "edit", "Edit message", .Edit, "E", false, t, .Edit(id)) }
+                if writes { action_row(mut v, "reply", "Reply", .Reply, "R", false, t, .Reply(id)) }
+                action_row(mut v, "forward", "Forward", .Forward, "F", false, t, .Forward(id))
+                if !linked(s) { action_row(mut v, "thread", "Create Thread", .Thread, "T", false, t, .Create("thread")) }
+                action_row(mut v, "copy-text", "Copy text", .Copy, "C", false, t, .Copy(s.input.clone()))
+                if pins { action_row(mut v, "pin", if is_pinned(s, id) { "Unpin message" } else { "Pin message" }, if is_pinned(s, id) { .PinOff } else { .Pin }, "P", false, t, .Pin(id)) }
+                action_row(mut v, "unread", "Mark Unread", .Message, "U", false, t, .Unread(id))
+                action_row(mut v, "copy-link", "Copy Message Link", .Link, "L", false, t, .Copy(link.clone()))
+                if erases {
+                    action_line(mut v, "line-b", t)
+                    action_row(mut v, "delete", "Delete message", .Delete, "Del", true, t, .Delete(id))
+                    skip_question(mut v, id)
+                }
+                if copies {
+                    action_line(mut v, "line-c", t)
+                    action_row(mut v, "copy-id", "Copy Message ID", .IdCard, "", false, t, .Copy("${id}"))
+                }
+            }
+        }
+    }
+}
+
+/// Shift deletes without asking.
+fn skip_question(mut v: ui.View<Action>, id: i64) {
+    v.on_input_masked(ui.InputMask.of(.Down), |move ev| {
+        match ev.kind {
+            .Down { button: .Left, .. } if ev.mods.shift => .Send(.Deed(.Erase(id)))
+            _ => .Pass
+        }
+    })
+}
+
+fn quick_react(s: AppState, id: i64, sign: str, digit: str, t: Chrome, mut v: ui.View<Action>) {
+    let mine = false
+    for chip in chips_of(s, id) { if chip.sign == sign && chip.mine { mine = true } }
+    let style = v.style(ui.Style { bg: .Some(if mine { t.mention_bg } else { t.field }), hover_bg: .Some(wash(t)), radius: 8.0 })
+    v.stack("sign-${sign}", ui.Box { w: .Fixed(44.0), h: .Fixed(44.0), style }) { mut v =>
+        v.on_click(.React(id, sign.clone()))
+        v.describe_label("React with ${sign_name(s, sign)}")
+        v.row("center", ui.Box { w: .Fixed(44.0), h: .Fixed(44.0), align: .Center, justify: .Center }) { mut v => sign_view(s, mut v, sign, sign_source(s, sign), 24.0, t) }
+        if !digit.is_empty() {
+            let corner = v.style(ui.Style { blocks_input: false, pad: ui.Insets { right: 4.0, bottom: 2.0 } })
+            v.col("corner", ui.Box { w: .Fixed(44.0), h: .Fixed(44.0), style: corner, align: .End, justify: .End }) { mut v =>
+                line_text(mut v, "digit", digit, .Hug, t.muted, 10.0, FACE_SEMIBOLD, 12.0)
+            }
+        }
+    }
+}
+
+fn sign_name(s: AppState, sign: str) -> str { if emote_named(s, sign) is .Some(emote) { ":${emote.name}:" } else { sign.clone() } }
+
+/// The bar at the top right of the message under the pointer.
+fn hover_bar(s: AppState, id: i64, t: Chrome, mut v: ui.View<Action>) {
+    let .Some(row) = row_of(s, id) else { return }
+    let layer = v.style(ui.Style { pad: ui.Insets { right: 16.0 }, blocks_input: false })
+    v.row("bar-layer", ui.Box { h: .Fixed(0.0), style: layer, justify: .End, align: .Center }) { mut v =>
+        let card = v.style(ui.Style {
+            overlay: true, bg: .Some(t.raised), border: .Some(t.edge), border_w: 1.0, radius: 8.0, pad: ui.Insets.all(3.0),
+            shadow_blur: 8.0, shadow_dy: 2.0, shadow_alpha: 0.24,
+        })
+        v.row("bar", ui.Box { w: .Hug, h: .Fixed(38.0), style: card, align: .Center }) { mut v =>
+            if can_react(s, row.channel_id) {
+                for sign in quick_signs(s, 3) {
+                    let style = v.style(ui.Style { bg: .Some(ui.Color.clear()), hover_bg: .Some(t.selected), radius: 4.0 })
+                    v.row("sign-${sign}", ui.Box { w: .Fixed(32.0), h: .Fixed(32.0), style, align: .Center, justify: .Center }) { mut v =>
+                        v.on_click(.React(id, sign.clone()))
+                        v.describe_label("React with ${sign_name(s, sign)}")
+                        sign_view(s, mut v, sign, sign_source(s, sign), 20.0, t)
+                    }
+                }
+                let line = surface(mut v, t.edge, 0.0, 0.0)
+                v.row("bar-line", ui.Box { w: .Fixed(9.0), h: .Fixed(20.0), justify: .Center }) { mut v => v.rect("line", ui.Box { w: .Fixed(1.0), h: .Fixed(20.0), style: line }) }
+                bar_action(mut v, "react", .Emoji, "Add reaction", t, .Deed(.AddReaction(id)))
+            }
+            if is_me(s, row.author_id) { bar_action(mut v, "edit", .Edit, "Edit", t, .Edit(id)) }
+            else if can_write(s, row.channel_id) { bar_action(mut v, "reply", .Reply, "Reply", t, .Reply(id)) }
+            bar_action(mut v, "forward", .Forward, "Forward", t, .Forward(id))
+            bar_action(mut v, "actions", .More, "More", t, .Menu(id))
+        }
+    }
+}
+
+fn bar_action(mut v: ui.View<Action>, key: str, which: Icon, hint: str, t: Chrome, move action: Action) {
+    let hot = v.hover_within(v.scope_id().child(key))
+    let style = v.style(ui.Style { bg: .Some(ui.Color.clear()), hover_bg: .Some(t.selected), radius: 4.0 })
+    v.row(key, ui.Box { w: .Fixed(32.0), h: .Fixed(32.0), style, align: .Center, justify: .Center }) { mut v =>
+        v.on_click(move action)
+        v.describe_label(hint)
+        icon(mut v, "icon", which, 20.0, if hot { t.ink } else { t.dim })
+    }
+}
+
+/// Chips under a message, in as many lines as they need.
+fn reactions(s: AppState, id: i64, t: Chrome, mut v: ui.View<Action>) {
+    let chips = chips_of(s, id)
+    if chips.is_empty() { return }
+    let most = words_width(s, v.vp().w)
+    let gap = v.style(ui.Style { pad: ui.Insets { top: 4.0 } })
+    v.col("reactions", ui.Box { style: gap, gap: 4.0 }) { mut v =>
+        let from: u64 = 0
+        let line: u64 = 0
+        loop {
+            let to = from
+            let used: f32 = 0.0
+            while to < chips.len() {
+                let next = 46.0 + "${chips[to].count}".len().to_f32() * 9.0
+                if to > from && used + next > most { break }
+                used += next
+                to += 1
+            }
+            let last = to == chips.len()
+            v.row("line-${line}", ui.Box { gap: 4.0 }) { mut v =>
+                for i in from..to { reaction_chip(s, id, chips[i], t, mut v) }
+                if last && can_react(s, s.channel) {
+                    let style = v.style(ui.Style { bg: .Some(t.raised), hover_bg: .Some(t.selected), radius: 8.0 })
+                    v.row("react-more", ui.Box { w: .Fixed(34.0), h: .Fixed(30.0), style, align: .Center, justify: .Center }) { mut v =>
+                        v.on_click(.Deed(.AddReaction(id)))
+                        v.describe_label("Add reaction")
+                        icon(mut v, "mark", .React, 18.0, t.dim)
+                    }
+                }
+            }
+            if last { break }
+            from = to
+            line += 1
+        }
+    }
+}
+
+fn reaction_chip(s: AppState, id: i64, chip: Chip, t: Chrome, mut v: ui.View<Action>) {
+    let style = v.style(ui.Style {
+        bg: .Some(if chip.mine { t.mention_bg } else { t.raised }), hover_bg: .Some(if chip.mine { t.mention_bg } else { t.selected }),
+        border: .Some(if chip.mine { ui.Color.mix_srgb(t.base, t.accent, 0.7) } else { t.raised }), border_w: 1.0,
+        radius: 8.0, pad: ui.Insets.xy(8.0, 0.0),
+    })
+    v.row("react-${chip.sign}", ui.Box { w: .Hug, h: .Fixed(30.0), style, align: .Center, gap: 4.0 }) { mut v =>
+        v.on_click(.React(id, chip.sign.clone()))
+        v.describe_label("${chip.name}, ${counted(chip.count.to_u64(), "reaction")}${if chip.mine { ", yours" } else { "" }}")
+        sign_view(s, mut v, chip.sign, chip.source, 22.0, t)
+        line_text(mut v, "count", "${chip.count}", .Hug, if chip.mine { t.accent } else { t.dim }, 16.0, FACE_BOLD, 20.0)
+    }
+}
+
+pub fn edit_field_id(id: i64) -> ui.Id {
+    ui.key("root").child("body").child("chat").child("main").child("conversation").child("timeline").child("history").child("feed")
+        .child("message-${id}").child("line").child("text").child("edit-box").child("edit-text")
+}
+
+/// The message's own text in a box, in its place.
+fn edit_box(s: AppState, t: Chrome, mut v: ui.View<Action>) {
+    let top = v.style(ui.Style { bg: .Some(t.composer), radius: 8.0, pad: ui.Insets { left: 16.0, right: 10.0 } })
+    v.row("edit-box", ui.Box { h: .Fixed(56.0), style: top, align: .Center, gap: 8.0 }) { mut v =>
+        let spec = composer_field(mut v, t, s.deeds.text.is_empty())
+        spec.h = .Fixed(56.0)
+        v.field("edit-text", "Edit message", s.deeds.text, spec, |move text| .Deed(.Text(move text)))
+        v.on_input_masked(ui.InputMask.of(.Key), edit_keys)
+        composer_button(mut v, "edit-emoji", .Emoji, "Open emoji picker", s.deeds.react_to == IN_EDIT, t, .Deed(.EditEmoji))
+    }
+    v.row("edit-hint", ui.Box { h: .Fixed(24.0), align: .Center }) { mut v =>
+        line_text(mut v, "a", "escape to ", .Hug, t.ink, 12.0, FACE_MEDIUM, 16.0)
+        link_word(mut v, "cancel", "cancel", t, .Deed(.Cancel))
+        line_text(mut v, "b", " • enter to ", .Hug, t.ink, 12.0, FACE_MEDIUM, 16.0)
+        link_word(mut v, "save", "save", t, .Deed(.Save))
+        if s.deeds.busy.contains(s.edit) { line_text(mut v, "busy", " • saving…", .Hug, t.muted, 12.0, FACE_MEDIUM, 16.0) }
+    }
+    if !s.deeds.error.is_empty() { body_text(mut v, "edit-error", s.deeds.error, t.danger, 12.0, 16.0) }
+}
+
+fn edit_keys(move event: ui.InputEvent) -> ui.Reply<Action> {
+    match event.kind {
+        .Key { key: .Enter, .. } if event.mods.shift => .Pass
+        .Key { key: .Enter, .. } => .Send(.Deed(.Save))
+        .Key { key: .Escape, .. } => .Send(.Deed(.Cancel))
+        _ => .Pass
+    }
+}
+
+fn link_word(mut v: ui.View<Action>, key: str, text: str, t: Chrome, move action: Action) {
+    let quiet = v.style(ui.Style { bg: .Some(ui.Color.clear()) })
+    v.row(key, ui.Box { w: .Hug, h: .Fixed(16.0), style: quiet }) { mut v =>
+        v.on_click(move action)
+        v.describe_label(text)
+        line_text(mut v, "word", text, .Hug, t.link, 12.0, FACE_MEDIUM, 16.0)
+    }
+}
+
+/// Dimmed window with a card in its middle.
+fn action_dialog(width: f32, t: Chrome, mut v: ui.View<Action>, body: |mut ui.View<Action>| -> ()) {
+    let layer = v.style(ui.Style { overlay: true, fade_enter: t.motion, fade_exit: t.motion })
+    v.stack("overlay", ui.Box { h: .Fill, style: layer }) { mut v =>
+        v.key(.Escape, ui.Mods {}, .Close)
+        backdrop(mut v, 0.7, .Close)
+        let place = v.style(ui.Style { blocks_input: false, pad: ui.Insets.all(24.0) })
+        v.col("place", ui.Box { h: .Fill, style: place, align: .Center, justify: .Center }) { mut v =>
+            let card = v.style(ui.Style {
+                overlay: true, bg: .Some(t.raised), border: .Some(t.edge), border_w: 1.0, radius: 12.0, clip_children: true,
+                shadow_blur: 32.0, shadow_dy: 12.0, shadow_alpha: 0.4,
+            })
+            v.col("dialog", ui.Box { w: .Fixed(std.num.min(width, v.vp().w - 48.0)), style: card }) { mut v => body(mut v) }
+        }
+    }
+}
+
+fn broad_button(mut v: ui.View<Action>, key: str, name: str, w: ui.Sizing, ground: ui.Color, lit: ui.Color, color: ui.Color, move action: Action) {
+    let style = v.style(ui.Style {
+        bg: .Some(ground), hover_bg: .Some(lit), color: .Some(color), radius: 6.0, pad: ui.Insets.xy(16.0, 0.0),
+        text_align: .Some(.Center), text_trim: .Cap, font: ui.Font.sized(15.0, FACE_SEMIBOLD),
+    })
+    v.button_box(key, name, w, .Fixed(38.0), style, move action)
+}
+
+fn edge_rule(mut v: ui.View<Action>, key: str, t: Chrome) { let line = surface(mut v, t.edge, 0.0, 0.0); v.rect(key, ui.Box { h: .Fixed(1.0), style: line }) }
+
+pub fn delete_dialog(s: AppState, t: Chrome, mut v: ui.View<Action>) {
+    let .Some(row) = row_of(s, s.selected) else { return }
+    action_dialog(DELETE_W, t, mut v) { mut v =>
+        let head = v.style(ui.Style { pad: ui.Insets { left: 20.0, top: 16.0, right: 16.0, bottom: 12.0 } })
+        v.row("head", ui.Box { style: head }) { mut v =>
+            v.col("words", ui.Box { gap: 8.0 }) { mut v =>
+                line_text(mut v, "title", "Delete Message", .Fill, t.ink, 18.0, FACE_BOLD, 26.0)
+                line_text(mut v, "question", "Are you sure you want to delete this message?", .Fill, t.dim, 15.0, FACE_REGULAR, 22.0)
+            }
+            icon_button(mut v, "close", .Close, 20.0, "Close", t, false, .Close)
+        }
+        edge_rule(mut v, "rule-a", t)
+        let middle = v.style(ui.Style { pad: ui.Insets.xy(20.0, 12.0) })
+        v.col("middle", ui.Box { style: middle }) { mut v =>
+            let card = v.style(ui.Style { bg: .Some(t.input), radius: 8.0, pad: ui.Insets.all(12.0), clip_children: true })
+            v.row("preview", ui.Box { style: card, gap: 12.0, max_h: 240.0 }) { mut v =>
+                avatar(s, mut v, "face", person_name(s, row.author_id), 40.0, t, row.author_id)
+                v.col("words", ui.Box { gap: 4.0 }) { mut v =>
+                    v.row("byline", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+                        line_text(mut v, "author", person_name(s, row.author_id), .Hug, t.ink, 15.0, FACE_SEMIBOLD, 20.0)
+                        line_text(mut v, "when", clock_text(s, row.timestamp), .Hug, t.muted, 12.0, FACE_REGULAR, 16.0)
+                    }
+                    let (text, files) = split_files(row.content)
+                    if !text.is_empty() { rich_text(s, mut v, "body", clip_lines(text, 8, 600), t.ink, 15.0, 20.0) }
+                    for i in 0..files.len() { line_text(mut v, "file-${i}", files[i], .Fill, t.muted, 13.0, FACE_REGULAR, 18.0) }
+                }
+            }
+        }
+        edge_rule(mut v, "rule-b", t)
+        let foot = v.style(ui.Style { pad: ui.Insets { left: 20.0, top: 17.0, right: 20.0, bottom: 16.0 } })
+        v.col("foot", ui.Box { style: foot }) { mut v =>
+            line_text(mut v, "tip-head", "Protip:", .Fill, t.success, 14.0, FACE_SEMIBOLD, 17.0)
+            v.row("tip-a", ui.Box { h: .Fixed(17.0) }) { mut v =>
+                line_text(mut v, "a", "You can hold down shift when clicking ", .Hug, t.ink, 14.0, FACE_REGULAR, 17.0)
+                line_text(mut v, "b", "delete message", .Hug, t.ink, 14.0, FACE_BOLD, 17.0)
+                line_text(mut v, "c", " to bypass this", .Hug, t.ink, 14.0, FACE_REGULAR, 17.0)
+            }
+            line_text(mut v, "tip-b", "confirmation entirely.", .Fill, t.ink, 14.0, FACE_REGULAR, 17.0)
+            v.spacer("gap", .Fill, .Fixed(8.0))
+            v.row("buttons", ui.Box { gap: 8.0 }) { mut v =>
+                broad_button(mut v, "keep", "Cancel", .Fill, t.button, t.button_hover, t.ink, .Close)
+                broad_button(mut v, "delete", "Delete", .Fill, t.danger, t.danger_hover, t.on_danger, .Confirm)
+            }
+        }
+    }
+}
+
+/// The first lines of a text, for a card.
+fn clip_lines(text: str, most: u64, letters: u64) -> str {
+    let lines = text.split("\n")
+    let out = ""
+    for i in 0..std.num.min(lines.len(), most) { out.push(if i == 0 { lines[i].clone() } else { "\n${lines[i]}" }) }
+    if out.len() > letters { return "${out[0..out.floor_char_boundary(letters)].trim()}…" }
+    if lines.len() > most { "${out}…" } else { out }
+}
+
+pub fn pins_popover(s: AppState, t: Chrome, mut v: ui.View<Action>) {
+    let layer = v.style(ui.Style { overlay: true })
+    v.stack("overlay", ui.Box { h: .Fill, style: layer }) { mut v =>
+        v.key(.Escape, ui.Mods {}, .Close)
+        backdrop(mut v, 0.0, .Close)
+        let right = if s.press_x > 0.0 { s.press_x + 16.0 } else { v.vp().w - 312.0 }
+        let left = std.num.clamp(right - PINS_W, 8.0, std.num.max(8.0, v.vp().w - PINS_W - 8.0))
+        let top = TITLE_BAR_H + 55.0
+        let place = v.style(ui.Style { blocks_input: false, pad: ui.Insets { left, top } })
+        v.col("pins-place", ui.Box { h: .Fill, style: place }) { mut v =>
+            let card = v.style(ui.Style {
+                overlay: true, bg: .Some(t.sidebar), border: .Some(t.edge), border_w: 1.0, radius: 8.0, clip_children: true,
+                shadow_blur: 24.0, shadow_dy: 8.0, shadow_alpha: 0.3,
+            })
+            v.col("pins", ui.Box { w: .Fixed(PINS_W), max_h: std.num.max(200.0, std.num.min(600.0, v.vp().h - top - 16.0)), style: card }) { mut v =>
+                let head = v.style(ui.Style { bg: .Some(t.panel), pad: ui.Insets { left: 16.0, right: 10.0 } })
+                v.row("head", ui.Box { h: .Fixed(47.0), style: head, align: .Center, gap: 10.0 }) { mut v =>
+                    icon(mut v, "mark", .Pin, 20.0, t.dim)
+                    line_text(mut v, "title", "Pinned Messages", .Fill, t.ink, 16.0, FACE_BOLD, 20.0)
+                    icon_button(mut v, "close", .Close, 20.0, "Close", t, false, .Close)
+                }
+                rule(mut v, "head-rule", t)
+                pins_body(s, t, mut v)
+            }
+        }
+    }
+}
+
+fn pins_body(s: AppState, t: Chrome, mut v: ui.View<Action>) {
+    if s.deeds.pins.is_empty() && (s.deeds.pins_busy || !s.deeds.pins_error.is_empty()) {
+        v.col("note", ui.Box { h: .Fixed(172.0), align: .Center, justify: .Center, gap: 12.0 }) { mut v =>
+            icon(mut v, "pin", .Pin, 40.0, t.faint)
+            line_text(mut v, "text", if s.deeds.pins_busy { "Loading pinned messages..." } else { s.deeds.pins_error.clone() }, .Hug, t.muted, 14.0, FACE_REGULAR, 18.0)
+            if !s.deeds.pins_busy { control(mut v, "again", "Try again", .Hug, t, false, .Deed(.PinsAgain)) }
+        }
+        return
+    }
+    if s.deeds.pins.is_empty() {
+        v.col("none", ui.Box { h: .Fixed(228.0), align: .Center, justify: .Center, gap: 20.0 }) { mut v =>
+            icon(mut v, "pin", .Pin, 80.0, t.faint)
+            let place = if channel_kind(s, s.channel) == "dm" { "conversation" } else { "channel" }
+            v.col("words", ui.Box { w: .Hug, align: .Center }) { mut v =>
+                line_text(mut v, "text", "This ${place} doesn't have any", .Hug, t.ink, 16.0, FACE_BOLD, 20.0)
+                line_text(mut v, "text-b", "pinned messages yet.", .Hug, t.ink, 16.0, FACE_BOLD, 20.0)
+            }
+        }
+        let band = v.style(ui.Style { bg: .Some(t.panel) })
+        v.col("tip", ui.Box { h: .Fixed(103.0), style: band, align: .Center, justify: .Center, gap: 2.0 }) { mut v =>
+            line_text(mut v, "tip-head", "Protip:", .Hug, rgb(TIP_GREEN), 14.0, FACE_BOLD, 18.0)
+            line_text(mut v, "tip-a", "Users with the \"Pin Messages\" permission can pin", .Hug, t.ink, 14.0, FACE_REGULAR, 18.0)
+            line_text(mut v, "tip-b", "a message from its context menu.", .Hug, t.ink, 14.0, FACE_REGULAR, 18.0)
+        }
+        return
+    }
+    let pad = v.style(ui.Style { pad: ui.Insets.all(12.0) })
+    v.scroll("list", ui.Box { style: pad }) { mut v =>
+        v.col("cards", ui.Box { gap: 8.0 }) { mut v =>
+            for one in s.deeds.pins {
+                let card = v.style(ui.Style { bg: .Some(t.base), hover_bg: .Some(t.row_hover), border: .Some(t.line), border_w: 1.0, radius: 8.0, pad: ui.Insets.all(12.0) })
+                v.row("pin-${one.id}", ui.Box { style: card, gap: 12.0 }) { mut v =>
+                    v.on_click(.Jump(one.id))
+                    v.describe_label("Jump to the message of ${person_name(s, one.author)}")
+                    avatar(s, mut v, "face", person_name(s, one.author), 36.0, t, one.author)
+                    v.col("words", ui.Box { gap: 2.0 }) { mut v =>
+                        v.row("byline", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+                            line_text(mut v, "author", person_name(s, one.author), .Hug, t.ink, 15.0, FACE_SEMIBOLD, 20.0)
+                            line_text(mut v, "when", when_text(s, one.at), .Hug, t.muted, 12.0, FACE_REGULAR, 16.0)
+                        }
+                        let (text, files) = split_files(one.content)
+                        if !text.is_empty() { rich_text(s, mut v, "body", clip_lines(text, 8, 500), t.ink, 15.0, 20.0) }
+                        if !files.is_empty() { line_text(mut v, "files", std.text.join(files, ", "), .Fill, t.muted, 13.0, FACE_REGULAR, 18.0) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// The hour of a message of today, and the date before the hour of an older one.
+pub fn when_text(s: AppState, at: i64) -> str {
+    let day = local_day(s, at)
+    if s.now_ms != 0 && day == local_day(s, (s.now_ms / 1000).to_i64()) { return clock_text(s, at) }
+    "${short_date(s, day)} ${clock_text(s, at)}"
+}
+
+pub fn forward_dialog(s: AppState, t: Chrome, mut v: ui.View<Action>) {
+    let chosen = s.deeds.places.len()
+    let waits = !s.deeds.waiting.is_empty()
+    action_dialog(FORWARD_W, t, mut v) { mut v =>
+        let inset = ui.Insets { left: 20.0, right: 20.0, top: 0.0, bottom: 0.0 }
+        let head = v.style(ui.Style { pad: ui.Insets { left: 20.0, top: 20.0, right: 14.0, bottom: 12.0 } })
+        v.row("head", ui.Box { style: head, align: .Center }) { mut v =>
+            v.col("words", ui.Box { gap: 2.0 }) { mut v =>
+                line_text(mut v, "title", "Forward To", .Fill, t.ink, 18.0, FACE_BOLD, 24.0)
+                line_text(mut v, "hint", if chosen < FORWARD_MOST { "Select where you want to share this message." } else { "Maximum ${FORWARD_MOST} places at once." }, .Fill, t.dim, 14.0, FACE_REGULAR, 18.0)
+            }
+            icon_button(mut v, "close", .Close, 20.0, "Close", t, false, .Close)
+        }
+        let find = field_style(mut v, t, s.deeds.find.is_empty())
+        let search_row = v.style(ui.Style { pad: inset })
+        v.row("search-row", ui.Box { h: .Fixed(40.0), style: search_row }) { mut v =>
+            v.field("forward-search", "Search", s.deeds.find, find, |move text| .Deed(.Find(move text)))
+        }
+        let list_pad = v.style(ui.Style { pad: ui.Insets { left: 20.0, right: 12.0 } })
+        v.spacer("gap-a", .Fill, .Fixed(12.0))
+        v.scroll("places", ui.Box { h: .Fixed(std.num.max(96.0, std.num.min(300.0, v.vp().h - 370.0))), style: list_pad }) { mut v =>
+            v.col("rows", ui.Box { gap: 2.0 }) { mut v =>
+                let places = forward_places(s)
+                if places.is_empty() { body_text(mut v, "none", "We searched far and wide. Unfortunately, no results were found.", t.dim, 14.0, 18.0) }
+                for place in places { forward_row(s, place, t, mut v) }
+            }
+        }
+        v.spacer("gap-b", .Fill, .Fixed(12.0))
+        let bottom = v.style(ui.Style { pad: ui.Insets { left: 20.0, right: 20.0, bottom: 20.0 } })
+        v.col("bottom", ui.Box { style: bottom, gap: 12.0 }) { mut v =>
+            v.row("quote", ui.Box { h: .Fixed(20.0), gap: 10.0, align: .Center }) { mut v =>
+                let bar = surface(mut v, t.edge, 0.0, 1.5)
+                v.rect("bar", ui.Box { w: .Fixed(3.0), h: .Fixed(20.0), style: bar })
+                let said = if row_of(s, s.selected) is .Some(row) { plain_text(row.content) } else { "" }
+                line_text(mut v, "text", clip_text(said, 54), .Fill, t.dim, 15.0, FACE_REGULAR, 20.0)
+            }
+            let spec = field_style(mut v, t, s.deeds.note.is_empty())
+            v.field("forward-note", "Add an optional message...", s.deeds.note, spec, |move text| .Deed(.Note(move text)))
+            if !s.deeds.error.is_empty() { body_text(mut v, "error", s.deeds.error, t.danger, 14.0, 18.0) }
+            v.row("send-row", ui.Box { justify: .End }) { mut v =>
+                let name = if waits { "Sending…" } else if chosen > 1 { "Send (${chosen})" } else { "Send" }
+                let on = chosen > 0 && !waits
+                broad_button(mut v, "send", name, .Hug, if on { t.accent } else { ui.Color.mix_srgb(t.raised, t.accent, 0.4) }, if on { t.accent_hover } else { ui.Color.mix_srgb(t.raised, t.accent, 0.4) }, if on { t.on_accent } else { t.muted }, .Deed(.Send))
+            }
+        }
+    }
+}
+
+fn forward_row(s: AppState, place: bloodycord.models.CachedChannel, t: Chrome, mut v: ui.View<Action>) {
+    let ticked = s.deeds.places.contains(place.id)
+    let style = v.style(ui.Style { bg: .Some(ui.Color.clear()), hover_bg: .Some(t.row_hover), radius: 6.0, pad: ui.Insets.xy(8.0, 0.0) })
+    v.row("place-${place.id}", ui.Box { h: .Fixed(48.0), style, align: .Center, gap: 12.0 }) { mut v =>
+        v.on_click(.Deed(.Choose(place.id)))
+        v.describe_label("${place.name}${if ticked { ", chosen" } else { "" }}")
+        if direct_person(s, place.id) is .Some(other) { avatar(s, mut v, "face", place.name, 32.0, t, other) }
+        else {
+            let round = v.style(ui.Style { bg: .Some(t.field), radius: 16.0 })
+            v.row("face", ui.Box { w: .Fixed(32.0), h: .Fixed(32.0), style: round, align: .Center, justify: .Center }) { mut v => icon(mut v, "mark", channel_icon(s, place.id, place.channel_type), 18.0, t.dim) }
+        }
+        v.col("words", ui.Box {}) { mut v =>
+            line_text(mut v, "name", place.name, .Fill, t.ink, 16.0, FACE_MEDIUM, 20.0)
+            let from = "Direct message"
+            for server in s.servers { if server.id == place.server_id { from = server.name.clone() } }
+            line_text(mut v, "from", from, .Fill, t.muted, 13.0, FACE_REGULAR, 17.0)
+        }
+        let box = v.style(ui.Style { bg: .Some(if ticked { t.accent } else { ui.Color.clear() }), border: .Some(if ticked { t.accent } else { t.faint }), border_w: 2.0, radius: 6.0 })
+        v.row("tick", ui.Box { w: .Fixed(22.0), h: .Fixed(22.0), style: box, align: .Center, justify: .Center }) { mut v => if ticked { icon(mut v, "mark", .Check, 16.0, t.on_accent) } }
+    }
+}

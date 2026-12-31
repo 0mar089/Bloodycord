@@ -1,0 +1,227 @@
+/// What the reader does to the messages of an account: nothing changes before Discord accepts.
+namespace bloodycord
+
+const DEEDS_READY: str = r#"{"op":0,"s":1,"t":"READY","d":{"user":{"id":"1000000000000000001","username":"omar","global_name":"Omar"},
+"guilds":[{"id":"2000000000000000001","name":"Night","owner_id":"9","roles":[{"id":"2000000000000000001","permissions":"3136"},{"id":"77","permissions":"0"}],
+"members":[{"user":{"id":"1000000000000000001","username":"omar"},"roles":["77"]}],
+"channels":[{"id":"3000000000000000002","type":0,"name":"general","position":1,"last_message_id":"5000000000000000003"},
+{"id":"3000000000000000003","type":0,"name":"staff","position":2,"last_message_id":"5000000000000000009","permission_overwrites":[{"id":"2000000000000000001","type":0,"allow":"0","deny":"1024"}]},
+{"id":"3000000000000000004","type":0,"name":"rules","position":3,"last_message_id":"5000000000000000004","permission_overwrites":[{"id":"2000000000000000001","type":0,"allow":"0","deny":"2112"}]}]}],
+"private_channels":[{"id":"4000000000000000001","type":1,"last_message_id":"5000000000000000008","recipients":[{"id":"1000000000000000002","username":"mara"}]}],
+"read_state":{"entries":[{"id":"3000000000000000002","last_message_id":"5000000000000000001","mention_count":2},{"id":"3000000000000000004","last_message_id":"5000000000000000004","mention_count":0},
+{"id":"9","read_state_type":2,"last_message_id":"4"}]}}}"#
+
+const DEEDS_GENERAL: i64 = 3_000_000_000_000_000_002
+const DEEDS_FIRST: i64 = 5_000_000_000_000_000_001
+
+fn deeds_history(mut s: AppState) needs { sql.Db } fails { sql.Error } {
+    let mara = bloodycord.discord.Person { id: 1_000_000_000_000_000_002, name: "mara" }
+    let me = bloodycord.discord.Person { id: s.me, name: "Omar" }
+    apply_notice(mut s, .Online)?
+    apply_notice(mut s, .History { channel: DEEDS_GENERAL, messages: [
+        bloodycord.discord.Message { id: DEEDS_FIRST + 2, channel: DEEDS_GENERAL, author: me, content: "mine for @mara", raw: "mine for <@1000000000000000002>" },
+        bloodycord.discord.Message { id: DEEDS_FIRST + 1, channel: DEEDS_GENERAL, author: mara.clone(), content: "two", raw: "two", pinned: true, reactions: [bloodycord.discord.Reaction { name: "👍", count: 2 }] },
+        bloodycord.discord.Message { id: DEEDS_FIRST, channel: DEEDS_GENERAL, author: mara, content: "one", raw: "one" },
+    ] })?
+    s.outbox = []
+}
+
+fn deeds_event(mut s: AppState, name: str, data: str) needs { sql.Db } fails { sql.Error, std.json.Bad } { apply_text(mut s, "{\"op\":0,\"s\":2,\"t\":\"${name}\",\"d\":${data}}")? }
+
+test "reactions, pins, edits and deletions wait for Discord and go back when it refuses" {
+    provide { std.sys.Host, sql.sqlite.Memory } {
+        prepare_local()?
+        let s = initial_state()?
+        s.welcome = true
+        apply_text(mut s, DEEDS_READY)?
+        let effects = ui.Cmds.new<Action>()
+        update(mut s, .Channel(DEEDS_GENERAL), mut effects)?
+        deeds_history(mut s)?
+        let theirs = DEEDS_FIRST + 1
+        let mine = DEEDS_FIRST + 2
+        assert chips_of(s, theirs).len() == 1 && chips_of(s, theirs)[0].count == 2 && !chips_of(s, theirs)[0].mine && is_pinned(s, theirs)
+
+        update(mut s, .React(theirs, "👍"), mut effects)?
+        // A second press waits for the first.
+        update(mut s, .React(theirs, "👍"), mut effects)?
+        let ask = bloodycord.social.Ask.React { channel: DEEDS_GENERAL, id: theirs, emoji: "👍", added: true }
+        assert s.outbox.len() == 1 && asked(s, 0) == .Some(ask.clone()) && chips_of(s, theirs)[0].count == 2
+        // The Gateway and the answer say the same thing, in either order.
+        deeds_event(mut s, "MESSAGE_REACTION_ADD", r#"{"message_id":"5000000000000000002","user_id":"1000000000000000001","emoji":{"id":null,"name":"👍"}}"#)?
+        apply_notice(mut s, .Social(.Done(ask)))?
+        assert chips_of(s, theirs)[0].count == 3 && chips_of(s, theirs)[0].mine && s.deeds.busy.is_empty()
+        deeds_event(mut s, "MESSAGE_REACTION_REMOVE_ALL", r#"{"message_id":"5000000000000000002"}"#)?
+        assert chips_of(s, theirs).is_empty()
+
+        // The edit starts from what was written, not from what is shown.
+        update(mut s, .Edit(theirs), mut effects)?
+        assert s.edit == 0
+        update(mut s, .Edit(mine), mut effects)?
+        assert s.edit == mine && s.deeds.text == "mine for <@1000000000000000002>"
+        update(mut s, .Deed(.Text("changed")), mut effects)?
+        update(mut s, .Deed(.Save), mut effects)?
+        let edit = bloodycord.social.Ask.EditMessage { channel: DEEDS_GENERAL, id: mine, text: "changed" }
+        assert asked(s, 1) == .Some(edit.clone()) && message_text(mine)? == "mine for @mara"
+        apply_notice(mut s, .Social(.Failed { ask: edit.clone(), reason: "No." }))?
+        assert s.edit == mine && s.deeds.error == "No." && message_text(mine)? == "mine for @mara"
+        update(mut s, .Deed(.Save), mut effects)?
+        apply_notice(mut s, .Social(.Message { ask: edit, message: bloodycord.discord.Message { id: mine, channel: DEEDS_GENERAL, author: bloodycord.discord.Person { id: s.me, name: "Omar" }, content: "changed", raw: "changed", edited: true } }))?
+        assert s.edit == 0 && message_text(mine)? == "changed" && enabled(s, "edited:${mine}")
+
+        // Without the permission the menu does not offer it, and a shortcut does not send it.
+        assert !can_pin(s, DEEDS_GENERAL) && !can_erase(s, DEEDS_GENERAL, 1_000_000_000_000_000_002)
+        s.outbox = []
+        update(mut s, .Pin(theirs), mut effects)?
+        update(mut s, .Deed(.Erase(theirs)), mut effects)?
+        assert s.outbox.is_empty() && is_pinned(s, theirs)
+
+        update(mut s, .Delete(mine), mut effects)?
+        assert s.panel == .Delete && s.outbox.is_empty()
+        update(mut s, .Confirm, mut effects)?
+        assert asked(s, 0) == .Some(.DeleteMessage { channel: DEEDS_GENERAL, id: mine }) && s.total == 3
+        apply_notice(mut s, .Social(.Failed { ask: .DeleteMessage { channel: DEEDS_GENERAL, id: mine }, reason: "No." }))?
+        assert s.total == 3 && s.info.contains("No.")
+        update(mut s, .Deed(.Erase(mine)), mut effects)?
+        apply_notice(mut s, .Social(.Done(.DeleteMessage { channel: DEEDS_GENERAL, id: mine })))?
+        assert s.total == 2
+
+        // Offline nothing is sent and nothing is kept for later.
+        apply_notice(mut s, .Offline)?
+        s.outbox = []
+        update(mut s, .React(theirs, "👍"), mut effects)?
+        assert s.outbox.is_empty() && s.deeds.busy.is_empty() && s.info.starts_with("Offline")
+    }
+}
+
+test "read marks come from Discord and go back to it together" {
+    provide { std.sys.Host, sql.sqlite.Memory } {
+        prepare_local()?
+        let s = initial_state()?
+        s.welcome = true
+        apply_text(mut s, DEEDS_READY)?
+        let effects = ui.Cmds.new<Action>()
+        let general = DEEDS_GENERAL
+        let direct: i64 = 4_000_000_000_000_000_001
+        let rules: i64 = 3_000_000_000_000_000_004
+        update(mut s, .Channel(rules), mut effects)?
+        // The first channel opened by itself, so it is read again from another device's point of view.
+        deeds_event(mut s, "MESSAGE_ACK", r#"{"channel_id":"3000000000000000002","message_id":"5000000000000000001","mention_count":2}"#)?
+        assert channel_unread(s, general) && channel_mentions(s, general) == 2 && !channel_unread(s, rules) && !channel_unread(s, direct)
+        assert enabled(s, "unread_server:2000000000000000001")
+        deeds_event(mut s, "MESSAGE_ACK", r#"{"channel_id":"3000000000000000002","message_id":"5000000000000000003","mention_count":0}"#)?
+        assert !channel_unread(s, general) && !enabled(s, "unread_server:2000000000000000001")
+
+        apply_notice(mut s, .Online)?
+        s.deeds.known = Map.new()
+        s.deeds.reads = Map.new()
+        s.outbox = []
+        update(mut s, .Channel(general), mut effects)?
+        update(mut s, .Channel(direct), mut effects)?
+        s.outbox = []
+        flush_reads(mut s, 0)
+        assert s.outbox.is_empty()
+        flush_reads(mut s, std.u64.MAX - 2_000_000_000)
+        assert asked(s, 0) is .Some(.Read(_)) && s.deeds.reads.is_empty()
+        let .Some(.Read(list)) = asked(s, 0) else { assert false; return }
+        assert list.len() == 2
+        apply_notice(mut s, .Social(.Done(.Read(list))))?
+        update(mut s, .Channel(general), mut effects)?
+        assert s.deeds.reads.is_empty()
+
+        // Marking unread gives the message before it, and the open channel stays unread.
+        deeds_history(mut s)?
+        update(mut s, .Unread(DEEDS_FIRST + 1), mut effects)?
+        assert asked(s, 0) == .Some(.Unread { channel: general, id: DEEDS_FIRST, mentions: 0 }) && s.unread == DEEDS_FIRST + 1
+        note_read(mut s)?
+        assert s.deeds.reads.is_empty()
+        // With the option off this device keeps its marks for itself.
+        update(mut s, .Pref("sync_reads", "0"), mut effects)?
+        s.outbox = []
+        s.deeds.known = Map.new()
+        update(mut s, .Channel(direct), mut effects)?
+        assert s.deeds.reads.is_empty()
+    }
+}
+
+test "channels without access stay out, or show locked and are never asked for" {
+    provide { std.sys.Host, sql.sqlite.Memory } {
+        prepare_local()?
+        let s = initial_state()?
+        s.welcome = true
+        apply_text(mut s, DEEDS_READY)?
+        let staff: i64 = 3_000_000_000_000_000_003
+        let rules: i64 = 3_000_000_000_000_000_004
+        let effects = ui.Cmds.new<Action>()
+        assert channel_kind(s, staff) == ""
+        update(mut s, .Pref("hidden_channels", "1"), mut effects)?
+        assert channel_kind(s, staff) == "text" && !can_see(s, staff) && channel_icon(s, staff, "text") == .Lock && !channel_unread(s, staff)
+        apply_notice(mut s, .Online)?
+        s.outbox = []
+        update(mut s, .Channel(staff), mut effects)?
+        update(mut s, .Open(.Pins), mut effects)?
+        update(mut s, .LoadOlder, mut effects)?
+        assert s.outbox.is_empty() && !can_chat(s, staff)
+        // Reading without writing.
+        assert can_chat(s, rules) && !can_write(s, rules) && !can_react(s, rules)
+        // Giving the role access opens it.
+        deeds_event(mut s, "CHANNEL_UPDATE", r#"{"id":"3000000000000000003","guild_id":"2000000000000000001","type":0,"name":"staff","position":2,"permission_overwrites":[{"id":"2000000000000000001","type":0,"allow":"0","deny":"1024"},{"id":"77","type":0,"allow":"1024","deny":"0"}]}"#)?
+        assert can_see(s, staff)
+    }
+}
+
+test "a message goes to the places chosen, five at most, and reports the ones that fail" {
+    provide { std.sys.Host, sql.sqlite.Memory } {
+        prepare_local()?
+        let s = initial_state()?
+        s.welcome = true
+        apply_text(mut s, DEEDS_READY)?
+        let effects = ui.Cmds.new<Action>()
+        update(mut s, .Channel(DEEDS_GENERAL), mut effects)?
+        deeds_history(mut s)?
+        let direct: i64 = 4_000_000_000_000_000_001
+        update(mut s, .Forward(DEEDS_FIRST), mut effects)?
+        // Rules only allows reading.
+        assert forward_places(s).len() == 2
+        for id in [DEEDS_GENERAL, direct] { update(mut s, .Deed(.Choose(id)), mut effects)? }
+        update(mut s, .Deed(.Note("look")), mut effects)?
+        update(mut s, .Deed(.Send), mut effects)?
+        update(mut s, .Deed(.Send), mut effects)?
+        assert s.outbox.len() == 2
+        let ask = bloodycord.social.Ask.Forward { server: 2_000_000_000_000_000_001, channel: DEEDS_GENERAL, id: DEEDS_FIRST, to: direct }
+        assert asked(s, 1) == .Some(ask.clone())
+        apply_notice(mut s, .Social(.Message { ask, message: bloodycord.discord.Message { id: DEEDS_FIRST + 50, channel: direct, author: bloodycord.discord.Person { id: s.me, name: "Omar" }, content: "one" } }))?
+        // The words follow the message to where it arrived.
+        assert match s.outbox[2] { .Send(what) => what.channel == direct && what.content == "look", _ => false }
+        apply_notice(mut s, .Social(.Failed { ask: .Forward { server: 2_000_000_000_000_000_001, channel: DEEDS_GENERAL, id: DEEDS_FIRST, to: DEEDS_GENERAL }, reason: "No." }))?
+        assert s.panel == .Create && s.deeds.error.contains("general") && s.deeds.places.len() == 1 && s.outbox.len() == 3
+    }
+}
+
+test "the local demo edits, reacts, pins and forwards on this device" {
+    provide { std.sys.Host, sql.sqlite.Memory } {
+        prepare_local()?
+        let s = initial_state()?
+        let effects = ui.Cmds.new<Action>()
+        update(mut s, .Draft("mine"), mut effects)?
+        update(mut s, .Send, mut effects)?
+        let id = s.rows[s.rows.len() - 1].id
+        update(mut s, .Edit(id), mut effects)?
+        update(mut s, .Deed(.Text("mine too")), mut effects)?
+        update(mut s, .Deed(.Save), mut effects)?
+        assert s.edit == 0 && message_text(id)? == "mine too" && s.draft.is_empty()
+        update(mut s, .Deed(.AddReaction(id)), mut effects)?
+        update(mut s, .PickEmoji("🎉"), mut effects)?
+        assert chips_of(s, id).len() == 1 && s.picker == .Closed && s.draft.is_empty() && quick_signs(s, 4)[0] == "🎉"
+        update(mut s, .React(id, "🎉"), mut effects)?
+        assert chips_of(s, id).is_empty()
+        update(mut s, .Pin(id), mut effects)?
+        update(mut s, .Open(.Pins), mut effects)?
+        assert s.deeds.pins.len() == 1 && s.deeds.pins[0].id == id
+        // An empty edit asks before it deletes.
+        update(mut s, .Edit(id), mut effects)?
+        update(mut s, .Deed(.Text(" ")), mut effects)?
+        update(mut s, .Deed(.Save), mut effects)?
+        assert s.panel == .Delete && message_text(id)? == "mine too"
+        assert s.outbox.is_empty()
+    }
+}

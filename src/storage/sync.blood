@@ -71,7 +71,9 @@ fn store_channel(tx: sql.Tx, c: bloodycord.discord.Channel) needs { sql.Db } fai
     let parent = c.parent
     let icon = c.icon.clone()
     let waiting = c.waiting
-    let _ = tx.exec(sql"INSERT INTO channels(id,server_id,name,type,position,parent,icon,waiting) VALUES($id,$server,$name,$kind,$position,$parent,$icon,$waiting) ON CONFLICT(id) DO UPDATE SET server_id=excluded.server_id, name=excluded.name, type=excluded.type, position=excluded.position, parent=excluded.parent, icon=excluded.icon, waiting=excluded.waiting")?
+    let allowed = c.allowed
+    let last = c.last
+    let _ = tx.exec(sql"INSERT INTO channels(id,server_id,name,type,position,parent,icon,waiting,allowed,last) VALUES($id,$server,$name,$kind,$position,$parent,$icon,$waiting,$allowed,$last) ON CONFLICT(id) DO UPDATE SET server_id=excluded.server_id, name=excluded.name, type=excluded.type, position=excluded.position, parent=excluded.parent, icon=excluded.icon, waiting=excluded.waiting, allowed=CASE excluded.allowed WHEN -1 THEN allowed ELSE excluded.allowed END, last=max(last,excluded.last)")?
 }
 
 fn drop_channel(tx: sql.Tx, id: i64) needs { sql.Db } fails { sql.Error } {
@@ -116,6 +118,34 @@ fn store_media(tx: sql.Tx, id: i64, list: Vec<bloodycord.discord.Media>) needs {
     }
 }
 
+fn store_reactions(tx: sql.Tx, id: i64, list: Vec<bloodycord.discord.Reaction>) needs { sql.Db } fails { sql.Error } {
+    let _ = tx.exec(sql"DELETE FROM reactions WHERE message_id=$id")?
+    for item in list {
+        let name = item.name.clone()
+        let emoji = item.emoji_id
+        let animated = if item.animated { 1i64 } else { 0i64 }
+        let count = item.count
+        let mine = if item.mine { 1i64 } else { 0i64 }
+        let _ = tx.exec(sql"INSERT OR REPLACE INTO reactions(message_id,name,emoji_id,animated,count,mine) SELECT $id,$name,$emoji,$animated,$count,$mine WHERE EXISTS (SELECT 1 FROM messages WHERE id=$id)")?
+    }
+}
+
+/// Counts one reaction more or less. The person's own counts once, whoever says it first: the answer or the Gateway.
+fn count_reaction(id: i64, reaction: bloodycord.discord.Reaction, added: bool, own: bool) needs { sql.Db } fails { sql.Error } {
+    let name = reaction.name.clone()
+    let emoji = reaction.emoji_id
+    let animated = if reaction.animated { 1i64 } else { 0i64 }
+    let mine = sql"SELECT mine FROM reactions WHERE message_id=$id AND name=$name AND emoji_id=$emoji".scalar_opt<i64>()?
+    if own && added == (mine == .Some(1i64)) { return }
+    let me = if own { 1i64 } else { 0i64 }
+    if added {
+        let _ = sql"INSERT INTO reactions(message_id,name,emoji_id,animated,count,mine) SELECT $id,$name,$emoji,$animated,1,$me WHERE EXISTS (SELECT 1 FROM messages WHERE id=$id) ON CONFLICT(message_id,name,emoji_id) DO UPDATE SET count=count+1, mine=max(mine,excluded.mine)".exec()?
+    } else {
+        let _ = sql"UPDATE reactions SET count=count-1, mine=CASE $me WHEN 1 THEN 0 ELSE mine END WHERE message_id=$id AND name=$name AND emoji_id=$emoji".exec()?
+        let _ = sql"DELETE FROM reactions WHERE message_id=$id AND count<=0".exec()?
+    }
+}
+
 /// Replaces one server and removes channels that are gone or no longer visible.
 fn store_server(tx: sql.Tx, server: bloodycord.discord.Server) needs { sql.Db } fails { sql.Error } {
     let id = server.id
@@ -147,8 +177,20 @@ fn store_message(tx: sql.Tx, m: bloodycord.discord.Message) needs { sql.Db } fai
     let author = m.author.id
     let content = m.content.clone()
     let at = bloodycord.discord.created_at(id)
-    let _ = tx.exec(sql"INSERT INTO messages(id,channel_id,author_id,content,timestamp) SELECT $id,$channel,$author,$content,$at WHERE EXISTS (SELECT 1 FROM channels WHERE id=$channel) ON CONFLICT(id) DO UPDATE SET content=excluded.content")?
+    let raw = m.raw.clone()
+    let pinned = if m.pinned { 1i64 } else { 0i64 }
+    let _ = tx.exec(sql"INSERT INTO messages(id,channel_id,author_id,content,timestamp,raw,pinned) SELECT $id,$channel,$author,$content,$at,$raw,$pinned WHERE EXISTS (SELECT 1 FROM channels WHERE id=$channel) ON CONFLICT(id) DO UPDATE SET content=excluded.content, raw=excluded.raw, pinned=excluded.pinned")?
+    let _ = tx.exec(sql"UPDATE channels SET last=max(last,$id) WHERE id=$channel")?
     store_media(tx, id, m.media)?
+    store_reactions(tx, id, m.reactions)?
+    if m.forwarded {
+        let key = "forward:${id}"
+        let _ = tx.exec(sql"INSERT INTO ui_preferences(key,value) VALUES($key,'1') ON CONFLICT(key) DO UPDATE SET value='1'")?
+    }
+    if m.edited {
+        let key = "edited:${id}"
+        let _ = tx.exec(sql"INSERT INTO ui_preferences(key,value) VALUES($key,'1') ON CONFLICT(key) DO UPDATE SET value='1'")?
+    }
     if m.reply != 0 {
         let key = "reply:${id}"
         let target = "${m.reply}"
@@ -192,7 +234,7 @@ pub fn forget_account(mut s: AppState) needs { sql.Db } fails { sql.Error } {
         let _ = tx.exec(sql"DELETE FROM servers WHERE id >= $EDGE")?
         let _ = tx.exec(sql"DELETE FROM people")?
         let _ = tx.exec(sql"DELETE FROM stickers")?
-        let _ = tx.exec(sql"DELETE FROM ui_preferences WHERE key IN ('account','synced_channel','premium','nitro') OR (key LIKE 'nickname:%' AND CAST(substr(key,10) AS INTEGER) >= $EDGE) OR (key LIKE 'reply:%' AND CAST(substr(key,7) AS INTEGER) >= $EDGE) OR (key LIKE 'draft:%' AND CAST(substr(key,7) AS INTEGER) >= $EDGE) OR (key LIKE 'unread_server:%' AND CAST(substr(key,15) AS INTEGER) >= $EDGE) OR (key LIKE 'unread_channel:%' AND CAST(substr(key,16) AS INTEGER) >= $EDGE) OR (key LIKE 'mentions:%' AND CAST(substr(key,10) AS INTEGER) >= $EDGE) OR (key LIKE 'edited:%' AND CAST(substr(key,8) AS INTEGER) >= $EDGE)")?
+        let _ = tx.exec(sql"DELETE FROM ui_preferences WHERE key IN ('account','synced_channel','premium','nitro') OR (key LIKE 'nickname:%' AND CAST(substr(key,10) AS INTEGER) >= $EDGE) OR (key LIKE 'reply:%' AND CAST(substr(key,7) AS INTEGER) >= $EDGE) OR (key LIKE 'draft:%' AND CAST(substr(key,7) AS INTEGER) >= $EDGE) OR (key LIKE 'unread_server:%' AND CAST(substr(key,15) AS INTEGER) >= $EDGE) OR (key LIKE 'unread_channel:%' AND CAST(substr(key,16) AS INTEGER) >= $EDGE) OR (key LIKE 'mentions:%' AND CAST(substr(key,10) AS INTEGER) >= $EDGE) OR (key LIKE 'edited:%' AND CAST(substr(key,8) AS INTEGER) >= $EDGE) OR (key LIKE 'forward:%' AND CAST(substr(key,9) AS INTEGER) >= $EDGE)")?
     }?
     s.prefs = sql"SELECT key,value FROM ui_preferences ORDER BY key".query_as<Preference>()?
     s.me = 0
@@ -291,7 +333,7 @@ pub fn apply_notice(mut s: AppState, notice: bloodycord.session.Notice) needs { 
             for message in messages { remember(mut s, message.author)? }
             s.prefs = sql"SELECT key,value FROM ui_preferences ORDER BY key".query_as<Preference>()?
             s.older_end = if messages.len() < bloodycord.api.PAGE_SIZE { channel } else { 0i64 }
-            if channel == s.channel { read_window(mut s, if s.follow { std.i64.MAX } else { s.page }, true)? }
+            if channel == s.channel { read_window(mut s, if s.follow { std.i64.MAX } else { s.page }, true)?; note_read(mut s)? }
         }
         .Older { channel, messages } => {
             let before = s.total
@@ -361,6 +403,8 @@ fn apply_event(mut s: AppState, event: bloodycord.discord.Event) needs { sql.Db 
             if before != 0 && before != ready.me.id { forget_account(mut s)? }
             store_ready(ready)?
             note_ready(mut s, ready)
+            s.deeds = Deeds {}
+            for server in ready.servers { if server.access is .Some(access) { s.deeds.access.insert(server.id, access.clone()) } }
             save_pref(mut s, "account", "${ready.me.id}")?
             save_pref(mut s, "premium", if ready.premium { "1" } else { "0" })?
             s.link = Link {}
@@ -372,14 +416,21 @@ fn apply_event(mut s: AppState, event: bloodycord.discord.Event) needs { sql.Db 
                 s.me = ready.me.id
                 open_workspace(mut s)?
             }
+            if ready.readings is .Some(list) { apply_readings(mut s, list)? }
             s.welcome = false
         }
-        .ServerAdded(server) => { note_server(mut s, server); sql.tx_write<()>() { mut tx => store_server(tx, server)? }?; reload(mut s)? }
+        .ServerAdded(server) => { note_server(mut s, server); if server.access is .Some(access) { s.deeds.access.insert(server.id, access.clone()) }; sql.tx_write<()>() { mut tx => store_server(tx, server)? }?; reload(mut s)? }
         .ServerRenamed { id, name, icon } => { let _ = sql"UPDATE servers SET name=$name, icon_url=$icon WHERE id=$id".exec()?; reload(mut s)? }
         .EmotesSaved { server, list } => { sql.tx_write<()>() { mut tx => store_emotes(tx, server, list)? }?; reload(mut s)? }
         .StickersSaved { server, list } => { sql.tx_write<()>() { mut tx => store_stickers(tx, server, list)? }?; reload(mut s)? }
         .ServerRemoved(id) => { sql.tx_write<()>() { mut tx => drop_server(tx, id)? }?; reload(mut s)? }
-        .ChannelSaved(channel) => { note_channel(mut s, channel); sql.tx_write<()>() { mut tx => store_channel(tx, channel)? }?; reload(mut s)? }
+        .ChannelSaved(channel) => {
+            note_channel(mut s, channel)
+            let saved = channel.clone()
+            if s.deeds.access.lookup(channel.server) is .Some(access) { saved.allowed = bloodycord.discord.allowed_in(access, channel.rules) }
+            sql.tx_write<()>() { mut tx => store_channel(tx, saved)? }?
+            reload(mut s)?
+        }
         .ChannelRemoved(id) => { sql.tx_write<()>() { mut tx => drop_channel(tx, id)? }?; reload(mut s)? }
         .MessageAdded(message) => {
             remember(mut s, message.author)?
@@ -388,9 +439,9 @@ fn apply_event(mut s: AppState, event: bloodycord.discord.Event) needs { sql.Db 
             if channel_kind(s, channel) == "" { return }
             let at_end = s.follow
             sql.tx_write<()>() { mut tx => store_message(tx, message)? }?
-            if message.reply != 0 { s.prefs = sql"SELECT key,value FROM ui_preferences ORDER BY key".query_as<Preference>()? }
+            if message.reply != 0 || message.forwarded { s.prefs = sql"SELECT key,value FROM ui_preferences ORDER BY key".query_as<Preference>()? }
             let server = server_of(s, channel)
-            if channel == s.channel { read_window(mut s, if at_end { std.i64.MAX } else { s.page }, true)? }
+            if channel == s.channel { read_window(mut s, if at_end { std.i64.MAX } else { s.page }, true)?; note_read(mut s)? }
             else if message.author.id != s.me {
                 if server > 0 { save_pref(mut s, "unread_server:${server}", "1")? }
                 else { s.previews.insert(channel, message.content.clone()); s.previewed.insert(channel, message.id) }
@@ -401,7 +452,9 @@ fn apply_event(mut s: AppState, event: bloodycord.discord.Event) needs { sql.Db 
                 }
             }
         }
-        .MessageEdited { id, content, media } => {
+        .MessageEdited { id, content, media, raw, pinned } => {
+            let mark = if pinned { 1i64 } else { 0i64 }
+            let _ = sql"UPDATE messages SET raw=$raw, pinned=$mark WHERE id=$id".exec()?
             if sql"UPDATE messages SET content=$content WHERE id=$id AND content<>$content".exec()? > 0 { save_pref(mut s, "edited:${id}", "1")? }
             sql.tx_write<()>() { mut tx => store_media(tx, id, media)? }?
             read_window(mut s, s.page, true)?
@@ -410,6 +463,20 @@ fn apply_event(mut s: AppState, event: bloodycord.discord.Event) needs { sql.Db 
             let _ = sql"DELETE FROM messages WHERE id=$id".exec()?
             read_window(mut s, s.page, true)?
         }
+        .MessagesRemoved(ids) => {
+            sql.tx_write<()>() { mut tx => for id in ids { let _ = tx.exec(sql"DELETE FROM messages WHERE id=$id")? } }?
+            read_window(mut s, s.page, true)?
+        }
+        .ReactionChanged { message, who, reaction, added } => { count_reaction(message, reaction, added, who == s.me)?; load_media(mut s)?; s.revisions += 1 }
+        .ReactionsCleared { message, only } => {
+            match only {
+                .Some(reaction) => { let name = reaction.name.clone(); let emoji = reaction.emoji_id; let _ = sql"DELETE FROM reactions WHERE message_id=$message AND name=$name AND emoji_id=$emoji".exec()? }
+                .None => { let _ = sql"DELETE FROM reactions WHERE message_id=$message".exec()? }
+            }
+            load_media(mut s)?
+            s.revisions += 1
+        }
+        .Read(reading) => apply_reading(mut s, reading)?
         .FriendSaved(entry) => { sql.tx_write<()>() { mut tx => store_friend(tx, entry)? }?; load_people(mut s)? }
         .FriendRemoved(id) => { let _ = sql"UPDATE people SET relation=0 WHERE id=$id".exec()?; load_people(mut s)? }
         .PersonSaved(who) => remember(mut s, who)?
@@ -454,7 +521,7 @@ fn server_of(s: AppState, id: i64) -> i64 {
 /// Queues a history request for a channel that has messages.
 pub fn request_history(mut s: AppState, id: i64) {
     let kind = channel_kind(s, id)
-    if linked(s) && bloodycord.discord.is_synced(id) && (kind == "text" || kind == "dm" || kind == "group") {
+    if linked(s) && bloodycord.discord.is_synced(id) && can_see(s, id) && (kind == "text" || kind == "dm" || kind == "group") {
         s.outbox.push(.History(id))
         let server = server_of(s, id)
         if bloodycord.discord.is_synced(server) { s.outbox.push(.Watch { server, channel: id }) }
@@ -475,7 +542,7 @@ pub fn load_older(mut s: AppState) needs { sql.Db } fails { sql.Error } {
 /// Channels that accept text messages.
 pub fn can_chat(s: AppState, id: i64) -> bool {
     let kind = channel_kind(s, id)
-    linked(s) && bloodycord.discord.is_synced(id) && (kind == "text" || kind == "dm" || kind == "group")
+    linked(s) && bloodycord.discord.is_synced(id) && can_see(s, id) && (kind == "text" || kind == "dm" || kind == "group")
 }
 
 const UPLOADING: str = "Uploading…"
@@ -590,10 +657,9 @@ pub fn needs_discord_write(s: AppState, action: Action) -> bool {
     if !linked(s) { return false }
     match action {
         .Send => !can_chat(s, s.channel)
-        .Edit(_) | .Pin(_) | .Forward(_) | .React(_, _) | .Vote(_, _)
-        | .Create(_) | .Confirm | .Voice(_) | .StartMock => true
-        .Delete(id) => id != 0
-        .Unread(_) => false
+        .Create(_) => true
+        .Vote(_, _) | .Voice(_) | .StartMock => true
+        .Confirm => s.panel != .Delete
         _ => false
     }
 }

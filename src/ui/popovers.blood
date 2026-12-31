@@ -37,13 +37,18 @@ fn picker_popout(s: AppState, t: Chrome, mut v: ui.View<Action>) {
             right = std.num.max(8.0, v.vp().w / 2.0 + NOTE_W / 2.0 - 66.0 - PICKER_W)
             bottom = std.num.max(8.0, v.vp().h / 2.0 + 20.0 - PICKER_H)
         }
+        // Beside the message that asked for a reaction.
+        if s.deeds.react_to != 0 && s.press_x > 0.0 {
+            right = std.num.clamp(v.vp().w - s.press_x + 16.0, 8.0, std.num.max(8.0, v.vp().w - PICKER_W - 8.0))
+            bottom = std.num.clamp(v.vp().h - s.press_y - PICKER_H / 2.0, 8.0, std.num.max(8.0, v.vp().h - PICKER_H - 40.0))
+        }
         let place = v.style(ui.Style { blocks_input: false, pad: ui.Insets { right, bottom } })
         v.col("picker-place", ui.Box { h: .Fill, style: place, align: .End, justify: .End }) { mut v =>
             let card = card_style(mut v, t.panel, t, 8.0, 0.0)
             v.col("picker", ui.Box { w: .Fixed(PICKER_W), h: .Fixed(std.num.min(PICKER_H, v.vp().h - 140.0)), style: card }) { mut v =>
                 let head = v.style(ui.Style { pad: ui.Insets.all(16.0) })
                 v.col("picker-head", ui.Box { style: head, gap: 12.0 }) { mut v =>
-                    if !s.note_open { v.row("picker-tabs", ui.Box { gap: 8.0 }) { mut v =>
+                    if !s.note_open && s.deeds.react_to == 0 { v.row("picker-tabs", ui.Box { gap: 8.0 }) { mut v =>
                         picker_tab(mut v, "GIFs", s.picker == .Gif, t, .Pick(.Gif))
                         picker_tab(mut v, "Stickers", s.picker == .Sticker, t, .Pick(.Sticker))
                         picker_tab(mut v, "Emoji", s.picker == .Emoji, t, .Pick(.Emoji))

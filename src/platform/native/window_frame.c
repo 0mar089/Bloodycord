@@ -391,7 +391,7 @@ int wl_proxy_add_listener(struct wl_proxy *proxy, void (**implementation)(void),
 
 /* Bit 0: Bloodycord must draw the window buttons. 1: maximized. 2: fullscreen. 3: focused. */
 uint32_t bloodycord_frame_state(void) {
-    return (framed() ? 1u : 0u) | (g.maximized ? 2u : 0u) | (g.fullscreen ? 4u : 0u) | (g.active ? 8u : 0u);
+    return (framed() ? 1u : 0u) | (g.maximized ? 2u : 0u) | (g.fullscreen ? 4u : 0u) | (g.active ? 8u : 0u) | (g.top ? 16u : 0u);
 }
 
 /* The size the window opens with, in points; later sizes come from the compositor. */

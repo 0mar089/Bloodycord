@@ -123,7 +123,7 @@ blood test --show-output
 
 网络连接使用 AWS-LC，它通过 Blood 的 `tls.awslc` 内置于程序中。QR 会话密钥使用系统 OpenSSL。令牌存储在系统密钥环中，不写入 SQLite。退出登录会删除本地凭据和 Discord 缓存，但不会撤销远程会话。Discord 可能封禁使用非官方客户端的账户。Blood 的 AWS-LC 适配层和 HTTP 包尚无外部审计。
 
-附件、消息编辑、表情回应、语音、视频、屏幕共享、插件和 Rich Presence 尚不可用。参阅 [QR 登录](docs/QR_LOGIN.md)、[安全](docs/SEGURIDAD.md)和[限制](docs/LIMITACIONES.md)。
+语音、视频、屏幕共享、插件和 Rich Presence 尚不可用。参阅 [QR 登录](docs/QR_LOGIN.md)、[安全](docs/SEGURIDAD.md)和[限制](docs/LIMITACIONES.md)。
 
 ## 路线图
 

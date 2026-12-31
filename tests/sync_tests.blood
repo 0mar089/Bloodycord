@@ -28,7 +28,7 @@ test "a Discord account syncs beside the local demo and sign-out removes it" {
         ] })?
         assert s.total == 2 && s.rows[0].content == "one"
         apply_notice(mut s, .Event(.MessageAdded(bloodycord.discord.Message { id: first + 2, channel: general, author: mara.clone(), content: "three" })))?
-        apply_notice(mut s, .Event(.MessageEdited { id: first, content: "uno", media: [] }))?
+        apply_notice(mut s, .Event(.MessageEdited { id: first, content: "uno", media: [], raw: "uno", pinned: false }))?
         assert s.total == 3 && s.rows[0].content == "uno"
         // A thread that is not synchronized must not create orphan rows.
         apply_notice(mut s, .Event(.MessageAdded(bloodycord.discord.Message { id: first + 3, channel: 99, author: mara.clone(), content: "lost" })))?

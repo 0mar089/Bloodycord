@@ -27,6 +27,10 @@ pub struct AppState {
     pub avatars: Map<i64, str> = Map.new(),
     /// Pictures and files of the loaded rows, by message.
     pub media: Map<i64, Vec<bloodycord.models.CachedMedia>> = Map.new(),
+    /// Reactions of the loaded rows, by message, and which of them are pinned on Discord.
+    pub reactions: Map<i64, Vec<bloodycord.models.CachedReaction>> = Map.new(),
+    pub pinned: Set<i64> = Set.new(),
+    pub deeds: Deeds = Deeds {},
     pub emotes: Vec<bloodycord.models.CachedEmote> = [],
     pub stickers: Vec<bloodycord.models.CachedSticker> = [],
     pub stickers_asked: bool = false,

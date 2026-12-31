@@ -4,7 +4,7 @@ pub fn composer(s: AppState, t: Chrome, mut v: ui.View<Action>) {
     let outer = v.style(ui.Style { bg: .Some(t.base), pad: ui.Insets { left: 8.0, right: 8.0 } })
     v.col("composer", ui.Box { style: outer }) { mut v =>
         // Attachments, GIFs, stickers, polls and sample mentions stay local, so an account hides them.
-        if linked(s) && !can_chat(s, s.channel) { closed_bar(t, mut v) }
+        if linked(s) && !(can_chat(s, s.channel) && can_write(s, s.channel)) { closed_bar(s, t, mut v) }
         else {
             let strip = v.style(ui.Style { pad: ui.Insets { left: 16.0 } })
             v.row("typing", ui.Box { h: .Fixed(bloodycord.tokens.TYPING_H), style: strip, align: .Center, gap: 8.0 }) { mut v =>
@@ -16,7 +16,7 @@ pub fn composer(s: AppState, t: Chrome, mut v: ui.View<Action>) {
             }
             if !linked(s) { suggestions(s, t, mut v) }
             if s.preview && !s.draft.is_empty() { markdown_view(s, expand_emotes(s, s.draft), 0, s.reveal == 0, 600.0, t, mut v) }
-            let joined = s.reply != 0 || s.edit != 0
+            let joined = s.reply != 0
             if joined { reference_bar(s, t, mut v) }
             if s.composer_tools { format_bar(s, t, joined, mut v) }
             let above = joined || s.composer_tools
@@ -65,10 +65,10 @@ pub fn typing_dots(mut v: ui.View<Action>, color: ui.Color, dot: f32, motion: bo
     }
 }
 
-fn closed_bar(t: Chrome, mut v: ui.View<Action>) {
+fn closed_bar(s: AppState, t: Chrome, mut v: ui.View<Action>) {
     let bar = v.style(ui.Style { bg: .Some(t.composer), pad: ui.Insets.xy(16.0, 0.0), border: .Some(t.field_line), border_w: 1.0, radius: 10.0 })
     v.row("read-only", ui.Box { h: .Fixed(bloodycord.tokens.COMPOSER_H), style: bar, align: .Center }) { mut v =>
-        line_text(mut v, "read-only-text", "Sending messages here isn't available yet.", .Fill, t.placeholder, 16.0, FACE_REGULAR, 22.0)
+        line_text(mut v, "read-only-text", if can_chat(s, s.channel) || !can_see(s, s.channel) { "You do not have permission to send messages in this channel." } else { "Sending messages here isn't available yet." }, .Fill, t.placeholder, 16.0, FACE_REGULAR, 22.0)
     }
 }
 
@@ -95,11 +95,9 @@ fn top_bar_style(mut v: ui.View<Action>, t: Chrome, square_top: bool, left: f32)
 }
 
 fn reference_bar(s: AppState, t: Chrome, mut v: ui.View<Action>) {
-    let target = if s.edit != 0 { s.edit } else { s.reply }
     let style = top_bar_style(mut v, t, false, 16.0)
     v.row("reference", ui.Box { h: .Fixed(36.0), style, align: .Center, gap: 8.0 }) { mut v =>
-        let text = if s.edit != 0 { "Editing message" } else { "Reply to ${reply_source(s, target)}" }
-        line_text(mut v, "draft-kind", text, .Fill, t.dim, 14.0, FACE_REGULAR, 18.0)
+        line_text(mut v, "draft-kind", "Reply to ${reply_source(s, s.reply)}", .Fill, t.dim, 14.0, FACE_REGULAR, 18.0)
         icon_button(mut v, "cancel", .Close, 16.0, "Cancel", t, false, .Reply(0))
     }
 }

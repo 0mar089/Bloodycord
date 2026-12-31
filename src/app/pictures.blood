@@ -150,7 +150,8 @@ pub fn wanted(s: AppState) -> Vec<str> needs { bloodycord.assets.Native } {
             add_face(mut out, person_avatar(s, row.author_id))
             add_row(mut out, s, row)
         }
-        if !linked(s) { for sign in REACTIONS { out.push(picture_key("emoji:${sign}", GLYPH_PX, false)) } }
+        for sign in quick_signs(s, 4) { out.push(picture_key(sign_source(s, sign), GLYPH_PX, false)) }
+        if s.panel == .Pins { for one in s.deeds.pins { add_face(mut out, person_avatar(s, one.author)); add_glyphs(mut out, one.content) } }
     }
     out
 }
@@ -158,6 +159,7 @@ pub fn wanted(s: AppState) -> Vec<str> needs { bloodycord.assets.Native } {
 /// What one message shows besides its author.
 fn add_row(mut out: Vec<str>, s: AppState, row: bloodycord.models.CachedMessage) needs { bloodycord.assets.Native } {
             add_glyphs(mut out, row.content)
+            for chip in chips_of(s, row.id) { out.push(picture_key(chip.source, GLYPH_PX, false)) }
             let items = s.media.lookup(row.id) ?? []
             let many: u64 = 0
             for item in items { if is_picture(item) { many += 1 } }

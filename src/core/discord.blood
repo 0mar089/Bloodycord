@@ -3,6 +3,12 @@ namespace bloodycord.discord
 
 const VIEW_CHANNEL: u64 = 1 << 10
 const ADMINISTRATOR: u64 = 1 << 3
+pub const ADD_REACTIONS: u64 = 1 << 6
+pub const SEND_MESSAGES: u64 = 1 << 11
+pub const MANAGE_MESSAGES: u64 = 1 << 13
+pub const PIN_MESSAGES: u64 = 1 << 51
+/// Everything that fits in a positive i64, for owners and administrators.
+const EVERYTHING: u64 = (1 << 62) - 1
 
 /// Real Discord ids are snowflakes. Local demo rows always use smaller ids.
 pub const FIRST_SNOWFLAKE: i64 = 4_294_967_296
@@ -35,7 +41,15 @@ pub struct Channel {
     pub readers: str = "",
     /// 1 for a message request and 2 for one that Discord takes for spam.
     pub waiting: i64 = 0,
+    /// The permissions of this account here, or -1 when Discord didn't say enough to know.
+    pub allowed: i64 = -1,
+    /// Its newest message, or 0.
+    pub last: i64 = 0,
+    pub rules: Vec<Rule> = [],
 }
+/// What a channel changes for a role, for a person or, with the server's id, for everyone.
+@derive(Copy, Eq, Show)
+pub struct Rule { pub id: i64, pub allow: u64, pub deny: u64 }
 /// `color` is 0 when the role has none. `hoist` means that member lists show it apart.
 @derive(Eq, Show)
 pub struct Role { pub id: i64, pub name: str, pub color: u32 = 0, pub position: i64 = 0, pub hoist: bool = false }
@@ -49,6 +63,7 @@ pub struct Server {
     pub id: i64, pub name: str, pub channels: Vec<Channel>, pub icon: str = "",
     pub emotes: Vec<Emote> = [], pub stickers: Vec<Sticker> = [],
     pub roles: Vec<Role> = [], pub presences: Vec<Presence> = [],
+    pub access: Option<Access> = .None,
 }
 /// Something shown under a message. `kind` is image, video, file, sticker, embed or card.
 /// An embed has a wide picture and a card a small one.
@@ -70,11 +85,23 @@ pub struct Message {
     /// Id of the message this one replies to, or 0.
     pub reply: i64 = 0,
     pub media: Vec<Media> = [],
+    /// The text as its author wrote it, which an edit starts from.
+    pub raw: str = "",
+    pub pinned: bool = false, pub edited: bool = false, pub forwarded: bool = false,
+    pub reactions: Vec<Reaction> = [],
 }
+/// `emoji_id` is 0 for an emoji of the standard set.
+@derive(Eq, Show)
+pub struct Reaction { pub name: str, pub emoji_id: i64 = 0, pub animated: bool = false, pub count: i64 = 1, pub mine: bool = false }
+/// How far the account read a channel, as Discord keeps it.
+@derive(Copy, Eq, Show)
+pub struct Reading { pub channel: i64, pub last: i64, pub mentions: i64 }
 @derive(Eq, Show)
 pub struct Ready {
     pub me: Person, pub servers: Vec<Server>, pub directs: Vec<Channel>, pub friends: Vec<Friend>, pub people: Vec<Person>, pub premium: bool = false,
     pub presences: Vec<Presence> = [],
+    /// `None` when Discord sent no read state.
+    pub readings: Option<Vec<Reading>> = .None,
 }
 
 pub enum Event {
@@ -87,8 +114,15 @@ pub enum Event {
     ChannelSaved(Channel),
     ChannelRemoved(i64),
     MessageAdded(Message),
-    MessageEdited { id: i64, content: str, media: Vec<Media> },
+    MessageEdited { id: i64, content: str, media: Vec<Media>, raw: str, pinned: bool },
     MessageRemoved(i64),
+    MessagesRemoved(Vec<i64>),
+    /// Somebody reacted, or took a reaction back.
+    ReactionChanged { message: i64, who: i64, reaction: Reaction, added: bool },
+    /// All the reactions of a message went away, or those with one emoji.
+    ReactionsCleared { message: i64, only: Option<Reaction> },
+    /// The account read a channel, or marked it unread, here or on another device.
+    Read(Reading),
     FriendSaved(Friend),
     FriendRemoved(i64),
     PersonSaved(Person),
@@ -182,6 +216,12 @@ fn channel_kind(code: u64) -> str {
     }
 }
 
+fn rules_of(c: std.json.Cursor) -> Vec<Rule> fails { std.json.Bad } {
+    let out: Vec<Rule> = []
+    each<std.json.Bad>(c, "permission_overwrites") { rule => out.push(Rule { id: id_of(rule, "id")?, allow: bits_of(rule, "allow")?, deny: bits_of(rule, "deny")? }) }?
+    out
+}
+
 /// Decodes a server channel. Unsupported kinds return `None`.
 fn server_channel(c: std.json.Cursor, server: i64, everyone_sees: bool) -> Option<Channel> fails { std.json.Bad } {
     let kind = channel_kind(c.u64_or("type", 99)?)
@@ -189,6 +229,7 @@ fn server_channel(c: std.json.Cursor, server: i64, everyone_sees: bool) -> Optio
     .Some(Channel {
         id: id_of(c, "id")?, server, name: c.str_or("name", "channel")?, kind,
         position: c.i64_or("position", 0)?, parent: id_of(c, "parent_id")?, readers: readers(c, everyone_sees)?,
+        last: id_of(c, "last_message_id")?, rules: rules_of(c)?,
     })
 }
 
@@ -216,13 +257,15 @@ fn direct_channel(c: std.json.Cursor, people: Vec<Person>) -> Option<Channel> fa
     // The newest conversation sorts first.
     let last = id_of(c, "last_message_id")?
     let waiting: i64 = if c.bool_or("is_spam", false)? { 2 } else if c.bool_or("is_message_request", false)? { 1 } else { 0 }
-    .Some(Channel { id, server: DIRECT_SERVER, name, kind, position: -std.num.max(id, last), parent: 0, icon, people: ids, waiting })
+    .Some(Channel { id, server: DIRECT_SERVER, name, kind, position: -std.num.max(id, last), parent: 0, icon, people: ids, waiting, last })
 }
 
 /// The channel Discord returns when a direct message is opened.
 pub fn opened_dm(body: [u8]) -> Option<Channel> fails { std.json.Bad } { direct_channel(std.json.Cursor.new(body), [])? }
 
-struct Access { all: bool, base: u64, server: i64, me: i64, roles: Vec<i64> }
+/// What the account is in a server: enough to work out its permissions in each channel.
+@derive(Eq, Show)
+pub struct Access { pub all: bool, pub base: u64, pub server: i64, pub me: i64, pub roles: Vec<i64> }
 
 /// `None` means that the payload did not describe our own membership.
 fn access_of(guild: std.json.Cursor, props: std.json.Cursor, server: i64, me: i64) -> Option<Access> fails { std.json.Bad } {
@@ -244,31 +287,27 @@ fn access_of(guild: std.json.Cursor, props: std.json.Cursor, server: i64, me: i6
     .Some(Access { all: owner || (base & ADMINISTRATOR) != 0, base, server, me, roles })
 }
 
-fn can_view(a: Access, channel: std.json.Cursor) -> bool fails { std.json.Bad } {
-    if a.all { return true }
-    let everyone_allow: u64 = 0
-    let everyone_deny: u64 = 0
+/// The permissions in a channel: the server's, changed for everyone, then for the roles, then for the person.
+pub fn allowed_in(a: Access, rules: Vec<Rule>) -> i64 {
+    if a.all { return EVERYTHING.to_i64() }
+    let bits = a.base
     let role_allow: u64 = 0
     let role_deny: u64 = 0
-    let own_allow: u64 = 0
-    let own_deny: u64 = 0
-    each<std.json.Bad>(channel, "permission_overwrites") { rule =>
-        let id = id_of(rule, "id")?
-        let allow = bits_of(rule, "allow")?
-        let deny = bits_of(rule, "deny")?
-        if id == a.server { everyone_allow = allow; everyone_deny = deny }
-        else if id == a.me { own_allow = allow; own_deny = deny }
-        else if a.roles.contains(id) { role_allow = role_allow | allow; role_deny = role_deny | deny }
-    }?
-    let view = (a.base & VIEW_CHANNEL) != 0
-    if (everyone_deny & VIEW_CHANNEL) != 0 { view = false }
-    if (everyone_allow & VIEW_CHANNEL) != 0 { view = true }
-    if (role_deny & VIEW_CHANNEL) != 0 { view = false }
-    if (role_allow & VIEW_CHANNEL) != 0 { view = true }
-    if (own_deny & VIEW_CHANNEL) != 0 { view = false }
-    if (own_allow & VIEW_CHANNEL) != 0 { view = true }
-    view
+    let own: Option<Rule> = .None
+    for rule in rules {
+        if rule.id == a.server { bits = (bits & ~rule.deny) | rule.allow }
+        else if rule.id == a.me { own = .Some(rule) }
+        else if a.roles.contains(rule.id) { role_allow = role_allow | rule.allow; role_deny = role_deny | rule.deny }
+    }
+    bits = (bits & ~role_deny) | role_allow
+    if own is .Some(rule) { bits = (bits & ~rule.deny) | rule.allow }
+    (bits & EVERYTHING).to_i64()
 }
+
+/// Whether permissions include all these bits. What Discord did not say counts as allowed, and Discord refuses it if not.
+pub fn permits(allowed: i64, bits: u64) -> bool { allowed < 0 || (allowed.to_u64() & bits) == bits }
+
+pub fn sees(allowed: i64) -> bool { permits(allowed, VIEW_CHANNEL) }
 
 fn role_of(c: std.json.Cursor) -> Role fails { std.json.Bad } {
     Role { id: id_of(c, "id")?, name: c.str_or("name", "Role")?, color: color_of(c, "color")? ?? 0, position: c.i64_or("position", 0)?, hoist: c.bool_or("hoist", false)? }
@@ -292,12 +331,11 @@ pub fn server(guild: std.json.Cursor, me: i64) -> Option<Server> fails { std.jso
     each<std.json.Bad>(guild, "channels") { item =>
         if server_channel(item, id, everyone_sees)? is .Some(channel) {
             // A category appears only through its visible children.
-            let visible = if channel.kind == "category" { true }
-                else { match access { .Some(a) => can_view(a, item)?, .None => true } }
-            if visible { channels.push(channel) }
+            if access is .Some(a) { channel.allowed = allowed_in(a, channel.rules) }
+            channels.push(channel)
         }
     }?
-    .Some(Server { id, name: props.str_or("name", "Server")?, channels, icon: picture(props, "icon", "icons", id)?, emotes: emotes(guild)?, stickers: stickers(guild, "stickers")?, roles, presences: around })
+    .Some(Server { id, name: props.str_or("name", "Server")?, channels, icon: picture(props, "icon", "icons", id)?, emotes: emotes(guild)?, stickers: stickers(guild, "stickers")?, roles, presences: around, access })
 }
 
 fn friend(c: std.json.Cursor, people: Vec<Person>) -> Friend fails { std.json.Bad } {
@@ -325,7 +363,22 @@ pub fn ready(c: std.json.Cursor) -> Ready fails { std.json.Bad } {
     each<std.json.Bad>(c, "relationships") { item => friends.push(friend(item, people)?) }?
     let around: Vec<Presence> = []
     presences(c, "presences", mut around)?
-    Ready { me, servers, directs, friends, people, premium: premium > 0, presences: around }
+    let readings: Option<Vec<Reading>> = if c.opt_field("read_state")? is .Some(found) { .Some(readings_of(found)?) } else { .None }
+    Ready { me, servers, directs, friends, people, premium: premium > 0, presences: around, readings }
+}
+
+/// The list comes alone, or as the `entries` of an object.
+fn readings_of(c: std.json.Cursor) -> Vec<Reading> fails { std.json.Bad } {
+    let out: Vec<Reading> = []
+    let list = c.opt_field("entries") catch { _ => .None }
+    let from = list ?? c
+    loop {
+        let .Some(item) = from.next_elem()? else { break }
+        // The other types say how much of a feature the person saw.
+        if item.i64_or("read_state_type", 0)? != 0 { continue }
+        out.push(Reading { channel: id_of(item, "id")?, last: id_of(item, "last_message_id") catch { _ => 0i64 }, mentions: item.i64_or("mention_count", 0)? })
+    }
+    out
 }
 
 /// Readable text for a message: mentions use names, and files and embeds become short lines.
@@ -451,13 +504,45 @@ pub fn sticker_picture(id: i64, format: i64) -> str {
     match format { 3 => "stickers/${id}.json", 4 => "https://media.discordapp.net/stickers/${id}.gif", _ => "stickers/${id}.png" }
 }
 
+fn emoji_of(c: std.json.Cursor) -> Reaction fails { std.json.Bad } {
+    Reaction { name: c.opt_str("name")? ?? "", emoji_id: id_of(c, "id")?, animated: c.bool_or("animated", false)? }
+}
+
+fn reactions(c: std.json.Cursor) -> Vec<Reaction> fails { std.json.Bad } {
+    let out: Vec<Reaction> = []
+    each<std.json.Bad>(c, "reactions") { item =>
+        let found = emoji_of(item.field("emoji")?)?
+        found.count = item.i64_or("count", 1)?
+        found.mine = item.bool_or("me", false)?
+        out.push(found)
+    }?
+    out
+}
+
+/// The pinned messages of a channel, the last pinned first.
+pub fn pins(body: [u8]) -> Vec<Message> fails { std.json.Bad } {
+    let out: Vec<Message> = []
+    each<std.json.Bad>(std.json.Cursor.new(body), "items") { item => out.push(message(item.field("message")?)?) }?
+    out
+}
+
 pub fn message(c: std.json.Cursor) -> Message fails { std.json.Bad } {
     let reply: i64 = 0
     // Type 19 is a reply. Pins and follows also carry a reference.
     if c.u64_or("type", 0)? == 19 {
         if c.opt_field("message_reference")? is .Some(reference) { reply = id_of(reference, "message_id")? }
     }
-    Message { id: id_of(c, "id")?, channel: id_of(c, "channel_id")?, author: person(c.field("author")?)?, content: content(c)?, reply, media: media(c)? }
+    // A forwarded message is empty and carries a copy of the original.
+    let forwarded = false
+    let text = content(c)?
+    let carried = media(c)?
+    each<std.json.Bad>(c, "message_snapshots") { item =>
+        if !forwarded {
+            if item.opt_field("message")? is .Some(from) { forwarded = true; text = content(from)?; carried = media(from)? }
+        }
+    }?
+    Message { id: id_of(c, "id")?, channel: id_of(c, "channel_id")?, author: person(c.field("author")?)?, content: text, reply, media: carried, forwarded,
+        raw: c.opt_str("content")? ?? "", pinned: c.bool_or("pinned", false)?, edited: c.opt_str("edited_timestamp")? is .Some(_), reactions: reactions(c)? }
 }
 
 /// Decodes the REST history response, newest first.
@@ -490,8 +575,17 @@ pub fn dispatch(name: str, data: std.json.Cursor, me: i64) -> Option<Event> fail
         }
         "CHANNEL_DELETE" => .Some(.ChannelRemoved(id_of(data, "id")?))
         "MESSAGE_CREATE" => .Some(.MessageAdded(message(data)?))
-        "MESSAGE_UPDATE" => if data.opt_str("content")? is .Some(_) { .Some(.MessageEdited { id: id_of(data, "id")?, content: content(data)?, media: media(data)? }) } else { .None }
+        "MESSAGE_UPDATE" => if data.opt_str("content")? is .Some(_) { .Some(.MessageEdited { id: id_of(data, "id")?, content: content(data)?, media: media(data)?, raw: data.opt_str("content")? ?? "", pinned: data.bool_or("pinned", false)? }) } else { .None }
         "MESSAGE_DELETE" => .Some(.MessageRemoved(id_of(data, "id")?))
+        "MESSAGE_DELETE_BULK" => {
+            let ids: Vec<i64> = []
+            each<std.json.Bad>(data, "ids") { item => ids.push(std.num.parse_i64(item.as_str()?) catch { _ => 0i64 }) }?
+            .Some(.MessagesRemoved(ids))
+        }
+        "MESSAGE_REACTION_ADD" | "MESSAGE_REACTION_REMOVE" => .Some(.ReactionChanged { message: id_of(data, "message_id")?, who: id_of(data, "user_id")?, reaction: emoji_of(data.field("emoji")?)?, added: name == "MESSAGE_REACTION_ADD" })
+        "MESSAGE_REACTION_REMOVE_ALL" => .Some(.ReactionsCleared { message: id_of(data, "message_id")?, only: .None })
+        "MESSAGE_REACTION_REMOVE_EMOJI" => .Some(.ReactionsCleared { message: id_of(data, "message_id")?, only: .Some(emoji_of(data.field("emoji")?)?) })
+        "MESSAGE_ACK" => .Some(.Read(Reading { channel: id_of(data, "channel_id")?, last: id_of(data, "message_id")?, mentions: data.i64_or("mention_count", 0)? }))
         "RELATIONSHIP_ADD" | "RELATIONSHIP_UPDATE" => .Some(.FriendSaved(friend(data, [])?))
         "RELATIONSHIP_REMOVE" => .Some(.FriendRemoved(id_of(data, "id")?))
         "GUILD_MEMBER_ADD" | "GUILD_MEMBER_UPDATE" => .Some(.PersonSaved(person(data.field("user")?)?))

@@ -10,13 +10,9 @@ pub fn overlay(s: AppState, t: Chrome, mut v: ui.View<Action>) {
         .RailMenu => rail_menu(s, t, mut v)
         .Switcher => search_popout(s, "Where would you like to go?", t, mut v)
         .Search => search_popout(s, "Search messages", t, mut v)
-        .Delete => dialog(s, panel_title(s), 440.0, 220.0, t, mut v) { mut v =>
-            line_text(mut v, "confirm", "This removes your message from the local cache.", .Fill, t.dim, 16.0, FACE_REGULAR, 22.0)
-            v.row("buttons", ui.Box { justify: .End, gap: 8.0 }) { mut v =>
-                control(mut v, "keep", "Cancel", .Hug, t, false, .Close)
-                danger_button(mut v, "delete", "Delete", t, .Confirm)
-            }
-        }
+        .Delete => delete_dialog(s, t, mut v)
+        .Pins => pins_popover(s, t, mut v)
+        .Create if s.create_kind == "forward" => forward_dialog(s, t, mut v)
         _ => dialog(s, panel_title(s), 560.0, 600.0, t, mut v) { mut v => dialog_content(s, t, mut v) }
     }
 }
@@ -55,10 +51,8 @@ fn panel_title(s: AppState) -> str {
         .Settings => tr(s, .Settings)
         .Search => tr(s, .Search)
         .Switcher => "Quick switcher"
-        .Pins => "Pinned messages"
         .Inbox => tr(s, .Inbox)
         .Menu => "Message actions"
-        .Delete => "Delete message?"
         .Create => "Local ${s.create_kind}"
         .Help => "Keyboard shortcuts"
         .Browse => "Browse channels"
@@ -74,12 +68,6 @@ fn panel_title(s: AppState) -> str {
 
 fn dialog_content(s: AppState, t: Chrome, mut v: ui.View<Action>) {
     match s.panel {
-        .Pins => {
-            if s.results.is_empty() { caption(mut v, "empty", "No pinned messages in this channel.", t) }
-            for row in s.results {
-                control(mut v, "pin-${row.id}", clip_text(row.content, 95), .Fill, t, false, .Jump(row.id))
-            }
-        }
         .Inbox => {
             if s.unread != 0 && !enabled(s, "mute:${s.server}") && !enabled(s, "mute_channel:${s.channel}") {
                 control(mut v, "read", "Unread · #${channel_name(s, s.channel)}", .Fill, t, true, .Jump(s.unread))
@@ -223,7 +211,6 @@ fn switcher(s: AppState, t: Chrome, mut v: ui.View<Action>) {
 fn create_view(s: AppState, t: Chrome, mut v: ui.View<Action>) {
     let prompt = match s.create_kind {
         "poll" => "Question | Option 1 | Option 2"
-        "forward" => "Destination channel ID"
         "friend" => "Username"
         "attachment" => "Path or filename"
         _ => "Name"
@@ -233,11 +220,6 @@ fn create_view(s: AppState, t: Chrome, mut v: ui.View<Action>) {
     if s.create_kind == "attachment" {
         control(mut v, "choose", "Choose a file…", .Hug, t, false, .ChooseFile)
         caption(mut v, "file-note", "Adds a local preview entry. No file is uploaded.", t)
-    }
-    if s.create_kind == "forward" {
-        for channel in s.channels {
-            control(mut v, "forward-${channel.id}", "#${channel.name} · ${channel.id}", .Fill, t, s.input == "${channel.id}", .Input("${channel.id}"))
-        }
     }
     control(mut v, "confirm", "Confirm", .Hug, t, true, .Confirm)
 }

@@ -18,13 +18,13 @@ fn event(text: str) -> bloodycord.discord.Event fails { std.json.Bad } {
     found
 }
 
-test "READY keeps only channels that the account can view" {
+test "READY says which channels the account can view" {
     let .Ready(ready) = event(READY)? else { assert false; return }
     assert ready.me.name == "Omar"
     assert ready.servers.len() == 1
     let names: Vec<str> = []
-    for channel in ready.servers[0].channels { names.push(channel.name.clone()) }
-    assert names == ["Rooms", "general", "club", "Talk"]
+    for channel in ready.servers[0].channels { if bloodycord.discord.sees(channel.allowed) { names.push(channel.name.clone()) } }
+    assert names == ["Rooms", "general", "club", "Talk"] && ready.servers[0].channels.len() == 5
     assert ready.directs[0].name == "mara"
     assert ready.friends.len() == 2
 }

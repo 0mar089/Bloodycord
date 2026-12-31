@@ -197,7 +197,7 @@ async def history(request):
 
 
 def ready():
-    everyone = {"id": GUILD, "name": "@everyone", "permissions": "1024"}
+    everyone = {"id": GUILD, "name": "@everyone", "permissions": str(1 << 10 | 1 << 11 | 1 << 6 | 1 << 51)}
     hidden = [{"id": GUILD, "type": 0, "allow": "0", "deny": "1024"}]
     def channel(n, name, kind, position, parent=None, rules=()):
         return {"id": f"30000000000000000{n:02}", "name": name, "type": kind, "position": position, "parent_id": parent, "permission_overwrites": list(rules)}
@@ -233,7 +233,7 @@ async def send_message(request):
     else:
         assert request.content_type == "application/json"
         body = await request.json()
-        assert body["content"] or body["sticker_ids"]
+        assert body["content"] or body.get("sticker_ids") or body["message_reference"]["type"] == 1
     assert body["tts"] is False
     if channel == "3000000000000000006":
         return web.json_response({"message": "Missing Permissions"}, status=403)
@@ -242,12 +242,56 @@ async def send_message(request):
         extra["sticker_items"] = [{"id": i, "name": "Drop", "format_type": 1} for i in body["sticker_ids"]]
     if "message_reference" in body:
         extra |= {"type": 19, "message_reference": {"message_id": body["message_reference"]["message_id"]}}
+    if body.get("message_reference", {}).get("type") == 1:
+        state.setdefault("deeds", []).append(["POST", f"/channels/{channel}/messages", {"forward": True, "content": body["content"]}])
+        extra = {"message_reference": body["message_reference"], "message_snapshots": [{"message": {"content": "What was forwarded"}}]}
     state["sent"] = state.get("sent", 0) + 1
     message = {**text_message(ME, body["content"], 0, 30 + state["sent"], channel=channel), **extra}
+    state.setdefault("known", {})[message["id"]] = message
     if state.get("socket") is not None and not state["socket"].closed:
         state["sequence"] += 1
         await state["socket"].send_json({"op": 0, "s": state["sequence"], "t": "MESSAGE_CREATE", "d": message})
     return web.json_response(message)
+
+
+async def deeds(request):
+    """Edits, deletions, reactions, pins and read marks. The answer comes first and then the Gateway says the same."""
+    if request.headers.get("Authorization") != TOKEN:
+        return web.json_response({"message": "401"}, status=401)
+    path, body = request.path.removeprefix("/api/v9"), await request.text()
+    sent = json.loads(body) if body else None
+    channel, message = request.match_info.get("channel"), request.match_info.get("message")
+    if path.endswith("/messages/pins"):
+        return web.json_response({"items": [{"pinned_at": "2026-01-01T00:00:00Z", "message": text_message(MARA, "The pinned one.", 300, 3, pinned=True)}], "has_more": False})
+    state.setdefault("deeds", []).append([request.method, path.replace(message or "?", "MESSAGE"), sent])
+    known = state.setdefault("known", {}).get(message)
+    async def say(name, data):
+        state["sequence"] += 1
+        await state["socket"].send_json({"op": 0, "s": state["sequence"], "t": name, "d": data})
+    if path.endswith("/ack") or path.endswith("ack-bulk"):
+        return web.json_response({"token": None})
+    if "/reactions/" in path:
+        emoji = request.match_info["emoji"]
+        if emoji == "\U0001f525":
+            return web.json_response({"message": "Reaction blocked", "code": 90001}, status=403)
+        name, _, ident = emoji.partition(":")
+        added = "ADD" if request.method == "PUT" else "REMOVE"
+        await say(f"MESSAGE_REACTION_{added}", {"channel_id": channel, "message_id": message, "user_id": ME["id"], "emoji": {"name": name, "id": ident or None}})
+        return web.Response(status=204)
+    if "/pins/" in path:
+        await say("CHANNEL_PINS_UPDATE", {"channel_id": channel})
+        return web.Response(status=204)
+    if request.method == "PATCH":
+        if known is None or known["author"]["id"] != ME["id"]:
+            return web.json_response({"message": "Cannot edit a message authored by another user", "code": 50005}, status=403)
+        known |= {"content": sent["content"], "edited_timestamp": "2026-01-01T00:00:00Z"}
+        await say("MESSAGE_UPDATE", known)
+        return web.json_response(known)
+    if known is None:
+        return web.json_response({"message": "Unknown Message", "code": 10008}, status=404)
+    del state["known"][message]
+    await say("MESSAGE_DELETE", {"id": message, "channel_id": channel})
+    return web.Response(status=204)
 
 
 async def settings(request):
@@ -369,7 +413,7 @@ async def gateway(request):
 async def stats(_request):
     return web.json_response({"beats": state["beats"], "sent": state.get("sent", 0), "pictures": state.get("pictures", []), "gifs": state.get("gifs", []),
                               "files": {k: hashlib.sha256(v).hexdigest() for k, v in state.get("files", {}).items()}, "watched": state.get("watched", []),
-                              "presence": state.get("presence", []), "typing": state.get("typing", []), "changes": state.get("changes", []), "people": state.get("people", [])})
+                              "presence": state.get("presence", []), "typing": state.get("typing", []), "changes": state.get("changes", []), "deeds": state.get("deeds", []), "people": state.get("people", [])})
 
 
 FOLDER.mkdir(parents=True, exist_ok=True)
@@ -383,6 +427,8 @@ app.add_routes([web.get("/remote-auth/", remote_auth), web.post("/api/v9/users/@
                 web.post("/api/v9/channels/{channel}/messages", send_message),
                 web.get("/api/v9/users/@me/settings-proto/1", settings), web.patch("/api/v9/users/@me/settings-proto/1", settings),
                 web.post("/api/v9/channels/{channel}/typing", typing),
+                *(web.route("*", "/api/v9" + path, deeds) for path in ("/channels/{channel}/messages/pins", "/channels/{channel}/messages/pins/{message}", "/channels/{channel}/messages/{message}",
+                    "/channels/{channel}/messages/{message}/ack", "/channels/{channel}/messages/{message}/reactions/{emoji}/@me", "/read-states/ack-bulk")),
                 web.post("/api/v9/users/@me/channels", open_dm), web.get("/gateway/", gateway), web.get("/stats", stats),
                 web.get("/cdn/{path:.+}", picture), *(web.route("*", "/api/v9" + path, people) for path in (
                     "/users/@me", "/users/@me/profile", "/users/@me/relationships", "/users/@me/relationships/{id}", "/users/@me/notes/{id}", "/users/{id}/profile",

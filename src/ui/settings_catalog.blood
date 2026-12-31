@@ -96,7 +96,7 @@ pub fn cards(s: AppState, section: Section) -> Vec<Card> {
                 Entry { key: "strip_tracking", name: "Remove tracking from links you send", hint: "The links still go to the same page.", more: "Takes out tags like utm_source, fbclid and gclid." },
                 Entry { key: "split_long", name: "Split long Discord messages", hint: "Send drafts over the character limit in separate messages." },
             ] },
-            Card { title: "Shortcuts", entries: [Entry { key: "", off: "Reactions on Discord aren't implemented yet.", name: "Number keys for quick reactions", hint: "With a message's menu open, 1 to 4 add the four reactions at its top.", more: "Each is numbered in its corner." }] },
+            Card { title: "Shortcuts", entries: [Entry { key: "reaction_digits", name: "Number keys for quick reactions", hint: "With a message's menu open, 1 to 4 add the four reactions at its top.", more: "Each is numbered in its corner." }] },
         ]
         .Notifications => {
             let quiet = if option_on(s, "desktop_notify") { "" } else { "Desktop notifications are off." }
@@ -159,8 +159,8 @@ pub fn cards(s: AppState, section: Section) -> Vec<Card> {
         .Games => [Card { title: "Sharing", entries: [missing("Share the game you play", NO_GAMES), missing("Save activity to Discord", NO_GAMES), missing("Share the music you hear", "This needs Spotify's own sign-in, which Bloodycord doesn't have.")] }]
         .Plugins => [Card { title: "Plugins", entries: [missing("Add a plugin", "Bloodycord has no plugin runtime. Running other people's code needs a sandbox and permissions first.")] }]
         .Discord => [Card { title: "Privacy and sync", entries: [
-            Entry { key: "", off: "Bloodycord leaves out channels without access when it saves a server.", name: "Show channels you can't access", hint: "They appear locked. Server admins hid them on purpose.", more: "Only their names, which Discord already sends. Bloodycord never asks for what they hold." },
-            Entry { key: "", off: "Reading only changes this computer. Discord doesn't get read marks yet.", name: "Mark messages read on Discord", hint: "Channels you read in Bloodycord show as read in the Discord apps too." },
+            Entry { key: "hidden_channels", name: "Show channels you can't access", hint: "They appear locked. Server admins hid them on purpose.", more: "Only their names, which Discord already sends. Bloodycord never asks for what they hold." },
+            Entry { key: "sync_reads", name: "Mark messages read on Discord", hint: "Channels you read in Bloodycord show as read in the Discord apps too." },
             Entry { key: "auto_idle", name: "Show me as idle when I'm away", hint: "After 10 minutes without using Bloodycord, as in Discord.", more: "Only while your status is Online. It ends when you use Bloodycord again." },
             Entry { key: "hide_blocked", name: "Hide messages from people you blocked", hint: "Leaves them out entirely, rather than showing a line you can open." },
         ] }]
