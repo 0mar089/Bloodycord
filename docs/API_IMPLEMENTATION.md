@@ -39,7 +39,7 @@ What people wear is in `src/core/cosmetics.blood` (decoding) and `src/app/stage.
 - [x] Several accounts (`src/app/accounts.blood`), with one keyring entry and one database each. One is connected at a time.
 - [x] Tray, global shortcuts and streamer mode (`src/platform/desk.blood`, `src/ui/privacy.blood`). `tools/fake_desktop.py` stands in for the desktop, on a private bus only.
 
-On 2026-12-31 Discord closed the account that the owner used with Bloodycord; the exact reason is not known. The new friends, profiles, settings, message actions and accounts are not confirmed on real Discord.
+The new friends, profiles, settings, message actions and accounts are not confirmed on real Discord.
 
 What is left, if the owner decides to risk another account, is a test on real Discord:
 sign in, open a large server, look at its member list, change the own status, send a message and a reply, load older messages, open a DM.

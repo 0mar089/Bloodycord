@@ -26,7 +26,7 @@
 Bloodycord is an experimental native desktop client with an offline UI, SQLite cache and headless tests. Linux includes QR sign-in, synchronization, messages, pictures, stickers and profiles. Voice and video remain unavailable.
 
 > [!WARNING]
-> **Unofficial client.** Discord does not allow them with user accounts and may close the account, as it did with the one used to test Bloodycord. Do not sign in with an account you would mind losing.
+> **Unofficial client.** Discord does not allow them with user accounts and may close the account. Do not sign in with an account you would mind losing.
 
 <p align="center">
   <img src="docs/demo/server.png" alt="A server channel with a picture, reactions, replies and the member list">
@@ -65,6 +65,6 @@ Choose your language for the full README, with more screenshots, supported syste
 | Linux GPU build | Verified locally and in CI |
 | Windows build/test | Passing in CI; the window has not been tested, and there is no Discord sign-in |
 | macOS build/test | Not checked: manual GitHub Actions workflow, and there is no Discord sign-in |
-| Discord QR login, sync and messages | Linux only. Used with a real account, which Discord later closed; the rest only against a local server |
+| Discord QR login, sync and messages | Linux only. Used with a real account; the rest only against a local server |
 
 Bloodycord is independent software and is not affiliated with Discord.

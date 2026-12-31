@@ -60,8 +60,6 @@
 
 Probado con datos de prueba, un servidor local que imita a Discord y la ventana en una pantalla virtual. **Sin probar** con una cuenta real de Discord, ni las notificaciones y el inicio automático en un escritorio real.
 
-El 31/12/2026 Discord cerró la cuenta que el propietario usaba con Bloodycord. No se sabe el motivo exacto.
-
 ## v0.0.6-alpha · 30/12/2026
 
 **Cuenta de Discord (solo Linux)**

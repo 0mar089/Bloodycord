@@ -26,7 +26,7 @@
 </p>
 
 > [!WARNING]
-> **Bloodycord es un cliente no oficial.** Discord no permite usarlos con cuentas de usuario y puede cerrar la cuenta. Ya cerró la que se usó para probar Bloodycord. Ante Discord se presenta como Firefox, y eso no evita el riesgo. No entres con tu cuenta personal ni con ninguna que no quieras perder: para probarlo, usa la [demo sin cuenta](#ver-la-demo-sin-cuenta).
+> **Bloodycord es un cliente no oficial.** Discord no permite usarlos con cuentas de usuario y puede cerrar la cuenta. Ante Discord se presenta como Firefox, y eso no evita el riesgo. No entres con tu cuenta personal ni con ninguna que no quieras perder: para probarlo, usa la [demo sin cuenta](#ver-la-demo-sin-cuenta).
 
 ## Capturas
 
@@ -74,7 +74,7 @@ El objetivo es construir una base rápida y transparente para un cliente de chat
 - Tests headless de storage/UI y smoke test que genera un PNG offscreen.
 - Build GPU de Linux verificado con `wgpu-native v29.0.1.1`.
 
-Linux incluye inicio de sesión por QR, token en el llavero, varias cuentas, sincronización mediante Gateway y enviar, editar, borrar y reaccionar a mensajes: servidores, categorías, canales, DMs, amigos y los últimos 50 mensajes por canal. El inicio de sesión y el chat se han usado con una cuenta real, que Discord cerró después. El resto solo se ha probado contra un servidor local.
+Linux incluye inicio de sesión por QR, token en el llavero, varias cuentas, sincronización mediante Gateway y enviar, editar, borrar y reaccionar a mensajes: servidores, categorías, canales, DMs, amigos y los últimos 50 mensajes por canal. El inicio de sesión y el chat se han usado con una cuenta real. El resto solo se ha probado contra un servidor local.
 
 ## ¿Por qué una aplicación nativa?
 

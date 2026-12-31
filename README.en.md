@@ -26,7 +26,7 @@
 </p>
 
 > [!WARNING]
-> **Bloodycord is an unofficial client.** Discord does not allow them with user accounts and may close the account. It already closed the one used to test Bloodycord. To Discord it presents itself as Firefox, which does not remove the risk. Do not sign in with your personal account, or with any you would mind losing: to try it, use the [demo without an account](#see-the-demo-without-an-account).
+> **Bloodycord is an unofficial client.** Discord does not allow them with user accounts and may close the account. To Discord it presents itself as Firefox, which does not remove the risk. Do not sign in with your personal account, or with any you would mind losing: to try it, use the [demo without an account](#see-the-demo-without-an-account).
 
 ## Screenshots
 
@@ -74,7 +74,7 @@ The goal is a fast, transparent foundation for a native chat client: no embedded
 - Headless storage/UI tests and an offscreen PNG smoke test.
 - Linux GPU build verified with `wgpu-native v29.0.1.1`.
 
-Linux includes QR sign-in, system-keyring storage, several accounts, Gateway synchronization, and sending, editing, deleting and reacting to messages for servers, categories, channels, DMs, friends and the latest 50 messages per channel. Sign-in and chat have been used with a real account, which Discord later closed. Everything else has only been tested against a local server.
+Linux includes QR sign-in, system-keyring storage, several accounts, Gateway synchronization, and sending, editing, deleting and reacting to messages for servers, categories, channels, DMs, friends and the latest 50 messages per channel. Sign-in and chat have been used with a real account. Everything else has only been tested against a local server.
 
 ## Why a native client?
 

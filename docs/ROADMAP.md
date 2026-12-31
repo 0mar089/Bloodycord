@@ -4,7 +4,7 @@ Pending work only. What is already done is in the [changelog](../CHANGELOG.md), 
 
 ## Next: validate against real Discord
 
-On 2026-12-31 Discord closed the account that the owner used with Bloodycord. The exact reason is not known, so these checks are on hold until the owner decides whether to risk another account.
+Discord does not allow unofficial clients and can close any account used here, so the owner decides whether and with which account to do these checks.
 
 Sign-in, chat, profile pictures, server icons, stickers and GIFs worked with a real account before that. Still to check:
 
