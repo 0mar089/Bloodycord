@@ -120,7 +120,7 @@ pub fn send(at: bloodycord.tls_ws.Endpoints, token: str, what: Outgoing) -> bloo
         r.headers.set("Content-Type", "application/json") catch { _ => fail .Unavailable }
         r.body = .Json { data: send_body(what) }
     } else {
-        let mark = "bloodycord-form-${std.sys.Clock.now()}"
+        let mark = "multipart-${std.sys.Clock.now()}"
         r.headers.set("Content-Type", "multipart/form-data; boundary=${mark}") catch { _ => fail .Unavailable }
         r.body = .Bytes { data: send_form(what, mark)? }
         r.timeout.total_ms = 600_000

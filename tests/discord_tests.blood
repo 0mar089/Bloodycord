@@ -45,6 +45,12 @@ test "messages show mentions and attachments as text" {
 }
 
 test "gateway identify escapes the token and final close codes stop retries" {
+    let packet = std.json.Cursor.new(bloodycord.gateway.identify("test-token"))
+    let properties = packet.field("d")?.field("properties")?
+    assert properties.field("browser")?.as_str()? == "Firefox"
+    assert properties.field("device")?.as_str()? == ""
+    assert properties.field("browser_user_agent")?.as_str()? == bloodycord.tls_ws.USER_AGENT
+    assert properties.field("browser_version")?.as_str()? == bloodycord.tls_ws.BROWSER_VERSION
     assert bloodycord.gateway.identify("a\"b").contains("\"token\":\"a\\\"b\"")
     assert bloodycord.gateway.is_final(4004) && !bloodycord.gateway.is_final(4000) && !bloodycord.gateway.is_final(4009)
 }

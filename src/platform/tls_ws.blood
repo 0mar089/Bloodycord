@@ -11,7 +11,9 @@ pub struct Endpoints {
     pub loopback: bool = false,
 }
 
-pub const USER_AGENT: str = "Bloodycord (+https://github.com/0mar089/Bloodycord)"
+/// Keep HTTP/WebSocket and Gateway browser identification consistent.
+pub const BROWSER_VERSION: str = "162.0"
+pub const USER_AGENT: str = "Mozilla/5.0 (X11; Linux x86_64; rv:162.0) Gecko/20100101 Firefox/162.0"
 pub const ORIGIN: str = "https://discord.com"
 const WRITE_MS: u64 = 10_000
 
