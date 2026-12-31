@@ -87,7 +87,7 @@ Windows PowerShell：
 
 选择 **Continue offline** 打开本地演示，或在 Linux 上选择 **Show QR code**。登录需要 OpenSSL 3 来处理 QR 会话密钥。保存会话还需要 `secret-tool` 和运行中的 Secret Service 密钥环；否则会话仅持续到应用关闭。
 
-首次构建会从 `anoma.ly` 下载 AWS-LC 并校验其 SHA-256。Linux 构建还需要 clang 19 或更高版本、`libssl-dev`、`libharfbuzz-dev`、`libpng-dev`、`libjpeg-dev`、`libwebp-dev`、`libavformat-dev` 和 `libavcodec-dev`。安装 `librlottie0-1` 后可播放 Lottie 贴纸。
+首次构建会从 `anoma.ly` 下载 AWS-LC 并校验其 SHA-256。Linux 构建还需要 clang 19 或更高版本、`libssl-dev`、`libharfbuzz-dev`、`libpng-dev`、`libjpeg-dev`、`libwebp-dev`、`libavformat-dev`、`libopus-dev`、`libsodium-dev`、`libpulse-dev` 和 `libavcodec-dev`。安装 `librlottie0-1` 后可播放 Lottie 贴纸。
 
 ### Debian 和 Ubuntu 软件包
 
@@ -123,14 +123,14 @@ blood test --show-output
 
 网络连接使用 AWS-LC，它通过 Blood 的 `tls.awslc` 内置于程序中。QR 会话密钥使用系统 OpenSSL。令牌存储在系统密钥环中，不写入 SQLite。退出登录会删除本地凭据和 Discord 缓存，但不会撤销远程会话。Discord 可能封禁使用非官方客户端的账户。Blood 的 AWS-LC 适配层和 HTTP 包尚无外部审计。
 
-语音、视频、屏幕共享、插件和 Rich Presence 尚不可用。参阅 [QR 登录](docs/QR_LOGIN.md)、[安全](docs/SEGURIDAD.md)和[限制](docs/LIMITACIONES.md)。
+语音频道和私人通话可在 Linux 上使用，目前仅在本地服务器上检查过（[详情](docs/VOZ.md)，西班牙语），需要由 `scripts/build-libdave.sh` 编译的 `libdave.so`。视频、屏幕共享、插件和 Rich Presence 尚不可用。参阅 [QR 登录](docs/QR_LOGIN.md)、[安全](docs/SEGURIDAD.md)和[限制](docs/LIMITACIONES.md)。
 
 ## 路线图
 
 1. 改善离线 UI 和交互测试覆盖率。
 2. 在所有支持的桌面平台上验证原生 renderer 构建。
 3. 在真实 Discord 上验证 QR 登录、同步和消息发送。
-4. 扩展同步并审查语音和媒体的原生依赖。
+4. 扩展同步并在真实的 Discord 上验证语音通话。
 
 各版本内容请查看[更新日志](CHANGELOG.zh-CN.md)，待完成的工作请查看[详细路线图](docs/ROADMAP.md)。
 

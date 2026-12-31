@@ -62,7 +62,9 @@ Referencia: Yapfast en `98f12ca`, carpeta `crates/yapfast-iced/src`. Los dos pro
 | Solicitudes y spam | `src/ui/requests.blood` | Sí | Sí | El mensaje de quien pide se lee al abrirlo, no en la lista |
 | Menú de persona | `src/ui/friends.blood`, `src/ui/context_menus.blood` | Sí | Sí | Sin «Invite to server». Añade «Remove Friend» |
 | Lista de directos | `src/ui/shell.blood` | Sí | Sí | Sin la «x» de cerrar, ni crear grupos |
-| Conversación y composer | `src/ui/chat.blood`, `src/ui/composer.blood` | Sí | Sí | Sin botones de llamada, micrófono, ojo, campana e hilos. Las menciones del tema de la cabecera no llevan pastilla |
+| Conversación y composer | `src/ui/chat.blood`, `src/ui/composer.blood` | Sí | Sí | Sin botones de micrófono, ojo, campana e hilos. Las menciones del tema de la cabecera no llevan pastilla |
+| Canal de voz, barra de voz, llamada privada y aviso entrante | `src/ui/call.blood` | Sí (con Yapfast en `e737dc7`) | Sí | Sin vídeo, pantalla, soundboard, ruido, chat del canal ni menú «…». El aviso entrante, el cambio de canal, los errores y la reconexión siguen el código de Yapfast, sin captura equivalente. Dice «End-to-end encrypted» donde Yapfast dice «Secure connection» |
+| Menús de micrófono y de salida | `src/ui/call.blood`, `src/ui/account.blood` | Sí | Sí | Sin volumen, nivel ni supresión de ruido: el menú dice que no existen |
 | Texto de los mensajes | `src/ui/markdown.blood`, `src/ui/rich_text.blood` | Sí | Sí | Sin resaltado de sintaxis. El árabe y el hebreo no se ordenan de derecha a izquierda |
 | Tarjetas de enlace, archivos e imágenes | `src/ui/attachments.blood` | Solo imágenes y archivos | Sí | Los vídeos y las descargas se abren en el navegador. Un mensaje de voz sale como archivo |
 | Encuestas | `src/ui/polls.blood` | No, se siguió el código de Yapfast | Sí | No se crean, no se cierran y no se ve quién votó |

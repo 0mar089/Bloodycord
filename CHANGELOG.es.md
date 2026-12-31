@@ -8,6 +8,10 @@
 
 - Los documentos dicen ahora que Bloodycord se presenta a Discord como Firefox, que sigue siendo un cliente no oficial y que la cuenta puede acabar baneada.
 
+**Llamadas de voz**
+
+- En Linux puedes entrar en canales de voz de servidor y llamar o responder a una persona, con sonido en los dos sentidos: silenciar, ensordecer, elegir micrófono y salida, ver quién habla y seguir en la llamada mientras navegas. La interfaz sigue a Yapfast. Comprobado contra un servidor de voz local con el cifrado de Discord y sonido sintético, **no con el Discord real**. No hay cancelación de eco ni supresión de ruido: usa auriculares. Sin vídeo, pantalla compartida, tonos ni llamadas de grupo. Al compilar hacen falta `libopus-dev`, `libsodium-dev` y `libpulse-dev`, y `scripts/build-libdave.sh` para el cifrado. [Detalle](docs/VOZ.md).
+
 **Mensajes**
 
 - Con una cuenta de Discord puedes editar y borrar mensajes, responder, reaccionar, fijar, reenviar a un máximo de cinco sitios y marcar como no leído. El menú, la barra bajo el puntero, las reacciones, el cuadro de edición, los mensajes fijados y los dos diálogos siguen a Yapfast. Nada cambia en pantalla antes de que Discord acepte, un rechazo dice por qué y nada se envía dos veces. El menú solo ofrece lo que permiten los permisos. Comprobado contra el servidor falso local y con pruebas unitarias, no contra el Discord real. Un mensaje fijado que este equipo no ha cargado todavía no se puede abrir desde la lista.

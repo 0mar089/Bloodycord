@@ -5,7 +5,7 @@ Read this first if you are continuing the work. Update it in the same commit as 
 ## Goal (from the owner)
 
 QR sign-in, friends, servers, the data needed to use them, and chat over the Gateway.
-No voice, video or calls. One commit per feature, pushed as soon as it passes.
+Voice channels and private calls between two people, asked for on 2026-12-31. No video, screen sharing or group calls. One commit per feature, pushed as soon as it passes.
 
 The [changelog](../CHANGELOG.md) has what each version contains and how it was checked. The [roadmap](ROADMAP.md) has the pending work.
 
@@ -37,6 +37,7 @@ What people wear is in `src/core/cosmetics.blood` (decoding) and `src/app/stage.
 
 - [x] Edit, delete, react, pin and forward messages, and read marks (`src/app/deeds.blood`, `src/app/unread.blood`, `src/ui/message_actions.blood`). The screen changes only when Discord answers, and a write is never repeated.
 - [x] Several accounts (`src/app/accounts.blood`), with one keyring entry and one database each. One is connected at a time.
+- [x] Voice calls ([VOZ.md](VOZ.md), in Spanish). Checked against a local voice server only; the manual test with real Discord is pending. Written on `feat/voice-calls`, not merged.
 - [x] Tray, global shortcuts and streamer mode (`src/platform/desk.blood`, `src/ui/privacy.blood`). `tools/fake_desktop.py` stands in for the desktop, on a private bus only.
 
 On 2026-12-31 Discord closed the account that the owner used with Bloodycord; the exact reason is not known. The new friends, profiles, settings, message actions and accounts are not confirmed on real Discord.

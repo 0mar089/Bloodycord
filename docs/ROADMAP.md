@@ -13,7 +13,8 @@ Sign-in, chat, profile pictures, server icons, stickers and GIFs worked with a r
 3. Typing notices, statuses, the member list, and changing your own status and custom status.
 4. Friends and requests, blocking, profiles, private notes, saving the own profile (with and without Nitro), linked accounts and authorized apps.
 5. Editing, deleting, reacting, pinning, forwarding, read marks, locked channels and switching between two accounts.
-6. Record the result in [QR_LOGIN.md](QR_LOGIN.md) and fix what fails.
+6. Voice: two people hear each other in a server channel and in a private call. [Steps](VOZ.md#prueba-manual).
+7. Record the result in [QR_LOGIN.md](QR_LOGIN.md) and fix what fails.
 
 ## Discord features
 
@@ -24,7 +25,7 @@ Sign-in, chat, profile pictures, server icons, stickers and GIFs worked with a r
 - Favorite emoji, stickers and GIFs from the account, sticker packs by name, and GIF search suggestions. Animated server icons.
 - Paste or drop files into the chat, and save downloaded pictures on disk.
 - Members beyond the first 100, and Discord's unread state.
-- Audio library and calls. The device menus of the bottom bar, the Voice & Video page, sounds and the soundboard wait for them.
+- Calls: echo cancellation, noise suppression, volume per person, a level meter, push to talk, group calls, video, screen sharing, sounds and the soundboard. [State](VOZ.md).
 - Playing activity and Spotify.
 - Gateway resume and compression.
 
@@ -43,7 +44,3 @@ Sign-in, chat, profile pictures, server icons, stickers and GIFs worked with a r
 - Close button of the GNOME window decoration on Wayland.
 - The portable package on real desktops: Fedora, Arch, openSUSE, KDE and NVIDIA. Containers already pass. [Current state](PAQUETES.md).
 - Memory with a large account, startup time, and frame latency with long histories.
-
-## Decisions pending
-
-- Voice, video and calls are outside the current scope. They need a reviewed native library for WebRTC and audio.

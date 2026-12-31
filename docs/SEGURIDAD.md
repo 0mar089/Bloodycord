@@ -20,6 +20,14 @@
 - La excepción es la pestaña de GIF: sus miniaturas se piden, sin el token, a Klipy, Tenor o Giphy, que ven tu IP. Lo que buscas se envía a Discord. Solo ocurre al abrir esa pestaña.
 - Las imágenes se decodifican con libpng, libjpeg y libwebp, los stickers Lottie con rlottie y los enlaces de GIF con FFmpeg, con límites de tamaño. Se decodifican dentro del proceso de la app, sin aislamiento.
 
+## Voz
+
+- El token de voz, las claves y los identificadores de sesión solo viven en memoria durante la llamada y no se escriben en ningún registro.
+- El sonido va cifrado dos veces: hacia el servidor (AES-256-GCM o XChaCha20-Poly1305) y de extremo a extremo con libdave, la biblioteca de Discord. Sin la segunda no se envía ni se reproduce nada.
+- El servidor de voz ve tu IP. Las demás personas de la llamada no.
+- El micrófono solo está abierto durante una llamada conectada y sin silenciar.
+- La conexión de voz se presenta con el nombre de Bloodycord, no como Firefox.
+
 ## Datos en disco
 
 Los mensajes, canales y nombres sincronizados se guardan **sin cifrar** en `cache.db`, dentro de `~/.local/share/bloodycord`.

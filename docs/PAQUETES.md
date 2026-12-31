@@ -9,6 +9,7 @@
 
 - **Bibliotecas:** el script recorre con `ldd` lo que enlaza el programa y lo copia, así que una dependencia nueva entra sola. El programa las busca primero en su carpeta (`DT_RPATH`).
 - **Imágenes animadas:** rlottie (stickers Lottie) y FFmpeg con solo MP4 y H.264 (enlaces de GIF), unos 3 MB. El programa las abre en marcha y `ldd` no las ve, así que las prepara `scripts/motion-libs.sh`, también para el `.deb`. La primera vez descarga el código de FFmpeg y comprueba su SHA-256.
+- **Cifrado de llamadas:** `libdave.so`, que compila `scripts/build-libdave.sh` desde una versión fija. Los scripts de paquetes ya la incluyen, pero todavía no se ha generado ninguno con ella.
 - **Compartidas con el controlador gráfico** (`lib/shared`: Wayland, XCB, Vulkan, expat, zlib…): se usa la copia del sistema y la incluida solo si falta. Una copia vieja podría impedir que cargue el controlador.
 - **Herramientas** (`tools`): `secret-tool`, y `portal`, que sustituye a `zenity` y `xdg-open` mediante xdg-desktop-portal. Si el sistema tiene las suyas, se usan esas.
 - **Fuente de reserva:** DM Sans. Sin ninguna fuente en el sistema, la ventana no se abre.

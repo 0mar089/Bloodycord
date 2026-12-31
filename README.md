@@ -23,7 +23,7 @@
 
 ---
 
-Bloodycord is an experimental native desktop client with an offline UI, SQLite cache and headless tests. Linux includes QR sign-in and synchronization with text sending, verified against a local test server; real Discord validation is pending. Voice and media remain unavailable.
+Bloodycord is an experimental native desktop client with an offline UI, SQLite cache and headless tests. Linux includes QR sign-in and synchronization with text sending, verified against a local test server; real Discord validation is pending. Voice calls work on Linux against a local server and are not yet verified on real Discord. Video remains unavailable.
 
 Choose your language for the full README:
 

@@ -87,7 +87,7 @@ En Windows PowerShell:
 
 Pulsa **Entrar sin conexión** para la demo o **Mostrar código QR** en Linux. El login requiere OpenSSL 3 para la clave de la sesión QR. Para conservar sesiones necesitas `secret-tool` y un llavero Secret Service; sin él, la sesión dura hasta cerrar la app.
 
-La primera compilación descarga AWS-LC de `anoma.ly` y comprueba su SHA-256. El build de Linux también necesita clang 19 o posterior, `libssl-dev`, `libharfbuzz-dev`, `libpng-dev`, `libjpeg-dev`, `libwebp-dev`, `libavformat-dev` y `libavcodec-dev`. Los stickers Lottie se mueven si está instalado `librlottie0-1`.
+La primera compilación descarga AWS-LC de `anoma.ly` y comprueba su SHA-256. El build de Linux también necesita clang 19 o posterior, `libssl-dev`, `libharfbuzz-dev`, `libpng-dev`, `libjpeg-dev`, `libwebp-dev`, `libavformat-dev`, `libopus-dev`, `libsodium-dev`, `libpulse-dev` y `libavcodec-dev`. Los stickers Lottie se mueven si está instalado `librlottie0-1`.
 
 ### Paquete para Debian y Ubuntu
 
@@ -123,14 +123,14 @@ Mantén los cambios acotados, conserva los namespaces del paquete y ejecuta las 
 
 Las conexiones usan AWS-LC, incluido en el programa mediante `tls.awslc` de Blood. La clave de la sesión QR usa OpenSSL del sistema. El token va al llavero del sistema, nunca a SQLite. Cerrar sesión borra las credenciales locales y la caché de Discord, pero no revoca la sesión remota. Discord puede suspender cuentas que usan clientes no oficiales. El adaptador de AWS-LC y el paquete HTTP de Blood no tienen auditoría externa.
 
-Voz, vídeo, compartir pantalla, plugins y Rich Presence siguen pendientes. Consulta [QR](docs/QR_LOGIN.md), [seguridad](docs/SEGURIDAD.md) y [limitaciones](docs/LIMITACIONES.md).
+Los canales de voz y las llamadas privadas funcionan en Linux, comprobados solo contra un servidor local ([detalle](docs/VOZ.md)). Necesitan `libdave.so`, que compila `scripts/build-libdave.sh`. Vídeo, compartir pantalla, plugins y Rich Presence siguen pendientes. Consulta [QR](docs/QR_LOGIN.md), [seguridad](docs/SEGURIDAD.md) y [limitaciones](docs/LIMITACIONES.md).
 
 ## Roadmap
 
 1. Mejorar la UI offline y la cobertura de interacciones.
 2. Verificar los builds nativos en todas las plataformas de escritorio.
 3. Validar el QR y la sincronización y el envío contra Discord real.
-4. Ampliar la sincronización y revisar las dependencias nativas de voz y multimedia.
+4. Ampliar la sincronización y comprobar las llamadas de voz en el Discord real.
 
 Qué incluye cada versión: [historial de cambios](CHANGELOG.es.md). Trabajo pendiente: [roadmap detallado](docs/ROADMAP.md).
 

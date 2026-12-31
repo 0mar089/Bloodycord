@@ -8,7 +8,7 @@
 | `src/ui/` | Window shell, navigation, dialogs and shared components | Broader interaction coverage |
 | `src/core/` | Data models, actions and translation lookup | More local domain models |
 | `src/storage/` | SQLite schemas v1–v4, preferences, bounded cache reads and search | Query performance at larger scales |
-| `src/mock/`, `src/stubs/` | Simulated events and deferred integrations | Voice and writing to Discord |
+| `src/mock/`, `src/stubs/` | Simulated events and deferred integrations | More of the demo |
 | `tools/` | Loopback server and session check, not part of the app binary | Wider protocol coverage |
 | `src/platform/` | Host-neutral metrics boundary plus the offscreen smoke test | Reproducible benchmarks without leaking Linux `/proc` into the app |
 | `themes/`, `locales/`, `tests/` | Palette data, translation catalogs and verification | Broader coverage |
@@ -36,6 +36,10 @@ Discord rows share the tables with the local demo. Discord ids are always at lea
 Each account has its own keyring entry and its own database. `src/app/accounts.blood` keeps the list, and the worker connects one account at a time and drops what was meant for the one before.
 
 `src/platform/desk.blood` and `native/desktop_bus.c` own the tray icon, the global shortcuts and the search for capture programs. They talk to the session bus and never see the token. `src/ui/privacy.blood` decides what streamer mode covers.
+
+## Voice
+
+`src/platform/calls.blood` is a second background task with its own socket, so neither the window nor the main Gateway waits for sound. It never sees the account's token: the session task passes it only what the voice server needs. `src/app/calls.blood` keeps the state on screen and gives the orders. C code under `src/platform/native/voice_*.c` wraps Opus, the ciphers, libdave and PulseAudio. [Details](VOZ.md).
 
 ## Timeline and input
 

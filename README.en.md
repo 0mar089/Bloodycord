@@ -87,7 +87,7 @@ On Windows PowerShell:
 
 Choose **Continue offline** for the demo, or **Show QR code** on Linux. Sign-in requires OpenSSL 3 for the QR session key. Persistent sessions need `secret-tool` and a Secret Service keyring; otherwise the session lasts until the app closes.
 
-The first build downloads AWS-LC from `anoma.ly` and checks its SHA-256. The Linux build also needs clang 19 or newer, `libssl-dev`, `libharfbuzz-dev`, `libpng-dev`, `libjpeg-dev`, `libwebp-dev`, `libavformat-dev` and `libavcodec-dev`. Lottie stickers move when `librlottie0-1` is installed.
+The first build downloads AWS-LC from `anoma.ly` and checks its SHA-256. The Linux build also needs clang 19 or newer, `libssl-dev`, `libharfbuzz-dev`, `libpng-dev`, `libjpeg-dev`, `libwebp-dev`, `libavformat-dev`, `libopus-dev`, `libsodium-dev`, `libpulse-dev` and `libavcodec-dev`. Lottie stickers move when `librlottie0-1` is installed.
 
 ### Debian and Ubuntu package
 
@@ -123,14 +123,14 @@ Keep changes focused, preserve the package namespaces and run the checks before 
 
 Connections use AWS-LC, built into the program through Blood's `tls.awslc`. The QR session key uses system OpenSSL. Tokens go to the OS keyring, never SQLite. Signing out clears local credentials and Discord cache but does not revoke the remote session. Discord may suspend accounts using unofficial clients. The Blood AWS-LC adapter and HTTP package have no external audit.
 
-Voice, video, screen sharing, plugins and Rich Presence remain unavailable. See [QR login](docs/QR_LOGIN.md), [security](docs/SEGURIDAD.md) and [limitations](docs/LIMITACIONES.md).
+Voice channels and private calls work on Linux, checked only against a local server ([details](docs/VOZ.md), in Spanish). They need `libdave.so`, built by `scripts/build-libdave.sh`. Video, screen sharing, plugins and Rich Presence remain unavailable. See [QR login](docs/QR_LOGIN.md), [security](docs/SEGURIDAD.md) and [limitations](docs/LIMITACIONES.md).
 
 ## Roadmap
 
 1. Improve the offline UI and interaction coverage.
 2. Verify native renderer builds on every supported desktop platform.
 3. Validate QR sign-in and synchronization and sending against real Discord.
-4. Expand synchronization and review native dependencies for voice and media.
+4. Expand synchronization and verify voice calls on real Discord.
 
 What each version contains: [changelog](CHANGELOG.en.md). Pending work: [detailed roadmap](docs/ROADMAP.md).
 

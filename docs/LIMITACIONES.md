@@ -22,7 +22,7 @@
 - Los canales sin permiso se ocultan al conectar. Los cambios de permisos posteriores se aplican al reconectar.
 - Una conexión perdida se vuelve a identificar desde cero, sin `RESUME`. Mientras se carga el historial, el resto de eventos espera.
 - `READY` se recibe sin comprimir, con un máximo de 64 MiB. No se ha medido la memoria con cuentas grandes.
-- Voz, video, screen share, cancelación de eco, supresión de ruido y Go Live requieren FFI a WebRTC/Audio nativo auditado.
+- **Llamadas de voz, sin probar con Discord real.** Funcionan contra un servidor local, solo en Linux y entre dos personas o en canales de servidor. No hay cancelación de eco ni supresión de ruido: usa auriculares. Tampoco vídeo, pantalla compartida, tonos ni llamadas de grupo. [Detalle](VOZ.md).
 - Plugins QuickJS, Rich Presence, Matrix y auto-update no están implementados.
 - La lógica de aplicación, caché SQLite, tests y modo headless es portable entre Linux, macOS y Windows. La ventana nativa se verifica en Linux; macOS y Windows están automatizados como objetivos de build/test de CI y necesitan validación manual de cada backend gráfico.
 - Las métricas RSS/CPU usan `/proc` únicamente en Linux. En macOS y Windows se muestran como no disponibles hasta añadir proveedores nativos.
@@ -33,7 +33,7 @@
 - **Silenciar.** Silenciar un servidor o un canal solo cuenta en este equipo. Discord no lo recibe.
 - **Búsqueda de mensajes.** Solo encuentra lo que este equipo tiene guardado.
 - La interfaz sigue medidas escritas de Discord y no se ha comparado con capturas del cliente oficial. Sí se ha comparado con Yapfast. [Detalle](UI_PARITY.md).
-- Foros e hilos se representan como canales de demostración. Las fichas de foro con etiquetas/imagen, los formularios completos de roles y permisos siguen pendientes. Los ajustes de voz, sonido, juegos y plugins salen desactivados con su motivo. Los permisos avanzados son de demostración.
+- Foros e hilos se representan como canales de demostración. Las fichas de foro con etiquetas/imagen, los formularios completos de roles y permisos siguen pendientes. Los ajustes de sonido, juegos y plugins salen desactivados con su motivo. Los permisos avanzados son de demostración.
 - El catálogo de 12 idiomas traduce controles de navegación. Las vistas secundarias y parte del texto descriptivo siguen en inglés. Los atajos configurables cubren las acciones enumeradas en [KEYBINDS.md](KEYBINDS.md).
 - SQLite file-backed ya se conecta al arranque y se carga antes de construir la UI. `sql.sqlite.Open` usa `synchronous = NORMAL` en Blood 0.0.26: ofrece mejor rendimiento, pero un corte de luz puede perder commits recientes. No se fuerza `synchronous = FULL` porque la API pública de `OpenOptions` no expone ese ajuste en esta versión; cambiarlo requerirá una API posterior o FFI cuidadosamente auditado.
 - La ventana GPU se verificó con `wgpu-native v29.0.1.1` instalado en el equipo de desarrollo. El binario enlaza la biblioteca nativa de Linux.

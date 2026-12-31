@@ -8,6 +8,10 @@
 
 - The documents now say that Bloodycord identifies to Discord as Firefox, that it is still an unofficial client, and that the account can be banned.
 
+**Voice calls**
+
+- On Linux you can join voice channels of servers and call or answer one person, with sound both ways: mute, deafen, pick the microphone and the output, see who speaks, and stay in the call while you browse. The interface follows Yapfast. Checked against a local voice server with Discord's encryption and synthetic sound, **not with the real Discord**. There is no echo cancellation or noise suppression, so use headphones. No video, screen sharing, ringtones or group calls. Building needs `libopus-dev`, `libsodium-dev` and `libpulse-dev`, and `scripts/build-libdave.sh` for the encryption. [Details](docs/VOZ.md) (Spanish).
+
 **Messages**
 
 - With a Discord account you can edit and delete messages, reply, react, pin, forward to up to five places and mark as unread. The menu, the bar under the pointer, the reactions, the edit box, the pinned messages and both dialogs follow Yapfast. Nothing changes on screen before Discord accepts, a refusal says why, and nothing is sent twice. The menu only offers what the permissions allow. Checked against the local fake server and with unit tests, not against the real Discord. A pinned message that this device has not loaded can't be opened from the list yet.
