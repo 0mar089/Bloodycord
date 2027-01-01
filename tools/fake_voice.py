@@ -5,14 +5,16 @@ encryption is Discord's own libdave, so both sides of the app's code meet anothe
 The person sends a tone of 440 Hz, loses and swaps some packets, and measures what arrives.
 Only a check: it follows the public protocol, and says nothing about what Discord's servers do beyond it.
 """
-import asyncio, ctypes, ctypes.util, json, math, os, secrets, socket, struct, time, traceback
+import asyncio, collections, ctypes, ctypes.util, json, math, os, random, secrets, socket, struct, time, traceback
 
 import numpy
 from aiohttp import web, WSMsgType
+from fake_pitch import breaks, speech
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
 RATE, FRAME = 48000, 960
+WORDS = speech(20, 130)
 FOLDER = os.environ.get("CHECK_LIBRARIES", "")
 opus = ctypes.CDLL(ctypes.util.find_library("opus"))
 opus.opus_encoder_create.restype = opus.opus_decoder_create.restype = ctypes.c_void_p
@@ -63,7 +65,7 @@ class Person:
         problem = ctypes.c_int()
         self.encoder = opus.opus_encoder_create(RATE, 2, 2048, ctypes.byref(problem))
         self.decoder = opus.opus_decoder_create(RATE, 2, ctypes.byref(problem))
-        self.sequence, self.stamp, self.phase = 65500, 1000, 0
+        self.sequence, self.stamp, self.phase, self.says = 65500, 1000, 0, None
 
     def key(self, other):
         dave.daveEncryptorAssignSsrcToCodec(self.encryptor, self.ssrc, 1)
@@ -75,7 +77,10 @@ class Person:
     def frame(self, hidden=True):
         t = (numpy.arange(FRAME) + self.phase) * 2 * math.pi * 440 / RATE
         self.phase += FRAME
-        pcm = numpy.repeat((numpy.sin(t) * 12000).astype("<i2"), 2).tobytes()
+        tone = (numpy.sin(t) * 12000).astype("<i2")
+        if self.says is not None:
+            tone = self.says[self.phase % len(self.says):][:FRAME]
+        pcm = numpy.repeat(tone, 2).tobytes()
         room = ctypes.create_string_buffer(1400)
         size = opus.opus_encode(self.encoder, pcm, FRAME, room, 1400)
         if not hidden:
@@ -117,7 +122,11 @@ class Voice:
 
     def report(self):
         keep = ("server", "identifies", "resumes", "refused", "closed", "packets", "clear", "bad", "silences", "spoke", "joined", "secured", "epoch", "heartbeats", "selected", "ready", "late")
-        return [{**{k: c[k] for k in keep}, "pitch": pitch(c["heard"])[0], "loud": round(pitch(c["heard"])[1], 3), "last": round(time.monotonic() - c["last"], 2) if c["last"] else None} for c in self.calls]
+        return [{**{k: c[k] for k in keep}, "pitch": pitch(c["heard"])[0], "loud": round(pitch(c["heard"])[1], 3), "breaks": self.steady(c), "steps": c["steps"], "last": round(time.monotonic() - c["last"], 2) if c["last"] else None} for c in self.calls]
+
+    def steady(self, call):
+        """The cuts of the microphone's tone in what was heard since the check asked for it."""
+        return breaks(numpy.concatenate(call["track"]), 1000)[:40] if self.options.get("track") and call["track"] else None
 
     async def binary(self, call, kind, body, transition=None):
         call["seq"] += 1
@@ -197,7 +206,7 @@ class Voice:
         udp.setblocking(False)
         call = {"server": d["server_id"], "user": d["user_id"], "token": d["token"], "session": d["session_id"], "ws": ws, "seq": 0, "udp": udp, "to": None,
                 "identifies": 1, "resumes": 0, "refused": 0, "closed": None, "packets": 0, "clear": 0, "bad": 0, "silences": 0, "late": 0, "spoke": [], "joined": "",
-                "secured": False, "epoch": 0, "heartbeats": 0, "selected": None, "ready": [], "heard": [], "last": 0, "ssrc": secrets.randbelow(1 << 31), "dave": 0 if wanted.get("plain") else 1}
+                "secured": False, "epoch": 0, "heartbeats": 0, "selected": None, "ready": [], "heard": [], "track": collections.deque(maxlen=1500), "steps": 0, "stamp": None, "last": 0, "ssrc": secrets.randbelow(1 << 31), "dave": 0 if wanted.get("plain") else 1}
         self.calls.append(call)
         asyncio.get_running_loop().add_reader(udp, self.packet, call)
         await self.say(call, 2, {"ssrc": call["ssrc"], "ip": "127.0.0.1", "port": udp.getsockname()[1], "modes": ["aead_aes256_gcm_rtpsize", "aead_xchacha20_poly1305_rtpsize"], "heartbeat_interval": 1})
@@ -270,14 +279,25 @@ class Voice:
     async def talk(self, call):
         other, due, held, count = call["other"], time.monotonic(), None, 0
         while not call.get("over"):
-            due += 0.02
+            # `drift` makes this person's clock that many parts in a million slower than the app's.
+            due += 0.02 * (1 + float(self.options.get("drift") or 0) / 1e6)
             await asyncio.sleep(max(due - time.monotonic(), 0))
             other.stamp += FRAME
             other.sequence = (other.sequence + 1) & 65535
             if not call["to"] or (call["dave"] and not call["secured"]) or self.options.get("quiet"):
                 continue
             count += 1
+            other.says = WORDS if self.options.get("words") else None
             packet = self.seal(call, other, other.frame(bool(call["dave"])))
+            if self.options.get("steady"):
+                # A good network: every packet comes, up to `steady` milliseconds late.
+                late = random.random() * float(self.options["steady"]) / 1000
+                # `stall` stops the network for that many milliseconds every four seconds, and everything comes at once after it.
+                if self.options.get("stall"):
+                    into = time.monotonic() % 4
+                    late = max(late, float(self.options["stall"]) / 1000 - into)
+                asyncio.get_running_loop().call_later(late, self.out, call, packet)
+                continue
             # One in 17 never arrives, and one in 23 comes after the next one.
             if count % 17 == 0:
                 continue
@@ -288,6 +308,10 @@ class Voice:
             if held:
                 call["udp"].sendto(held, call["to"])
                 held = None
+
+    def out(self, call, packet):
+        if not call.get("over"):
+            call["udp"].sendto(packet, call["to"])
 
     def seal(self, call, other, body):
         # With a header extension, whose start is readable and whose content is not, as Discord's apps send it.
@@ -321,6 +345,13 @@ class Voice:
         elif isinstance(heard, str):
             call["silences"] += 1
         else:
+            # Consecutive packets whose sound isn't consecutive leave a hole.
+            number, stamp = struct.unpack(">HI", data[2:8])
+            if call["stamp"] and number == (call["stamp"][0] + 1) & 65535 and stamp != (call["stamp"][1] + FRAME) & 0xffffffff:
+                call["steps"] += 1
+            call["stamp"] = number, stamp
+            if self.options.get("track"):
+                call["track"].append(heard)
             call["heard"] = (call["heard"] + list(heard))[-48000:]
 
     async def close(self, code):

@@ -7,14 +7,23 @@ The microphone plays 1000 Hz into the app and the other person sends 440 Hz, so 
 signalling, media negotiation, capture, transmission, reception or playback. PulseAudio runs with null devices in a
 folder of its own. No real microphone, account or person takes part, and none of this shows that Discord accepts it.
 """
-import json, os, pathlib, re, signal, ssl, subprocess, sys, time, urllib.request
+import atexit, json, os, pathlib, re, shutil, signal, ssl, subprocess, sys, time, urllib.request
 
 program, libraries, folder, only = sys.argv[1], sys.argv[2], pathlib.Path(sys.argv[3]), sys.argv[4:]
 LOBBY, STUDIO, DIRECT, ME, MARA = "3000000000000000008", "3000000000000000009", "4000000000000000001", "1000000000000000001", "1000000000000000002"
 here = pathlib.Path(__file__).parent
-from fake_pitch import pitch
+from fake_pitch import breaks, pitch, speech
+import numpy
 
 passed, everything = [], []
+
+
+@atexit.register
+def end_all():
+    """A round that failed to start has no end of its own."""
+    for child in (c for running in everything for c in running):
+        if child.poll() is None:
+            child.kill()
 
 
 class Round:
@@ -26,19 +35,46 @@ class Round:
                "PULSE_SERVER": f"unix:{self.folder}/sound", "CHECK_LIBRARIES": libraries, "DBUS_SESSION_BUS_ADDRESS": "disabled:"}
         self.env, self.running = env, []
         everything.append(self.running)
-        if "no-sound" not in flags:
-            self.start(["pulseaudio", "-n", "--daemonize=no", "--exit-idle-time=-1", "--disallow-exit", "--use-pid-file=no", "-L", f"module-native-protocol-unix auth-anonymous=1 socket={self.folder}/sound",
-                        *(x for d in ("room", "spare", "out", "headset") for x in ("-L", f"module-null-sink sink_name={d} rate=48000")),
-                        # What plays in a room is what its microphone hears.
-                        "-L", "module-remap-source master=room.monitor source_name=mic", "-L", "module-remap-source master=spare.monitor source_name=othermic"], "pulse.log")
+        modules = [["module-null-sink", f"sink_name={d}", "rate=48000"] for d in ("room", "spare", "out", "headset")]
+        # What plays in a room is what its microphone hears.
+        modules += [["module-remap-source", "master=room.monitor", "source_name=mic"], ["module-remap-source", "master=spare.monitor", "source_name=othermic"]]
+        if os.environ.get("CHECK_SOUND") == "pipewire":
+            # What most desktops have now. It moves sound in other lengths than PulseAudio does.
+            env.update(PULSE_SERVER=f"unix:{self.folder}/pulse/native", PIPEWIRE_RUNTIME_DIR=str(self.folder), PULSE_RUNTIME_PATH=f"{self.folder}/pulse", XDG_STATE_HOME=str(self.folder), XDG_CONFIG_HOME=str(self.folder))
+            # WirePlumber ends without a bus. This one can start nothing.
+            (self.folder / "bus.conf").write_text(f'<busconfig><type>session</type><listen>unix:path={self.folder}/bus</listen><auth>EXTERNAL</auth><policy context="default"><allow send_destination="*" eavesdrop="true"/><allow eavesdrop="true"/><allow own="*"/></policy></busconfig>')
+            env.update(DBUS_SESSION_BUS_ADDRESS=f"unix:path={self.folder}/bus", DBUS_SYSTEM_BUS_ADDRESS=f"unix:path={self.folder}/none")
+            self.start(["dbus-daemon", f"--config-file={self.folder}/bus.conf", "--nofork"], "bus.log")
+            self.until(lambda: (self.folder / "bus").exists(), "the bus starts")
+            self.start(["pipewire"], "pipewire.log")
+            self.until(lambda: (self.folder / "pipewire-0").exists(), "PipeWire starts")
+            # Without the parts that look for this computer's own sound cards, Bluetooth and cameras.
+            rules = self.folder / "wireplumber"
+            shutil.copytree("/usr/share/wireplumber", rules)
+            for file, unwanted in (("wireplumber.conf", "bluetooth.lua"), ("main.lua.d/90-enable-all.lua", "monitor.enable")):
+                part = rules / file
+                part.write_text("".join(line for line in part.read_text().splitlines(True) if unwanted not in line))
+            env.update(WIREPLUMBER_CONFIG_DIR=str(rules), WIREPLUMBER_DATA_DIR=str(rules))
+            self.start(["wireplumber"], "wireplumber.log")
+            self.start(["pipewire-pulse"], "pulse.log")
             self.until(lambda: subprocess.run(["pactl", "info"], env=env, capture_output=True).returncode == 0, "the sound server starts")
+            for module in modules:
+                subprocess.run(["pactl", "load-module", *module], env=env, check=True, capture_output=True)
+            time.sleep(1)
+        else:
+            self.start(["pulseaudio", "-n", "--daemonize=no", "--exit-idle-time=-1", "--disallow-exit", "--use-pid-file=no", "-L", f"module-native-protocol-unix auth-anonymous=1 socket={self.folder}/sound",
+                        *(x for module in modules for x in ("-L", " ".join(module)))], "pulse.log")
+            self.until(lambda: subprocess.run(["pactl", "info"], env=env, capture_output=True).returncode == 0, "the sound server starts")
+        if self.running:
             for order in (["set-default-source", "mic"], ["set-default-sink", "out"]):
-                subprocess.run(["pactl", *order], env=env, check=True)
-            self.play("room", 1000)
+                self.until(lambda: subprocess.run(["pactl", *order], env=env, capture_output=True).returncode == 0, "the sound server takes " + " ".join(order))
+            if name != "home":
+                self.play("room", 1000)
         self.start([sys.executable, str(here / "fake_discord.py"), str(port), str(self.folder / "server"), "--voice", "--scan=0.1"], "server.log")
         self.until(lambda: (self.folder / "server/ca.pem").exists() and self.web("report"), "the server starts")
         self.orders = self.folder / "orders"
-        self.orders.write_text("")
+        # A steady tone is what noise suppression takes away.
+        self.orders.write_text("set call_sounds 0\n" if name == "home" else "" if name == "sounds" else "set voice_noise 0\nset voice_echo 0\nset call_sounds 0\n")
         self.app = self.start([program, str(port), str(self.folder / "server/ca.pem"), str(self.orders)], "app.log")
         self.wait("linked=true", "online=true")
 
@@ -309,7 +345,135 @@ def devices_round(r):
     r.good("without a sound server the call goes on and says that nobody hears", "Connected" in r.state(), r.state())
 
 
-rounds = {"server": server_round, "direct": direct_round, "moves": moves_round, "failures": failures_round, "devices": devices_round}
+def smooth_round(r, busy=0):
+    """Twelve seconds of steady sound both ways, with each packet up to 30 ms late. A cut is a mistake of the app."""
+    r.web("set?steady=30")
+    r.do(f"join {LOBBY}")
+    r.both_ways(LOBBY)
+    time.sleep(2)
+    for _ in range(busy):
+        r.start(["sh", "-c", "while :; do :; done"], "busy.log")
+    r.web("set?track=1")
+    steps = r.call()["steps"]
+    data = subprocess.run(["timeout", "12", "parec", "-d", "out.monitor", "--rate=48000", "--channels=1", "--format=s16le", "--latency-msec=40"], env=r.env, capture_output=True).stdout
+    heard = breaks(numpy.frombuffer(data[9600:len(data) // 2 * 2], "<i2"), 440)
+    call = r.call()
+    r.web("set?steady=false&track=false")
+    print(f"      cuts: playback {len(heard)} {heard[:12]}, microphone {len(call['breaks'])} {call['breaks'][:12]}, jumps {call['steps'] - steps}", flush=True)
+    most = 1 if busy else 0
+    r.good("the other person is heard without cuts", len(heard) <= most, heard)
+    r.good("the microphone is sent without cuts", len(call["breaks"]) <= most and call["steps"] - steps <= most, call["breaks"])
+
+
+def network_round(r):
+    """The other person's clock is a little fast or slow, and the network stops now and then."""
+    r.web("set?steady=30")
+    r.do(f"join {LOBBY}")
+    r.both_ways(LOBBY)
+    for what, options, most in (("a slow clock", "drift=2000", 2), ("a fast clock", "drift=-2000", 2), ("a network that stops for 120 ms every 4 s", "drift=0&stall=120", 1)):
+        r.web(f"set?{options}")
+        time.sleep(5)
+        data = subprocess.run(["timeout", "12", "parec", "-d", "out.monitor", "--rate=48000", "--channels=1", "--format=s16le", "--latency-msec=40"], env=r.env, capture_output=True).stdout
+        heard = breaks(numpy.frombuffer(data[9600:len(data) // 2 * 2], "<i2"), 440)
+        print(f"      {what}: {len(heard)} {heard[:12]}", flush=True)
+        r.good(f"{what}: the other person is heard without cuts", len(heard) <= most, heard)
+
+
+def home_round(r):
+    """A laptop in a room with a fan: its microphone hears the room, and the other person through the speakers."""
+    chance = numpy.random.default_rng(3)
+    fan = numpy.convolve(chance.normal(0, 1, 48000 * 60), numpy.ones(12) / 12, "same")
+    (r.folder / "fan.raw").write_bytes((fan / fan.std() * 190).astype("<i2").tobytes())
+    (r.folder / "words.raw").write_bytes(speech(20, 210, seed=5).tobytes())
+    def sound(file):
+        return r.start(["sh", "-c", f"exec pacat -p -d room --rate=48000 --channels=1 --format=s16le --latency-msec=40 {r.folder}/{file}.raw"], f"{file}.log")
+    def share(who, seconds):
+        seen = []
+        end = time.monotonic() + seconds
+        while time.monotonic() < end:
+            seen.append(who in r.state().split("speaking=")[1].split(" ")[0])
+            time.sleep(.04)
+        return round(sum(seen) / len(seen), 2)
+    sound("fan")
+    subprocess.run(["pactl", "load-module", "module-loopback", "source=out.monitor", "sink=room", "latency_msec=40"], env=r.env, check=True, capture_output=True)
+    for line in subprocess.run(["pactl", "list", "short", "sink-inputs"], env=r.env, capture_output=True, text=True).stdout.split("\n"):
+        if "loopback" in line:
+            subprocess.run(["pactl", "set-sink-input-volume", line.split("\t")[0], "-14dB"], env=r.env, check=True)
+    r.web("set?quiet=true&words=true&steady=20")
+    r.do(f"join {DIRECT}")
+    r.wait("Connected", f"at={DIRECT}")
+    r.web("arrive")
+    r.wait("secured=true")
+    time.sleep(3)
+    lit = share(ME, 5)
+    print(f"      nobody talks: lit {lit}", flush=True)
+    r.good("with only a fan in the room, this account doesn't show as speaking", lit <= .02, lit)
+    r.web("set?quiet=false")
+    time.sleep(3)
+    lit = share(ME, 10)
+    print(f"      they talk: lit {lit}", flush=True)
+    r.good("the other person through the speakers doesn't light this account", lit <= .05, lit)
+    r.good("the other person lights up while they talk", share(MARA, 4) > .5)
+    sent = r.call()["packets"]
+    voice = sound("words")
+    time.sleep(1)
+    lit = share(ME, 8)
+    print(f"      both talk: lit {lit}, packets {r.call()['packets'] - sent}", flush=True)
+    r.good("this account lights up while they both talk", lit > .5, lit)
+    voice.kill()
+    r.until(lambda: ME not in r.state().split("speaking=")[1].split(" ")[0], "the light goes off", 1.5)
+    time.sleep(1)
+    lit = share(ME, 4)
+    r.good("the light goes off when this account stops talking", lit <= .05, lit)
+
+
+def sounds_round(r):
+    """The app's own sounds: what they are, and that the speakers close after them."""
+    def heard(seconds=1.2):
+        data = subprocess.run(["timeout", str(seconds), "parec", "-d", "out.monitor", "--rate=48000", "--channels=1", "--format=s16le", "--latency-msec=20"], env=r.env, capture_output=True).stdout
+        samples = numpy.frombuffer(data[:len(data) // 2 * 2], "<i2").astype(float)
+        return float(numpy.abs(samples).max()) if len(samples) else 0.0
+    def during(order, seconds=2):
+        recorder = subprocess.Popen(["timeout", str(seconds), "parec", "-d", "out.monitor", "--rate=48000", "--channels=1", "--format=s16le", "--latency-msec=20"], env=r.env, stdout=subprocess.PIPE)
+        time.sleep(.2)
+        order()
+        samples = numpy.frombuffer(recorder.communicate()[0], "<i2").astype(float)
+        return float(numpy.abs(samples).max()) if len(samples) else 0.0
+    # A made-up sink that nothing plays on also stops its recording.
+    r.start(["pacat", "-p", "-d", "out", "--rate=48000", "--channels=2", "--latency-msec=40", "/dev/zero"], "nothing.log")
+    r.good("starting the app is silent", r.streams() == (0, 0))
+    for what in ("mute", "mute", "deafen", "deafen"):
+        loud = during(lambda: r.do(what))
+        r.good(f"{what} without a call makes a soft sound", 500 < loud < 14000, loud)
+    r.until(lambda: r.streams() == (0, 0), "the speakers close after it", 4)
+    r.web("ring")
+    r.wait(f"rings={DIRECT}")
+    time.sleep(.3)
+    r.good("an incoming call rings", heard(3.3) > 1000)
+    r.good("ringing opens no microphone", r.streams()[0] == 0)
+    r.do(f"decline {DIRECT}")
+    r.until(lambda: r.streams() == (0, 0), "declining stops the ringing", 4)
+    r.web("cancel")
+    r.web("set?quiet=true")
+    r.do(f"join {DIRECT}")
+    r.wait("Connected", f"at={DIRECT}")
+    time.sleep(1)
+    r.until(lambda: heard(3.3) > 500, "an outgoing call sounds")
+    r.good("an outgoing call sounds while their phone rings", True)
+    r.web("arrive")
+    r.wait("secured=true")
+    time.sleep(2)
+    loud = heard(3.3)
+    r.good("it stops when they answer", loud < 50, loud)
+    loud = during(lambda: r.do("deafen"))
+    r.good("deafening sounds although it closes the speakers of the call", loud > 500, loud)
+
+
+def busy_round(r):
+    smooth_round(r, (os.cpu_count() or 2) * 2)
+
+
+rounds = {"smooth": smooth_round, "busy": busy_round, "network": network_round, "home": home_round, "sounds": sounds_round, "server": server_round, "direct": direct_round, "moves": moves_round, "failures": failures_round, "devices": devices_round}
 failed = 0
 for index, (name, check) in enumerate(rounds.items()):
     if only and name not in only:
@@ -328,9 +492,5 @@ for index, (name, check) in enumerate(rounds.items()):
             except (AssertionError, subprocess.TimeoutExpired) as why:
                 failed += 1
                 print(f"  FAILED {why}", flush=True)
-# A round that failed to start has no end of its own.
-for child in (c for running in everything for c in running):
-    if child.poll() is None:
-        child.kill()
 print(f"{len(passed)} checks passed, {failed} rounds failed")
 sys.exit(1 if failed else 0)

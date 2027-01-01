@@ -509,7 +509,7 @@ async def control(request):
         return web.json_response({**{k: v[k] for k in ("asks", "at", "rings")}, "calls": VOICE.report()})
     if what == "set":
         for key, value in request.query.items():
-            (VOICE.options if key in ("refuse", "forget", "forget_first", "no_udp", "quiet", "mute_hello") else v)[key] = json.loads(value)
+            (VOICE.options if key in ("refuse", "forget", "forget_first", "no_udp", "quiet", "mute_hello", "steady", "track", "drift", "stall", "words") else v)[key] = json.loads(value)
     if what == "drop":
         await VOICE.close(int(request.query["code"]))
     if what == "arrive":

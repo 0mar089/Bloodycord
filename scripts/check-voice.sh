@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Runs real calls against a loopback voice server, with made-up sound devices and Discord's own libdave.
+# CHECK_SOUND=pipewire uses PipeWire and WirePlumber instead of PulseAudio.
 # Needs python3 with aiohttp, cryptography and numpy, libopus, PulseAudio's daemon and tools, ffmpeg, and what
 # scripts/build-libdave.sh needs. It never opens a real microphone nor reaches Discord.
-# Usage: scripts/check-voice.sh [server|direct|moves|failures|devices]...
+# Usage: scripts/check-voice.sh [smooth|busy|network|home|sounds|server|direct|moves|failures|devices]...
 set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
 cd "$root"

@@ -71,6 +71,7 @@ fn run(at: bloodycord.tls_ws.Endpoints, file: str) -> u8
                     let words = lines[taken].split(" ")
                     taken += 1
                     if words[0] == "quit" { over = true }
+                    if words[0] == "set" && words.len() == 3 { bloodycord.save_pref(mut s, words[1], words[2])? }
                     if words[0] == "sign-out" { bloodycord.update(mut s, .Accounts(.LogOut(s.me)), mut cmds)? }
                     if act_of(words) is .Some(act) { bloodycord.update(mut s, .Call(act), mut cmds)? }
                 }
