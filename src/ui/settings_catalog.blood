@@ -56,7 +56,7 @@ pub fn section_name(s: AppState, section: Section) -> str {
     ""
 }
 
-const NO_SOUND: str = "Bloodycord only makes sound in calls. It has no notification sounds yet."
+const NO_SOUND: str = "Messages make no sound yet."
 const NO_BOARD: str = "Bloodycord has no soundboard."
 const NO_VIDEO: str = "Bloodycord has voice calls only, without video."
 const NO_GAMES: str = "Bloodycord doesn't look at running programs, so there is no game to share or save."
@@ -88,7 +88,11 @@ pub fn cards(s: AppState, section: Section) -> Vec<Card> {
             Card { title: "When a call starts", entries: [on_off("muted", "Join muted", "The bar at the bottom changes the same setting while you're not in a call."), on_off("deafened", "Join deafened", "")] },
         ]
         .Sounds => [
-            Card { title: "Notification sounds", entries: [missing("Play sounds", NO_SOUND), missing_as("Volume", .Range { low: 0, high: 100, step: 1, unit: "%", marks: [] }, "50", NO_SOUND), missing("Sound for the open channel", NO_SOUND)] },
+            Card { title: "Calls", entries: [
+                on_off("call_sounds", "Call sounds", "When you mute or deafen, when somebody enters or leaves your call, and while a phone rings."),
+                Entry { key: "sounds_volume", name: "Volume", kind: .Range { low: 0, high: 100, step: 5, unit: "%", marks: [] }, initial: "50" },
+            ] },
+            Card { title: "Notification sounds", entries: [missing("Play sounds", NO_SOUND), missing("Sound for the open channel", NO_SOUND)] },
             Card { title: "Soundboard", entries: [missing_as("Soundboard volume", .Range { low: 0, high: 100, step: 1, unit: "%", marks: [] }, "50", NO_BOARD), missing("Entrance sound", NO_BOARD)] },
         ]
         .Messages => [

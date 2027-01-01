@@ -64,6 +64,18 @@ pub struct Call {
     /// Since when nobody else is in a direct call.
     priv alone: u64 = 0,
     priv clock: u64 = 0,
+    /// What the last sound was about.
+    priv heard: Option<Heard> = .None,
+}
+
+/// What makes a sound when it changes.
+@derive(Eq)
+pub struct Heard {
+    muted: bool = false, deafened: bool = false,
+    /// This account is in the call of this channel, with this many others.
+    inside: i64 = 0, others: u64 = 0,
+    ring: Option<bloodycord.chimes.Chime> = .None,
+    speakers: str = "", volume: u64 = 50,
 }
 
 /// A direct call ends when nobody else is in it for this long.
@@ -370,8 +382,54 @@ fn tell_sound(mut s: AppState) {
     s.call.orders.push(.Sound(now))
 }
 
+/// How many others are in this account's call.
+fn others_here(s: AppState) -> u64 {
+    let count: u64 = 0
+    for seat in s.call.seats { if seat.channel == s.call.place.channel && !same_user(s, seat.user) { count += 1 } }
+    count
+}
+
+fn heard_now(s: AppState) -> Heard {
+    let inside = s.call.phase == .Connected || s.call.phase == .Reconnecting
+    let others = if inside { others_here(s) } else { 0u64 }
+    let calls = in_call(s) && s.call.place.server == 0 && others_here(s) == 0 && !(s.call.ringing.lookup(s.call.place.channel) ?? []).is_empty()
+    Heard {
+        muted: if in_call(s) { s.call.muted || s.call.deafened } else { enabled(s, "muted") || enabled(s, "deafened") },
+        deafened: if in_call(s) { s.call.deafened } else { enabled(s, "deafened") },
+        inside: if inside { s.call.place.channel } else { 0 }, others,
+        ring: if incoming(s) != 0 { .Some(.Incoming) } else if calls { .Some(.Outgoing) } else { .None },
+        speakers: preference(s, "voice_output", ""), volume: std.num.parse_u64(preference(s, "sounds_volume", "50")) catch { _ => 50u64 },
+    }
+}
+
+/// One sound for what the person just did or what just happened in their call, and the ring while a phone rings.
+fn ring_bell(mut s: AppState) {
+    let now = heard_now(s)
+    let quiet = !option_on(s, "call_sounds") || now.volume == 0 || (streaming(s) && option_on(s, "stream_silent"))
+    if quiet { now.ring = .None }
+    let .Some(before) = s.call.heard.clone() else {
+        // Starting the app is silent, unless a phone rings.
+        s.call.orders.push(.Bell(.Speakers(now.speakers.clone(), now.volume)))
+        s.call.orders.push(.Bell(.Ring(now.ring)))
+        s.call.heard = .Some(now)
+        return
+    }
+    if now == before { return }
+    s.call.heard = .Some(now.clone())
+    if now.speakers != before.speakers || now.volume != before.volume { s.call.orders.push(.Bell(.Speakers(now.speakers.clone(), now.volume))) }
+    if now.ring != before.ring { s.call.orders.push(.Bell(.Ring(now.ring))) }
+    if quiet { return }
+    let chime: Option<bloodycord.chimes.Chime> = if now.inside != before.inside { .Some(if now.inside != 0 { .Enter } else { .Leave }) }
+        else if now.deafened != before.deafened { .Some(if now.deafened { .Deafen } else { .Undeafen }) }
+        else if now.muted != before.muted { .Some(if now.muted { .Mute } else { .Unmute }) }
+        else if now.others != before.others { .Some(if now.others > before.others { .Enter } else { .Leave }) }
+        else { .None }
+    if chime is .Some(one) { s.call.orders.push(.Bell(.Play(one))) }
+}
+
 /// Keeps the sound, what the others see and the clock in step with the state. True when the clock on screen changed.
 pub fn settle_calls(mut s: AppState) -> bool {
+    ring_bell(mut s)
     if !in_call(s) || !linked(s) {
         s.call.alone = 0
         let shown = in_call(s) && (s.now_ms - s.call.since) / 1000 != s.call.clock

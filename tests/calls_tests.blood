@@ -57,7 +57,7 @@ fn told_sound(mut s: AppState) -> str {
     for order in std.mem.take(mut s.call.orders) {
         match order {
             .Sound(x) => out.push("${if x.muted { "muted " } else { "" }}${if x.deafened { "deafened " } else { "" }}${if x.silenced { "silenced " } else { "" }}sound")
-            .Leave => out.push("leave"), .Devices => out.push("devices"), .Connect(_) => out.push("connect"),
+            .Leave => out.push("leave"), .Devices => out.push("devices"), .Connect(_) => out.push("connect"), .Bell(_) => (),
         }
     }
     std.text.join(out, ", ")
@@ -329,4 +329,51 @@ test "tiles are as large as the room lets them" {
     assert many == 2 && small >= 240.0
     let (none, _z) = stage_tiles(0, 700.0, 300.0)
     assert none == 1
+}
+
+/// What the bell was told since the last time.
+fn told_bell(mut s: AppState) -> str {
+    let _ = settle_calls(mut s)
+    let out: Vec<str> = []
+    for order in std.mem.take(mut s.call.orders) {
+        if order is .Bell(bell) {
+            match bell {
+                .Play(chime) => out.push("${chime}"), .Ring(.Some(chime)) => out.push("ring ${chime}"), .Ring(.None) => out.push("no ring"),
+                .Speakers(_, volume) => out.push("volume ${volume}"), .Over => out.push("over"),
+            }
+        }
+    }
+    std.text.join(out, ", ")
+}
+
+test "muting, deafening, the others and the phone each have their sound, and the switch turns them all off" {
+    provide { std.sys.Host, sql.sqlite.Memory } {
+        let s = on_line()?
+        assert told_bell(mut s) == "volume 50, no ring"
+        // Without a call too, because the bar at the bottom changes what the next one starts with.
+        change_call(mut s, .Mute)?
+        assert told_bell(mut s) == "Chime.Mute" && told_bell(mut s) == ""
+        change_call(mut s, .Deafen)?
+        assert told_bell(mut s) == "Chime.Deafen"
+        change_call(mut s, .Deafen)?
+        assert told_bell(mut s) == "Chime.Undeafen"
+        change_call(mut s, .Mute)?
+        assert told_bell(mut s) == "Chime.Unmute"
+        // A call to somebody: their phone rings until they answer.
+        change_call(mut s, .Join(B + 40))?
+        assert told_bell(mut s) == ""
+        heard_word(mut s, .Connected)
+        said(mut s, r#"{"op":0,"s":2,"t":"CALL_CREATE","d":{"channel_id":"1000000000000000040","ringing":["1000000000000000005"],"voice_states":[]}}"#)?
+        assert told_bell(mut s) == "ring Chime.Outgoing, Chime.Enter"
+        said(mut s, r#"{"op":0,"s":3,"t":"VOICE_STATE_UPDATE","d":{"guild_id":null,"channel_id":"1000000000000000040","user_id":"1000000000000000005","session_id":"m"}}"#)?
+        assert told_bell(mut s) == "no ring, Chime.Enter"
+        change_call(mut s, .Leave)?
+        assert told_bell(mut s) == "Chime.Leave"
+        said(mut s, RINGS)?
+        assert told_bell(mut s) == "ring Chime.Incoming"
+        save_pref(mut s, "call_sounds", "0")?
+        assert told_bell(mut s) == "no ring"
+        change_call(mut s, .Mute)?
+        assert told_bell(mut s) == ""
+    }
 }

@@ -367,3 +367,20 @@ test "devices are read, and one that is not connected gives way to the system's"
     // The same name on the other side is another device.
     assert bloodycord.calls.pick(list, .Output, "mic.usb") == "" && bloodycord.calls.pick(list, .Input, "gone") == ""
 }
+
+test "the app's own sounds are soft, start and end in silence, and keep to the volume" {
+    for chime in [bloodycord.chimes.Chime.Mute, bloodycord.chimes.Chime.Unmute, bloodycord.chimes.Chime.Deafen, bloodycord.chimes.Chime.Undeafen, bloodycord.chimes.Chime.Enter, bloodycord.chimes.Chime.Leave, bloodycord.chimes.Chime.Incoming, bloodycord.chimes.Chime.Outgoing] {
+        let pcm = bloodycord.chimes.render(chime, 100)
+        assert pcm.len() % bloodycord.sound.SAMPLES == 0 && pcm[0] == 0 && pcm[pcm.len() - 1] == 0
+        let most: f64 = 0.0
+        let step: f64 = 0.0
+        for i in 2..pcm.len() {
+            most = std.num.max(most, std.f64.abs(pcm[i].to_f64()))
+            step = std.num.max(step, std.f64.abs(pcm[i].to_f64() - pcm[i - 2].to_f64()))
+        }
+        // No clicks, and never louder than a voice.
+        assert most > 2_000.0 && most < 14_000.0 && step < 1_500.0
+    }
+    let quiet = bloodycord.chimes.render(.Mute, 0)
+    assert bloodycord.sound.power(quiet) == 0.0
+}

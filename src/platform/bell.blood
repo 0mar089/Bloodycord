@@ -1,0 +1,95 @@
+/// Plays the sounds of calls. It has speakers of its own, which are open only while something sounds, so a phone
+/// can ring without a call and deafening still makes its sound.
+namespace bloodycord.bell
+
+pub enum Order {
+    Play(bloodycord.chimes.Chime),
+    /// What repeats until something else is said.
+    Ring(Option<bloodycord.chimes.Chime>),
+    /// The speakers, or the system's when empty, and the volume from 0 to 100.
+    Speakers(str, u64),
+    Over,
+}
+
+/// The speakers stay open this many steps of 10 ms after the last sound, for somebody who mutes and unmutes.
+const LINGER: u64 = 60
+/// A sound server that doesn't answer in this many steps makes no sound.
+const PATIENCE: u64 = 200
+
+struct Bell {
+    speakers: str = "", volume: u64 = 50,
+    chime: Vec<i16> = [], at: u64 = 0,
+    ring: Option<bloodycord.chimes.Chime> = .None, tune: Vec<i16> = [], spot: u64 = 0,
+}
+
+/// Runs until it is told that it is over.
+pub fn work(orders: std.sync.Channel<Order>) needs { bloodycord.voice_native.Native, std.sys.Clock } {
+    let b = Bell {}
+    loop {
+        let order = orders.recv() catch { _ => return }
+        if !b.take(order) { return }
+        if b.silent() { continue }
+        let audio = bloodycord.voice_native.Native.audio_new()
+        let going = b.sound(audio, orders)
+        if audio is .Some(open) { bloodycord.voice_native.Native.audio_free(open) }
+        if !going { return }
+    }
+}
+
+fn Bell.silent(b: Bell) -> bool { b.at >= b.chime.len() && b.ring is .None }
+
+/// False when it is over.
+fn Bell.take(mut b: Bell, order: Order) -> bool {
+    match order {
+        .Play(chime) => { b.chime = bloodycord.chimes.render(chime, b.volume); b.at = 0 }
+        .Ring(ring) => if b.ring != ring {
+            b.ring = ring
+            b.spot = 0
+            b.tune = match ring { .Some(chime) => bloodycord.chimes.render(chime, b.volume), .None => [] }
+        }
+        .Speakers(name, volume) => { b.speakers = name.clone(); b.volume = volume }
+        .Over => return false
+    }
+    true
+}
+
+/// The next 20 ms.
+fn Bell.frame(mut b: Bell) -> Vec<i16> {
+    let out: Vec<i16> = Vec.filled(bloodycord.sound.SAMPLES, 0)
+    if b.at < b.chime.len() { bloodycord.sound.mix(mut out, b.chime, b.at); b.at += bloodycord.sound.SAMPLES }
+    if !b.tune.is_empty() {
+        bloodycord.sound.mix(mut out, b.tune, b.spot)
+        b.spot += bloodycord.sound.SAMPLES
+        if b.spot >= b.tune.len() { b.spot = 0 }
+    }
+    out
+}
+
+/// Sounds until nothing is left, also when there are no speakers. False when it is over.
+fn Bell.sound(mut b: Bell, audio: Option<bloodycord.voice_native.Audio>, orders: std.sync.Channel<Order>) -> bool needs { bloodycord.voice_native.Native, std.sys.Clock } {
+    let open: Option<str> = .None
+    let waited: u64 = 0
+    let quiet: u64 = 0
+    loop {
+        match orders.recv_timeout(10_000_000) { .Ok(order) => if !b.take(order) { return false }, .Err(.Closed) => return false, .Err(_) => () }
+        if b.silent() { quiet += 1; if quiet > LINGER { return true } } else { quiet = 0 }
+        let .Some(speakers) = audio else {
+            // Nobody hears it, so it only waits for the ring to end.
+            b.at = b.chime.len()
+            if b.ring is .None { return true }
+            continue
+        }
+        let state = bloodycord.voice_native.Native.audio_ready(speakers)
+        if state != 1 || bloodycord.voice_native.Native.audio_version(speakers) == 0 || speakers.state(.Output) == .Lost && open is .Some(_) {
+            waited += 1
+            if waited > PATIENCE || state == 2 { b.at = b.chime.len(); open = .None; if b.ring is .None { return true } }
+            if state != 1 || waited % 100 != 0 { continue }
+            open = .None
+        }
+        if open != .Some(b.speakers.clone()) {
+            let _ = speakers.open(.Output, bloodycord.calls.pick(speakers.devices(), .Output, b.speakers))
+            open = .Some(b.speakers.clone())
+        }
+        for _i in 0..std.num.min(speakers.room(), 8u64) { speakers.write(b.frame()) }
+    }
+}

@@ -44,12 +44,12 @@ pub enum OptionAct {
 }
 
 /// Switches that are on until somebody turns them off.
-const STARTS_ON: [str; 34] = [
+const STARTS_ON: [str; 36] = [
     "close_to_tray", "cover_usernames", "cover_profiles", "cover_account", "cover_invites", "cover_previews", "cover_notices", "cover_peek",
     "link_previews", "send_typing", "reply_ping", "collapse_long", "split_long", "play_gifs", "play_stickers", "play_emoji",
     "notify_text", "developer", "hide_blocked", "show_badges", "show_banners", "show_connections", "desktop_notify", "play_other", "sync_reads",
     "show_effects", "show_frames", "moving_worn", "show_decorations", "show_nameplates", "show_name_styles", "show_tags",
-    "voice_noise", "voice_echo",
+    "voice_noise", "voice_echo", "call_sounds", "stream_silent",
 ]
 
 pub fn starts_on(key: str) -> bool {

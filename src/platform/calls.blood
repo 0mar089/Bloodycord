@@ -27,6 +27,8 @@ pub enum Order {
     Connect(bloodycord.voice.Assignment),
     Leave,
     Sound(Sound),
+    /// One of the sounds that the app itself makes.
+    Bell(bloodycord.bell.Order),
     /// Asks which devices there are.
     Devices,
 }
@@ -58,8 +60,21 @@ const SECOND: u64 = 1_000_000_000
 /// How long the call may take to close by itself before its waits are cut.
 const LEAVE_NS: u64 = 600_000_000
 
-/// Runs until the channel closes. Each call is a task of its own, so that leaving also stops a slow connection.
+/// Runs until the channel closes, with the app's own sounds beside the call.
 pub fn work(orders: std.sync.Channel<Order>, tell: std.sync.Channel<Told>, loopback: bool)
+    needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup, tls.Tls, bloodycord.voice_native.Native, std.tasks.Tasks } {
+    let bells = std.sync.Channel.new<bloodycord.bell.Order>(32)
+    scope {
+        let bell = fork { bloodycord.bell.work(bells) }
+        serve(orders, tell, bells, loopback)
+        let _ = bells.send(.Over)
+        std.tasks.Task.join(move bell)
+    }
+    std.sync.Channel.release(move bells)
+}
+
+/// Each call is a task of its own, so that leaving also stops a slow connection.
+fn serve(orders: std.sync.Channel<Order>, tell: std.sync.Channel<Told>, bells: std.sync.Channel<bloodycord.bell.Order>, loopback: bool)
     needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup, tls.Tls, bloodycord.voice_native.Native, std.tasks.Tasks } {
     let sound = Sound {}
     let next: Option<bloodycord.voice.Assignment> = .None
@@ -82,6 +97,7 @@ pub fn work(orders: std.sync.Channel<Order>, tell: std.sync.Channel<Told>, loopb
                         .Ok(.Leave) => break
                         .Ok(.Sound(chosen)) => { sound = chosen.clone(); let _ = inner.try_send(.Sound(chosen)) }
                         .Ok(.Devices) => { let _ = inner.try_send(.Devices) }
+                        .Ok(.Bell(bell)) => { let _ = bells.try_send(bell) }
                         .Err(.Closed) => { closing = true; break }
                         .Err(_) => ()
                     }
@@ -103,6 +119,7 @@ pub fn work(orders: std.sync.Channel<Order>, tell: std.sync.Channel<Told>, loopb
             .Connect(assignment) => next = .Some(assignment)
             .Sound(chosen) => sound = chosen
             .Devices => list_devices(tell)
+            .Bell(bell) => { let _ = bells.try_send(bell) }
             .Leave => ()
         }
     }
@@ -695,6 +712,7 @@ fn converse(a: bloodycord.voice.Assignment, mut ws: http.WsConn, mut l: Link, mu
                 .Ok(.Sound(chosen)) => { sound = chosen; e.check = 0 }
                 .Ok(.Devices) => say(tell, a.place, .Devices(e.list.clone()))
                 .Ok(.Connect(_)) => ()
+                .Ok(.Bell(_)) => ()
                 .Err(_) => break
             }
         }

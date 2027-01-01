@@ -1,0 +1,78 @@
+/// The sounds of calls: short soft notes, made here from numbers, so there are no files and nobody else's recording.
+namespace bloodycord.chimes
+
+@derive(Copy, Eq, Show)
+pub enum Chime {
+    Mute, Unmute, Deafen, Undeafen,
+    /// Somebody enters the call or leaves it, this account too.
+    Enter, Leave,
+    /// This phone rings, and the phone of whom this account calls does. Both repeat.
+    Incoming, Outgoing,
+}
+
+/// When it starts and how long it takes to fade, in milliseconds, how high it is in hertz, and how loud next to the others.
+struct Note { at: u64, long: u64, hertz: f64, loud: f64 }
+
+fn note(at: u64, long: u64, hertz: f64, loud: f64) -> Note { Note { at, long, hertz, loud } }
+
+/// What goes up turns something on, and what goes down turns it off.
+fn notes(chime: Chime) -> Vec<Note> {
+    match chime {
+        .Mute => [note(0, 110, 523.25, 0.7), note(70, 150, 392.0, 0.7)]
+        .Unmute => [note(0, 110, 392.0, 0.7), note(70, 150, 523.25, 0.7)]
+        .Deafen => [note(0, 110, 440.0, 0.8), note(70, 110, 329.63, 0.8), note(140, 190, 220.0, 0.9)]
+        .Undeafen => [note(0, 110, 220.0, 0.9), note(70, 110, 329.63, 0.8), note(140, 190, 440.0, 0.8)]
+        .Enter => [note(0, 180, 440.0, 0.6), note(90, 260, 659.26, 0.6)]
+        .Leave => [note(0, 180, 659.26, 0.5), note(90, 260, 440.0, 0.6)]
+        .Incoming => [note(0, 420, 523.25, 0.9), note(180, 420, 659.26, 0.9), note(360, 420, 783.99, 0.9), note(540, 800, 659.26, 0.8),
+            note(1_100, 420, 523.25, 0.9), note(1_280, 420, 659.26, 0.9), note(1_460, 900, 783.99, 0.9)]
+        .Outgoing => [note(0, 900, 349.23, 0.6), note(240, 1_000, 440.0, 0.6)]
+    }
+}
+
+/// How long it takes, with the pause before it repeats.
+pub fn length(chime: Chime) -> u64 {
+    match chime { .Incoming => 3_200, .Outgoing => 3_000, _ => 500 }
+}
+pub fn repeats(chime: Chime) -> bool { chime == .Incoming || chime == .Outgoing }
+
+/// The loudest that one note gets, -14 dBFS at full volume.
+const PEAK: f64 = 6_500.0
+const RATE: f64 = 48_000.0
+/// A note grows for 8 ms, so that it doesn't click.
+const GROW: u64 = 384
+
+/// Both channels at 48 kHz, in whole frames of 20 ms. `volume` goes from 0 to 100.
+pub fn render(chime: Chime, volume: u64) -> Vec<i16> {
+    let count = length(chime) * 48
+    let sum: Vec<f64> = Vec.filled(count, 0.0)
+    for one in notes(chime) {
+        let from = one.at * 48
+        let long = one.long * 48
+        // A wheel that turns by one sample's angle each time: its height is the wave.
+        let turn = one.hertz * 6.283_185_307_179_586 / RATE
+        let square = turn * turn
+        let along = 1.0 - square / 2.0 + square * square / 24.0
+        let up = turn * (1.0 - square / 6.0 + square * square / 120.0)
+        let x = 1.0
+        let y = 0.0
+        for i in 0..long {
+            if from + i >= count { break }
+            let left = 1.0 - i.to_f64() / long.to_f64()
+            let grown = if i < GROW { i.to_f64() / GROW.to_f64() } else { 1.0 }
+            // A little of the note one octave higher makes it warmer than a plain beep.
+            sum[from + i] += (y + 0.18 * 2.0 * x * y) * left * left * grown * one.loud
+            let next = x * along - y * up
+            y = y * along + x * up
+            x = next
+        }
+    }
+    let most = PEAK * std.num.min(volume, 100u64).to_f64() / 100.0
+    let out: Vec<i16> = Vec.with_capacity(count * 2)
+    for one in sum {
+        let level = std.num.clamp(one * most, -32_000.0, 32_000.0).to_i16()
+        out.push(level)
+        out.push(level)
+    }
+    out
+}

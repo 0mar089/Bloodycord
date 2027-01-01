@@ -206,7 +206,7 @@ fn streamer_cards(s: AppState) -> Vec<Card> {
         Card { title: "What to hide", entries: covers },
         Card { title: "Peek", entries: [on_off("cover_peek", "Show what's under the pointer", "Resting the pointer on something covered shows it until the pointer leaves."), redacted] },
         Card { title: "Look", entries: [missing("Soft and Strong blur", "The GPU renderer doesn't blur, so both draw as Hidden.")] },
-        Card { title: "While it's on", entries: [missing("Silence sounds", NO_SOUND), on_off("stream_quiet", "Keep notifications back", "No desktop notifications at all, as Discord's Disable Notifications.")] },
+        Card { title: "While it's on", entries: [on_off("stream_silent", "Silence sounds", "The sounds of calls stay quiet. The people in the call are still heard."), on_off("stream_quiet", "Keep notifications back", "No desktop notifications at all, as Discord's Disable Notifications.")] },
     ]
 }
 
