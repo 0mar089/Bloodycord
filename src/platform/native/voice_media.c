@@ -24,12 +24,14 @@
 
 void *bloodycord_opus_encoder(int32_t bitrate) {
     int error = OPUS_OK;
-    OpusEncoder *encoder = opus_encoder_create(48000, 2, OPUS_APPLICATION_AUDIO, &error);
+    OpusEncoder *encoder = opus_encoder_create(48000, 2, OPUS_APPLICATION_VOIP, &error);
     if (error != OPUS_OK) return NULL;
-    /* Error correction lets the others rebuild a lost packet from the one after it. */
+    /* Error correction lets the others rebuild a lost packet from the one after it. Opus only adds it to speech,
+     * and a microphone has one channel, whose whole quality fits in half the size. */
     if (opus_encoder_ctl(encoder, OPUS_SET_BITRATE(bitrate)) != OPUS_OK ||
         opus_encoder_ctl(encoder, OPUS_SET_INBAND_FEC(1)) != OPUS_OK ||
-        opus_encoder_ctl(encoder, OPUS_SET_PACKET_LOSS_PERC(5)) != OPUS_OK) {
+        opus_encoder_ctl(encoder, OPUS_SET_PACKET_LOSS_PERC(10)) != OPUS_OK ||
+        opus_encoder_ctl(encoder, OPUS_SET_FORCE_CHANNELS(1)) != OPUS_OK) {
         opus_encoder_destroy(encoder);
         return NULL;
     }

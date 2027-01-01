@@ -158,7 +158,7 @@ Windows PowerShell：
 
 选择 **Continue offline** 打开本地演示，或在 Linux 上选择 **Show QR code**。登录需要 OpenSSL 3 来处理 QR 会话密钥。保存会话还需要 `secret-tool` 和运行中的 Secret Service 密钥环；否则会话仅持续到应用关闭。
 
-首次构建会从 `anoma.ly` 下载 AWS-LC 并校验其 SHA-256。Linux 构建还需要 clang 19 或更高版本、`libssl-dev`、`libharfbuzz-dev`、`libpng-dev`、`libjpeg-dev`、`libwebp-dev`、`libavformat-dev`、`libopus-dev`、`libsodium-dev`、`libpulse-dev` 和 `libavcodec-dev`。安装 `librlottie0-1` 后可播放 Lottie 贴纸。
+首次构建会从 `anoma.ly` 下载 AWS-LC 并校验其 SHA-256。Linux 构建还需要 clang 19 或更高版本、`libssl-dev`、`libharfbuzz-dev`、`libpng-dev`、`libjpeg-dev`、`libwebp-dev`、`libavformat-dev`、`libopus-dev`、`libsodium-dev`, `libspeexdsp-dev`、`libpulse-dev` 和 `libavcodec-dev`。安装 `librlottie0-1` 后可播放 Lottie 贴纸。
 
 ### Debian 和 Ubuntu 软件包
 

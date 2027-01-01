@@ -1,5 +1,5 @@
 /// The native side of calls: libopus, libsodium and OpenSSL (`voice_media.c`), Discord's libdave (`voice_dave.c`)
-/// and PulseAudio (`voice_audio.c`). Only the task of a call uses these handles, and it closes each of them.
+/// and the devices (`voice_audio.c`). Only the task of a call uses these handles, and it closes each of them.
 namespace bloodycord.voice_native
 
 @derive(Copy)
@@ -55,6 +55,11 @@ pub shareable extern service Native {
     priv fn audio_state(a: Audio, output: i32) -> i32 = "bloodycord_audio_state"
     priv fn audio_read(a: Audio, mut out: [i16]) -> i32 = "bloodycord_audio_read"
     priv fn audio_write(a: Audio, pcm: [i16]) = "bloodycord_audio_write"
+    priv fn audio_room(a: Audio) -> i32 = "bloodycord_audio_room"
+    /// How often the speakers ran dry.
+    pub fn audio_dry(a: Audio) -> u32 = "bloodycord_audio_dry"
+    /// Which processing the microphone gets (1 noise, 2 echo, 4 gain), and both volumes in percent.
+    pub fn audio_tune(a: Audio, clean: i32, input: i32, output: i32) = "bloodycord_audio_tune"
     pub fn audio_version(a: Audio) -> u32 = "bloodycord_audio_version"
     priv fn audio_devices(a: Audio, mut out: [u8]) -> i32 = "bloodycord_audio_devices"
 }
@@ -159,6 +164,9 @@ pub fn Audio.read(a: Audio) -> Option<Vec<i16>> needs { Native } {
     let out: Vec<i16> = Vec.filled(bloodycord.sound.SAMPLES, 0)
     if Native.audio_read(a, mut out.slice_mut(0, bloodycord.sound.SAMPLES)) == 1 { .Some(out) } else { .None }
 }
+
+/// How many times 20 ms the speakers have room for now. They set the pace, because no two clocks agree.
+pub fn Audio.room(a: Audio) -> u64 needs { Native } { std.num.max(Native.audio_room(a), 0i32).to_u64() }
 
 pub fn Audio.write(a: Audio, pcm: Vec<i16>) needs { Native } { Native.audio_write(a, pcm.slice(0, pcm.len())) }
 

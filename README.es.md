@@ -158,7 +158,7 @@ En Windows PowerShell:
 
 Pulsa **Continue offline** para la demo o **Show QR code** en Linux. El login requiere OpenSSL 3 para la clave de la sesión QR. Para conservar sesiones necesitas `secret-tool` y un llavero Secret Service; sin él, la sesión dura hasta cerrar la app.
 
-La primera compilación descarga AWS-LC de `anoma.ly` y comprueba su SHA-256. El build de Linux también necesita clang 19 o posterior, `libssl-dev`, `libharfbuzz-dev`, `libpng-dev`, `libjpeg-dev`, `libwebp-dev`, `libavformat-dev`, `libopus-dev`, `libsodium-dev`, `libpulse-dev` y `libavcodec-dev`. Los stickers Lottie se mueven si está instalado `librlottie0-1`.
+La primera compilación descarga AWS-LC de `anoma.ly` y comprueba su SHA-256. El build de Linux también necesita clang 19 o posterior, `libssl-dev`, `libharfbuzz-dev`, `libpng-dev`, `libjpeg-dev`, `libwebp-dev`, `libavformat-dev`, `libopus-dev`, `libsodium-dev`, `libspeexdsp-dev`, `libpulse-dev` y `libavcodec-dev`. Los stickers Lottie se mueven si está instalado `librlottie0-1`.
 
 ### Paquete para Debian y Ubuntu
 

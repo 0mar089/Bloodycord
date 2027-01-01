@@ -22,7 +22,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y clang-19 lld libwayland-dev libxkbcommon-dev libxcb1-dev libxcb-randr0-dev libfreetype-dev libharfbuzz-dev libfontconfig1-dev libssl-dev libpng-dev libjpeg-dev libwebp-dev libavformat-dev libavcodec-dev libopus-dev libsodium-dev libpulse-dev
+          sudo apt-get install -y clang-19 lld libwayland-dev libxkbcommon-dev libxcb1-dev libxcb-randr0-dev libfreetype-dev libharfbuzz-dev libfontconfig1-dev libssl-dev libpng-dev libjpeg-dev libwebp-dev libavformat-dev libavcodec-dev libopus-dev libsodium-dev libspeexdsp-dev libpulse-dev
       - name: Install Blood on Unix
         if: runner.os != 'Windows'
         run: |
@@ -65,7 +65,7 @@ jobs:
       - name: Install native build tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y clang-19 lld libwayland-dev libxkbcommon-dev libxcb1-dev libxcb-randr0-dev libfreetype-dev libharfbuzz-dev libfontconfig1-dev libssl-dev libpng-dev libjpeg-dev libwebp-dev libavformat-dev libavcodec-dev libopus-dev libsodium-dev libpulse-dev
+          sudo apt-get install -y clang-19 lld libwayland-dev libxkbcommon-dev libxcb1-dev libxcb-randr0-dev libfreetype-dev libharfbuzz-dev libfontconfig1-dev libssl-dev libpng-dev libjpeg-dev libwebp-dev libavformat-dev libavcodec-dev libopus-dev libsodium-dev libspeexdsp-dev libpulse-dev
       - name: Install Blood 0.0.28
         run: |
           curl --fail --silent --show-error --location \

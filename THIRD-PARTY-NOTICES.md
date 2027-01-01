@@ -64,7 +64,8 @@ The files about calls come from commit `e737dc7f25b36c34859d53de2b3e7563ae6c0cd8
 - [rlottie](https://github.com/Samsung/rlottie) draws Lottie stickers. The program opens it at run time when it is present. The packages include Ubuntu's unmodified build. License: LGPL 2.1 or later, with parts under the FreeType, MIT, BSD and MPL 1.1 licenses. The full text travels in the packages.
 - [FFmpeg](https://ffmpeg.org) 6.1.7 plays the videos of GIF links, also opened at run time. The packages include an unmodified build with only the MP4 reader and the H.264 decoder, made by `scripts/motion-libs.sh`. License: LGPL 2.1 or later. H.264 may be covered by patents in some countries.
 - [libdave](https://github.com/discord/libdave), Discord's end-to-end encryption for calls, is opened at run time. `scripts/build-libdave.sh` builds it, unmodified, from a fixed commit, with [mlspp](https://github.com/cisco/mlspp) and [nlohmann/json](https://github.com/nlohmann/json) inside. Licenses: MIT, BSD 2-Clause and MIT. The packages carry the first two texts beside it. `src/platform/native/libdave.h` declares its C functions.
-- Calls link the system's [libopus](https://opus-codec.org) (BSD 3-Clause), [libsodium](https://libsodium.org) (ISC) and [PulseAudio](https://www.freedesktop.org/wiki/Software/PulseAudio/) client library (LGPL 2.1 or later).
+- Calls link the system's [libopus](https://opus-codec.org) (BSD 3-Clause), [libsodium](https://libsodium.org) (ISC), [SpeexDSP](https://gitlab.xiph.org/xiph/speexdsp) (BSD 3-Clause) and [PulseAudio](https://www.freedesktop.org/wiki/Software/PulseAudio/) client library (LGPL 2.1 or later).
+- [miniaudio](https://miniaud.io) 0.11.25 by David Reid is in `src/platform/native/vendor/miniaudio.h`, unmodified, for the microphone and the speakers on Windows and macOS. License: public domain or MIT No Attribution, at the end of the file.
 
 ## Lucide license
 
