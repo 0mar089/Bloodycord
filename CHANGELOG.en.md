@@ -14,7 +14,11 @@
 
 **Voice calls**
 
-- On Linux you can join voice channels of servers and call or answer one person, with sound both ways: mute, deafen, pick the microphone and the output, see who speaks, and stay in the call while you browse. The interface follows Yapfast. Checked against a local voice server with Discord's encryption and synthetic sound, **not with the real Discord**. There is no echo cancellation or noise suppression, so use headphones. No video, screen sharing, ringtones or group calls. Building needs `libopus-dev`, `libsodium-dev` and `libpulse-dev`, and `scripts/build-libdave.sh` for the encryption. [Details](docs/VOZ.md) (Spanish).
+- On Linux you can join voice channels of servers and call or answer one person, with sound both ways: mute, deafen, pick the microphone and the output, see who speaks, and stay in the call while you browse. The interface follows Yapfast. Checked against a local voice server with Discord's encryption and synthetic sound, **not with the real Discord**. No video, screen sharing or group calls. Building needs `libopus-dev`, `libsodium-dev`, `libspeexdsp-dev` and `libpulse-dev`, and `scripts/build-libdave.sh` for the encryption. [Details](docs/VOZ.md) (Spanish).
+- Calls sound steadier: the wait follows the network, and the speakers and the microphone each keep their own pace. Nothing is cut in the local checks with PulseAudio and PipeWire, with clocks that disagree, with pauses of the network and with a busy computer.
+- The green border no longer stays on this account because of a fan or of the other person's voice from the speakers. The microphone learns how the room sounds.
+- Noise suppression, echo cancellation, automatic gain and both volumes, in Settings, Voice. Some echo can remain without headphones.
+- Soft sounds, made by the program, for muting, deafening, entering and leaving a call, and for incoming and outgoing calls. Settings, Sounds has a switch and a volume.
 
 **Messages**
 

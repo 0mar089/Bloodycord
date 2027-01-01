@@ -25,7 +25,7 @@ Sign-in, chat, profile pictures, server icons, stickers and GIFs worked with a r
 - Favorite emoji, stickers and GIFs from the account, sticker packs by name, and GIF search suggestions. Animated server icons.
 - Paste or drop files into the chat, and save downloaded pictures on disk.
 - Members beyond the first 100, and Discord's unread state.
-- Calls: echo cancellation, noise suppression, volume per person, a level meter, push to talk, group calls, video, screen sharing, sounds and the soundboard. [State](VOZ.md).
+- Calls: better echo cancellation, volume per person, a level meter, push to talk, group calls, video, screen sharing and the soundboard. [State](VOZ.md).
 - Playing activity and Spotify.
 - Gateway resume and compression.
 

@@ -2,7 +2,7 @@
 
 Canales de voz de servidor y llamadas privadas de dos personas, con audio en los dos sentidos. Solo en Linux.
 
-**Estado:** probado contra un servidor de voz local, con la biblioteca de cifrado de Discord y sonido sintético. **No se ha probado con Discord real.** No se da por verificado hasta que dos personas se oigan en un canal y en una llamada privada.
+**Estado:** en una llamada privada real dos personas se oyeron, con sonido mejorable y con el borde verde siempre en quien llamaba. Lo que se corrigió después solo está probado contra un servidor de voz local, con la biblioteca de cifrado de Discord y sonido sintético. Falta repetir la llamada real y probar un canal de servidor.
 
 ## Referencia
 
@@ -25,10 +25,20 @@ Yapfast en `e737dc7f25b36c34859d53de2b3e7563ae6c0cd8` (GPL-3.0). Los archivos po
 | libopus | Códec | Es la implementación de referencia de Opus |
 | OpenSSL (libcrypto) | Transporte `aead_aes256_gcm_rtpsize` | La app ya la usaba |
 | libsodium | Transporte `aead_xchacha20_poly1305_rtpsize` | El que Discord obliga a admitir; OpenSSL no lo trae |
+| speexdsp | Eco, ruido y ganancia del micrófono | Está en todas las distribuciones, es pequeña y en C. WebRTC quita mejor el eco, pero no hay un paquete común |
 | PulseAudio | Micrófono, altavoces y dispositivos | Funciona también con PipeWire y avisa cuando un dispositivo desaparece |
 | libdave | Cifrado de extremo a extremo, obligatorio | Es la de Discord. Se abre al llamar; sin ella la llamada lo dice y no conecta |
 
 No hay criptografía propia. TLS y sus comprobaciones no cambian.
+
+## Para que no se corte
+
+- **Cada reloj manda en lo suyo.** El micrófono, los altavoces y la red no van exactamente igual. Los altavoces piden lo que les falta (`Audio.room`) y el micrófono se lee entero en cada vuelta. Antes se escribía y se leía un bloque por vuelta, y con PipeWire aparecía algún hueco.
+- **La espera se adapta a la red** (`Queue`, en `src/core/sound.blood`): 40 ms si llega puntual y hasta 220 ms si llega a golpes. Cuando sobra, dos paquetes se funden en uno con un cruce de 5 ms, sin salto.
+- **La puerta del micrófono aprende cómo es la habitación** (`Gate`). Mide el ruido de fondo y cuánto vuelve de los altavoces, y solo se abre por encima de los dos. Con el umbral fijo de antes, un ventilador o la voz del otro la mantenían abierta, y el borde verde marcaba siempre a quien tenía altavoces.
+- El borde verde propio se apaga 240 ms después de la última palabra. El de los demás sale de lo que suena, no de lo que anuncian.
+
+Los sonidos propios (silenciar, ensordecer, entrar, salir y los dos tonos de llamada) se generan con números en `src/core/chimes.blood` y suenan por su cuenta en `src/platform/bell.blood`. No hay archivos ni grabaciones de nadie.
 
 ## Reglas
 
@@ -41,17 +51,17 @@ No hay criptografía propia. TLS y sus comprobaciones no cambian.
 
 ## Limitaciones
 
-- **Sin cancelación de eco, supresión de ruido ni control de ganancia.** Usa auriculares: con altavoces, la otra persona se oirá a sí misma. Los ajustes lo muestran desactivado con su motivo.
+- **Con altavoces, el eco se quita solo en parte.** Mientras no hablas no sale nada, pero si habláis a la vez la otra persona puede oírse un poco. Con auriculares no pasa.
 - Sin volumen por persona, medidor de nivel ni pulsar para hablar.
 - El indicador de señal usa solo el tiempo de respuesta del servidor, no la pérdida de paquetes.
-- Las llamadas de grupo no se ofrecen. No hay tonos, vídeo ni pantalla compartida.
+- Las llamadas de grupo no se ofrecen. No hay vídeo ni pantalla compartida.
 - El TLS de Bloodycord solo habla la versión 1.3. No se sabe si todos los servidores de voz de Discord la aceptan. Si la llamada no pasa de «conectando», es lo primero que hay que mirar.
 - El modo `aead_xchacha20_poly1305_rtpsize` tiene pruebas unitarias, pero no ha pasado por el servidor local.
 
 ## Preparar
 
 ```sh
-sudo apt install libopus-dev libsodium-dev libpulse-dev cmake ninja-build g++ nlohmann-json3-dev
+sudo apt install libopus-dev libsodium-dev libspeexdsp-dev libpulse-dev cmake ninja-build g++ nlohmann-json3-dev
 scripts/build.sh -o bloodycord
 scripts/build-libdave.sh .
 ```
@@ -66,7 +76,7 @@ Discord no permite clientes no oficiales con cuentas de usuario y puede cerrar l
 
 1. Entra con la otra persona en un servidor donde los dos podáis conectar y hablar.
 2. Haz clic en el canal. Abajo debe poner «Voice connected» y «End-to-end encrypted».
-3. Hablad por turnos y luego a la vez. El borde verde debe seguir a quien habla.
+3. Hablad por turnos y luego a la vez. El borde verde debe seguir a quien habla. Repetidlo una vez sin auriculares.
 4. Silencia: la otra persona deja de oírte. Ensordece: dejas de oírla. Quita las dos cosas.
 5. Cambia de canal de texto y abre un mensaje directo. El sonido debe seguir.
 6. Cambia de micrófono y de salida en las flechas de la barra inferior.
@@ -84,4 +94,4 @@ Si algo falla, apunta el texto de la barra de voz y el momento. No hace falta ni
 ## Pruebas sin Discord
 
 - `blood test tests/voice_tests.blood tests/calls_tests.blood`: mensajes, cifrado de transporte, Opus, orden de paquetes y estado.
-- `scripts/check-voice.sh [server|direct|moves|failures|devices]`: llamadas completas contra `tools/fake_voice.py`, con micrófonos y altavoces inventados en un PulseAudio propio. Comprueba por separado la señalización, el cifrado, la captura, el envío, la recepción y la reproducción, distinguiendo el tono de cada lado. No abre un micrófono real.
+- `scripts/check-voice.sh [smooth|busy|network|home|sounds|server|direct|moves|failures|devices]`: llamadas completas contra `tools/fake_voice.py`, con micrófonos y altavoces inventados en un PulseAudio propio. Comprueba por separado la señalización, el cifrado, la captura, el envío, la recepción y la reproducción, distinguiendo el tono de cada lado. No abre un micrófono real. `smooth`, `busy` y `network` cuentan los cortes de un tono continuo; `home` simula una habitación con ventilador y altavoces; `CHECK_SOUND=pipewire` usa PipeWire en vez de PulseAudio.

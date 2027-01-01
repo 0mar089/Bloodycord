@@ -22,7 +22,7 @@
 - Los canales sin permiso se ocultan al conectar. Los cambios de permisos posteriores se aplican al reconectar.
 - Una conexión perdida se vuelve a identificar desde cero, sin `RESUME`. Mientras se carga el historial, el resto de eventos espera.
 - `READY` se recibe sin comprimir, con un máximo de 64 MiB. No se ha medido la memoria con cuentas grandes.
-- **Llamadas de voz, sin probar con Discord real.** Funcionan contra un servidor local, solo en Linux y entre dos personas o en canales de servidor. No hay cancelación de eco ni supresión de ruido: usa auriculares. Tampoco vídeo, pantalla compartida, tonos ni llamadas de grupo. [Detalle](VOZ.md).
+- **Llamadas de voz, casi sin probar con Discord real.** Una llamada privada real conectó y se oyó; las mejoras posteriores solo se han probado contra un servidor local. Solo en Linux, entre dos personas o en canales de servidor. Sin auriculares puede quedar algo de eco. No hay vídeo, pantalla compartida ni llamadas de grupo. [Detalle](VOZ.md).
 - Plugins QuickJS, Rich Presence, Matrix y auto-update no están implementados.
 - La lógica de aplicación, caché SQLite, tests y modo headless es portable entre Linux, macOS y Windows. La ventana nativa se verifica en Linux; macOS y Windows están automatizados como objetivos de build/test de CI y necesitan validación manual de cada backend gráfico.
 - Las métricas RSS/CPU usan `/proc` únicamente en Linux. En macOS y Windows se muestran como no disponibles hasta añadir proveedores nativos.

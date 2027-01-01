@@ -14,7 +14,11 @@
 
 **Llamadas de voz**
 
-- En Linux puedes entrar en canales de voz de servidor y llamar o responder a una persona, con sonido en los dos sentidos: silenciar, ensordecer, elegir micrófono y salida, ver quién habla y seguir en la llamada mientras navegas. La interfaz sigue a Yapfast. Comprobado contra un servidor de voz local con el cifrado de Discord y sonido sintético, **no con el Discord real**. No hay cancelación de eco ni supresión de ruido: usa auriculares. Sin vídeo, pantalla compartida, tonos ni llamadas de grupo. Al compilar hacen falta `libopus-dev`, `libsodium-dev` y `libpulse-dev`, y `scripts/build-libdave.sh` para el cifrado. [Detalle](docs/VOZ.md).
+- En Linux puedes entrar en canales de voz de servidor y llamar o responder a una persona, con sonido en los dos sentidos: silenciar, ensordecer, elegir micrófono y salida, ver quién habla y seguir en la llamada mientras navegas. La interfaz sigue a Yapfast. Comprobado contra un servidor de voz local con el cifrado de Discord y sonido sintético, **no con el Discord real**. Sin vídeo, pantalla compartida ni llamadas de grupo. Al compilar hacen falta `libopus-dev`, `libsodium-dev`, `libspeexdsp-dev` y `libpulse-dev`, y `scripts/build-libdave.sh` para el cifrado. [Detalle](docs/VOZ.md).
+- Las llamadas suenan más seguidas: la espera se adapta a la red, y los altavoces y el micrófono llevan cada uno su ritmo. En las pruebas locales no hay cortes con PulseAudio ni PipeWire, con relojes que no coinciden, con parones de red ni con el equipo cargado.
+- El borde verde ya no se queda en tu cuenta por un ventilador o por la voz del otro en los altavoces. El micrófono aprende cómo suena la habitación.
+- Supresión de ruido, cancelación de eco, ganancia automática y los dos volúmenes, en Ajustes, Voz. Sin auriculares puede quedar algo de eco.
+- Sonidos suaves, hechos por el programa, al silenciar, ensordecer, entrar y salir de una llamada, y para las llamadas entrantes y salientes. En Ajustes, Sonidos hay un interruptor y un volumen.
 
 **Mensajes**
 
