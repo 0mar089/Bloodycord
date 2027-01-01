@@ -1,4 +1,4 @@
-/// RSA-OAEP(SHA-256) for the QR sign-in, computed by the system OpenSSL 3 library.
+/// RSA-OAEP(SHA-256) for the QR sign-in, computed by each system's own library.
 /// The private key never leaves native memory. Callers release each `KeyPair` with `close`.
 namespace bloodycord.rsa
 
@@ -16,6 +16,10 @@ pub shareable extern service Native {
     priv fn rsa_decrypt(key: KeyHandle, data: [u8], mut out: [u8], mut written: u64) -> i32 = "bloodycord_rsa_decrypt"
     priv fn rsa_encrypt(key: KeyHandle, data: [u8], mut out: [u8], mut written: u64) -> i32 = "bloodycord_rsa_encrypt"
     priv fn sha256(data: [u8], mut out: [u8]) -> i32 = "bloodycord_sha256"
+    /// The store for session tokens on Windows and macOS. `keyring.blood` uses them.
+    pub fn secret_save(account: i64, data: [u8]) -> i32 = "bloodycord_secret_save"
+    pub fn secret_load(account: i64, mut out: [u8]) -> i32 = "bloodycord_secret_load"
+    pub fn secret_clear(account: i64) -> i32 = "bloodycord_secret_clear"
 }
 
 @derive(Copy, Eq, Show)

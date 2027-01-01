@@ -26,6 +26,8 @@ pub shareable extern service Native {
     pub fn decoder_free(d: Decoder) = "bloodycord_opus_decoder_free"
     priv fn decode(d: Decoder, data: [u8], mut pcm: [i16], rebuild: i32) -> i32 = "bloodycord_opus_decode"
 
+    /// Whether the faster of the two encryptions works on this computer.
+    pub fn seal_fast() -> i32 = "bloodycord_seal_fast"
     pub fn seal_new(mode: i32, key: [u8]) -> Option<Seal> = "bloodycord_seal_new"
     pub fn seal_free(s: Seal) = "bloodycord_seal_free"
     priv fn seal_packet(s: Seal, data: [u8], clear: u64, mut out: [u8]) -> i32 = "bloodycord_seal_packet"

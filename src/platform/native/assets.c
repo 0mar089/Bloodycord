@@ -113,7 +113,21 @@ uint32_t bloodycord_font_path(uint32_t which, uint8_t *out, size_t cap) {
     return n > 0 && (size_t)n < cap ? (uint32_t)n : 0;
 }
 #else
-int64_t bloodycord_utc_offset(void) { return 0; }
+#include <time.h>
+
+int64_t bloodycord_utc_offset(void) {
+    time_t now = time(NULL);
+    struct tm local;
+#ifdef _WIN32
+    struct tm shown;
+    if (localtime_s(&shown, &now)) return 0;
+    local = shown;
+    time_t as_utc = _mkgmtime(&local);
+    return as_utc == (time_t)-1 ? 0 : (int64_t)(as_utc - now);
+#else
+    return localtime_r(&now, &local) ? (int64_t)local.tm_gmtoff : 0;
+#endif
+}
 
 uint32_t bloodycord_font_path(uint32_t which, uint8_t *out, size_t cap) {
     (void)which; (void)out; (void)cap; (void)regular; (void)medium; (void)semibold; (void)bold; (void)italic; (void)bold_italic; (void)icons;

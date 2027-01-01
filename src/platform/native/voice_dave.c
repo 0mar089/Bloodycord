@@ -8,11 +8,20 @@
 #include <stdlib.h>
 #include <string.h>
 
-#ifdef __linux__
+#if defined(__linux__) || defined(_WIN32) || defined(__APPLE__)
 
-#include <dlfcn.h>
 #include <stdio.h>
+#ifdef _WIN32
+#include <windows.h>
+#define DAVE_EXPORT
+#else
+#include <dlfcn.h>
+#endif
+#ifdef __linux__
 #include <unistd.h>
+#elif defined(__APPLE__)
+#include <mach-o/dyld.h>
+#endif
 
 #include "libdave.h"
 
@@ -38,24 +47,50 @@ static void silent(DAVELoggingSeverity severity, const char *file, int line, con
     (void)severity; (void)file; (void)line; (void)message;
 }
 
+#ifdef _WIN32
+
+/* Only beside the program and in Windows' own folder, never where the person happens to be. */
+static void *open_library(void) { return (void *)LoadLibraryExA("libdave.dll", NULL, LOAD_LIBRARY_SEARCH_APPLICATION_DIR | LOAD_LIBRARY_SEARCH_SYSTEM32); }
+static void *find_call(void *library, const char *name) { return (void *)GetProcAddress((HMODULE)library, name); }
+static void close_library(void *library) { FreeLibrary((HMODULE)library); }
+
+#else
+
+#ifdef __APPLE__
+#define LIBRARY "libdave.dylib"
+#else
+#define LIBRARY "libdave.so"
+#endif
+
+static void *find_call(void *library, const char *name) { return dlsym(library, name); }
+static void close_library(void *library) { dlclose(library); }
+
+/* Beside the program, or where a package puts it. */
 static void *open_library(void) {
-    void *library = dlopen("libdave.so", RTLD_NOW | RTLD_LOCAL);
-    if (library) return library;
-    /* Beside the program, or where a package puts it. */
+    void *library = NULL;
     char self[3072], path[4096];
+#ifdef __APPLE__
+    uint32_t room = sizeof self;
+    if (_NSGetExecutablePath(self, &room)) return NULL;
+#else
+    library = dlopen(LIBRARY, RTLD_NOW | RTLD_LOCAL);
+    if (library) return library;
     ssize_t n = readlink("/proc/self/exe", self, sizeof self - 1);
     if (n <= 0) return NULL;
     self[n] = 0;
+#endif
     char *slash = strrchr(self, '/');
     if (!slash) return NULL;
     *slash = 0;
-    static const char *const places[] = {"libdave.so", "lib/libdave.so", "../lib/bloodycord/libdave.so"};
+    static const char *const places[] = {LIBRARY, "lib/" LIBRARY, "../lib/bloodycord/" LIBRARY, "../Frameworks/" LIBRARY};
     for (size_t i = 0; i < sizeof places / sizeof *places && !library; i++) {
         snprintf(path, sizeof path, "%s/%s", self, places[i]);
         library = dlopen(path, RTLD_NOW | RTLD_LOCAL);
     }
     return library;
 }
+
+#endif
 
 /* Only the voice worker calls this, so it needs no lock. */
 static int load(void) {
@@ -65,8 +100,8 @@ static int load(void) {
     void *library = open_library();
     if (!library) return 0;
 #define FIND(name) \
-    *(void **)&dave.name = dlsym(library, #name); \
-    if (!dave.name) { dlclose(library); return 0; }
+    *(void **)&dave.name = find_call(library, #name); \
+    if (!dave.name) { close_library(library); return 0; }
     CALLS(FIND)
 #undef FIND
     dave.daveSetLogSinkCallback(silent);

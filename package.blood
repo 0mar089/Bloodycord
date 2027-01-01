@@ -15,19 +15,30 @@ Package {
     ffi: Ffi {
         symbols: [
             "bloodycord_rsa_new", "bloodycord_rsa_free", "bloodycord_rsa_spki",
-            "bloodycord_rsa_decrypt", "bloodycord_rsa_encrypt", "bloodycord_sha256",
+            "bloodycord_rsa_decrypt", "bloodycord_rsa_encrypt", "bloodycord_sha256", "bloodycord_secret_*",
             "bloodycord_frame_*", "bloodycord_desk_*", "bloodycord_font_path", "bloodycord_utc_offset", "bloodycord_emoji_length",
             "bloodycord_image_decode", "bloodycord_image_emoji", "bloodycord_image_take",
             "bloodycord_motion_open", "bloodycord_motion_next", "bloodycord_motion_close", "bloodycord_motion_rewind",
             "bloodycord_opus_*", "bloodycord_seal_*", "bloodycord_dave_*", "bloodycord_audio_*",
         ]
         common: Link {
-            c_sources: ["src/platform/native/session_crypto.c", "src/platform/native/window_frame.c", "src/platform/native/desktop_bus.c",
+            c_sources: ["src/platform/native/session_crypto.c", "src/platform/native/secrets.c", "src/platform/native/window_frame.c", "src/platform/native/desktop_bus.c",
                 "src/platform/native/assets.c", "src/platform/native/image.c",
                 "src/platform/native/voice_media.c", "src/platform/native/voice_dave.c", "src/platform/native/voice_audio.c"]
             c_flags: ["-std=c11", "-D_GNU_SOURCE", "-Wall", "-Wextra", "-O2"]
         }
         linux: Link { libs: ["crypto", "png", "jpeg", "webp", "webpdemux", "m", "opus", "sodium", "speexdsp", "pulse", "optional=wayland-client"] }
+        // scripts/native-deps.ps1 and scripts/native-deps.sh put the libraries in native-deps.
+        windows: Link {
+            include_dirs: ["native-deps/include"], lib_dirs: ["native-deps/lib"]
+            c_flags: ["-D_CRT_SECURE_NO_WARNINGS", "-D_CRT_NONSTDC_NO_WARNINGS", "-DSODIUM_STATIC"]
+            libs: ["opus", "sodium", "speexdsp", "png", "jpeg", "webp", "sharpyuv", "z", "bcrypt", "advapi32", "ole32", "user32"]
+        }
+        macos: Link {
+            include_dirs: ["native-deps/include"], lib_dirs: ["native-deps/lib"]
+            libs: ["opus", "sodium", "speexdsp", "png", "jpeg", "webp", "sharpyuv", "z"]
+            frameworks: ["Security", "CoreFoundation"]
+        }
     }
     grants: [
         Grant { source: .Blood, via: ["http", "schedule"], caps: [.Clock] }

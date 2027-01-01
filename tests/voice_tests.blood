@@ -63,8 +63,9 @@ test "the voice server's words are read" {
     let .Hello { heartbeat_ms } = word(r#"{"op":8,"d":{"v":8,"heartbeat_interval":13750.0}}"#)? else { assert false; return }
     assert heartbeat_ms == 13_750
     let .Ready { ssrc, ip, port, modes } = word(r#"{"op":2,"d":{"ssrc":7,"ip":"1.2.3.4","port":50001,"modes":["aead_xchacha20_poly1305_rtpsize","aead_aes256_gcm_rtpsize","new"]}}"#)? else { assert false; return }
-    assert ssrc == 7 && ip == "1.2.3.4" && port == 50_001 && bloodycord.voice.choose_mode(modes) == .Some(.Aes)
-    assert bloodycord.voice.choose_mode(["xsalsa20_poly1305"]) is .None
+    assert ssrc == 7 && ip == "1.2.3.4" && port == 50_001 && bloodycord.voice.choose_mode(modes, true) == .Some(.Aes)
+    assert bloodycord.voice.choose_mode(["xsalsa20_poly1305"], true) is .None
+    assert bloodycord.voice.choose_mode(["aead_aes256_gcm_rtpsize", "aead_xchacha20_poly1305_rtpsize"], false) == .Some(.XChaCha)
     let .Session { key, dave, .. } = word(r#"{"op":4,"d":{"mode":"aead_aes256_gcm_rtpsize","secret_key":[1,2,255],"dave_protocol_version":1}}"#)? else { assert false; return }
     assert key == [1, 2, 255] && dave == 1
     let heard = bloodycord.voice.parse(r#"{"op":5,"seq":9,"d":{"user_id":"5","ssrc":8,"speaking":1}}"#)?
@@ -310,8 +311,6 @@ test "voices add up without wrapping around" {
 
 test "Opus keeps a voice's loudness and hides a lost packet" {
     provide { bloodycord.voice_native.Native } {
-        // Calls work only on Linux. Elsewhere the codec must say that it isn't there.
-        if !std.os.linux() { assert bloodycord.voice_native.Native.encoder(bloodycord.sound.BITRATE) is .None && bloodycord.voice_native.Native.decoder() is .None; return }
         let .Some(encoder) = bloodycord.voice_native.Native.encoder(bloodycord.sound.BITRATE) else { assert false; return }
         defer bloodycord.voice_native.Native.encoder_free(encoder)
         let .Some(decoder) = bloodycord.voice_native.Native.decoder() else { assert false; return }
@@ -336,7 +335,7 @@ test "both of the transport's encryptions open what they closed and refuse chang
     provide { bloodycord.voice_native.Native } {
         for mode in [bloodycord.voice.Mode.Aes, bloodycord.voice.Mode.XChaCha] {
             let key: Vec<u8> = Vec.filled(32, 7)
-            if !std.os.linux() { assert bloodycord.voice_native.Native.seal_new(mode.code(), key.slice(0, 32)) is .None; continue }
+            if mode == .Aes && bloodycord.voice_native.Native.seal_fast() == 0 { assert bloodycord.voice_native.Native.seal_new(mode.code(), key.slice(0, 32)) is .None; continue }
             let .Some(mine) = bloodycord.voice_native.Native.seal_new(mode.code(), key.slice(0, 32)) else { assert false; return }
             defer bloodycord.voice_native.Native.seal_free(mine)
             let .Some(other) = bloodycord.voice_native.Native.seal_new(mode.code(), key.slice(0, 32)) else { assert false; return }

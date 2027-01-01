@@ -48,10 +48,24 @@ jobs:
           blood check
           blood test
           ./scripts/build.sh -o "$RUNNER_TEMP/bloodycord"
+      - name: Keep the Windows libraries between runs
+        if: runner.os == 'Windows'
+        uses: actions/cache@v4
+        with:
+          path: native-deps
+          key: native-deps-windows-${{ hashFiles('scripts/native-deps.ps1') }}
       - name: Check and test on Windows
         if: runner.os == 'Windows'
         shell: pwsh
         run: .\scripts\check.ps1
+      - name: Check the native side on Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          clang -O1 -fms-runtime-lib=dll -DSODIUM_STATIC -D_CRT_SECURE_NO_WARNINGS -Inative-deps/include -Lnative-deps/lib -o native-deps/bin/check.exe tools/native_check.c src/platform/native/voice_media.c src/platform/native/voice_dave.c src/platform/native/voice_audio.c src/platform/native/session_crypto.c src/platform/native/secrets.c -lopus -lsodium -lspeexdsp -lbcrypt -ladvapi32 -lole32 -luser32
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          native-deps\bin\check.exe secrets
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Build on Windows
         if: runner.os == 'Windows'
         shell: pwsh
@@ -98,6 +112,8 @@ jobs:
             -o "$RUNNER_TEMP/install-blood.sh"
           sh "$RUNNER_TEMP/install-blood.sh" --version 0.0.28
           printf '%s\n' "$HOME/.blood/bin" >> "$GITHUB_PATH"
+      - name: Install the native libraries
+        run: ./scripts/native-deps.sh
       - name: Check, test and build
         env:
           BLOOD_CC: clang
@@ -106,3 +122,5 @@ jobs:
           blood check
           blood test
           ./scripts/build.sh -o "$RUNNER_TEMP/bloodycord"
+          clang -O1 -D_GNU_SOURCE -Inative-deps/include -Lnative-deps/lib -o native-deps/bin/check tools/native_check.c src/platform/native/voice_media.c src/platform/native/voice_dave.c src/platform/native/voice_audio.c src/platform/native/session_crypto.c src/platform/native/secrets.c -lopus -lsodium -lspeexdsp -framework Security -framework CoreFoundation
+          native-deps/bin/check
