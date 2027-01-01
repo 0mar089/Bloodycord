@@ -146,7 +146,7 @@ fn device_popover(s: AppState, t: Chrome, mut v: ui.View<Action>) {
                 menu_line(mut v, "line-a", t)
                 if input {
                     let inset = v.style(ui.Style { pad: ui.Insets.xy(8.0, 4.0) })
-                    v.col("why", ui.Box { style: inset }) { mut v => body_text(mut v, "text", NO_PROCESSING, t.muted, 12.0, 16.0) }
+                    v.col("why", ui.Box { style: inset }) { mut v => body_text(mut v, "text", processing_words(s), t.muted, 12.0, 16.0) }
                     menu_line(mut v, "line-b", t)
                 }
                 account_row(mut v, "voice", .Settings, "Voice Settings", .None, t, .Settings(.Voice))

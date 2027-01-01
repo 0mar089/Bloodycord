@@ -8,7 +8,7 @@ namespace bloodycord.sound
 pub const FRAME: u64 = 960
 pub const SAMPLES: u64 = 1920
 pub const TICK_NS: u64 = 20_000_000
-pub const BITRATE: i32 = 128_000
+pub const BITRATE: i32 = 64_000
 const OPUS: u8 = 120
 
 pub fn silence() -> Vec<u8> { [248, 255, 254] }
@@ -54,25 +54,38 @@ pub fn packet(plain: Vec<u8>) -> Option<Packet> {
     })
 }
 
-/// Sound starts once this many packets wait: 60 ms.
-const START: u64 = 3
-/// At most 400 ms wait. The oldest go first, so a pause of the network never becomes a lasting delay.
-const MOST: u64 = 20
+/// At most 600 ms wait. The oldest go first, so a pause of the network never becomes a lasting delay.
+const MOST: u64 = 30
 /// After this many missing packets the person stopped.
 const GONE: u64 = 5
+/// A number this far from the next one means that they started again.
+const APART: u64 = 1_000
+/// A hole longer than this is not worth filling.
+const HOLE: u64 = 10
 
 struct Waiting { sequence: u16, sound: Vec<u8> }
 
-/// One person's packets in order.
+/// One person's packets in order. How long they wait follows how late the network brings them: a good one costs
+/// 40 ms, and a bad one up to 220 ms.
 pub struct Queue {
     priv waiting: Vec<Waiting> = [],
     /// The number to play next, while something plays.
     priv next: Option<u16> = .None,
     priv missing: u64 = 0,
-    /// The fewest that waited in the last second, to notice a delay that nobody needs.
-    priv fewest: u64 = MOST,
-    priv counted: u64 = 0,
+    /// How many times nothing played although something waited.
+    priv held: u64 = 0,
+    /// The last one that played was the silence that ends a sentence.
+    priv ended: bool = false,
+    /// How long more has waited than is needed.
+    priv spare: u64 = 0,
+    /// The newest packet's time as the sender counts it, in samples.
+    priv stamp: Option<u32> = .None,
+    priv sent: i64 = 0,
+    /// The quickest way here, and how much longer others take, in milliseconds.
+    priv quickest: f64 = 0.0,
+    priv late: f64 = 20.0,
     pub concealed: u64 = 0,
+    pub skipped: u64 = 0,
 }
 
 pub enum Play {
@@ -82,24 +95,63 @@ pub enum Play {
     Rebuild(Vec<u8>),
     /// Goes on from what played last.
     Conceal,
+    /// Two packets in the time of one, to shorten the wait. Only the start of the first is heard, turning into the second.
+    Hurry(Vec<u8>, Vec<u8>),
 }
 
 fn earlier(a: u16, b: u16) -> bool { a != b && ((b.to_u64() + 65_536 - a.to_u64()) & 65_535) < 32_768 }
+fn apart(a: u16, b: u16) -> u64 { let d = (b.to_u64() + 65_536 - a.to_u64()) & 65_535; if d < 32_768 { d } else { 65_536 - d } }
 pub fn following(n: u16) -> u16 { ((n.to_u64() + 1) & 65_535).to_u16() }
 
 pub fn Queue.new() -> Queue { Queue {} }
 pub fn Queue.depth(q: Queue) -> u64 { q.waiting.len() }
+/// Whether somebody talks here now.
+pub fn Queue.plays(q: Queue) -> bool { q.next is .Some(_) && !q.ended }
+
+/// How many packets should wait.
+pub fn Queue.target(q: Queue) -> u64 { std.num.clamp(2 + (q.late / 20.0).to_u64(), 2u64, 11u64) }
 
 fn Queue.first(mut q: Queue) -> Vec<u8> {
     let taken = q.waiting.remove(0) catch { _ => return [] }
     taken.sound
 }
 
-pub fn Queue.push(mut q: Queue, sequence: u16, move sound: Vec<u8>) {
-    if q.next is .Some(next) { if earlier(sequence, next) { return } }
+fn Queue.stop(mut q: Queue) {
+    q.next = .None
+    q.missing = 0
+    q.held = 0
+    q.spare = 0
+    q.ended = false
+}
+
+/// Learns how late packets come. `now` is in milliseconds.
+fn Queue.clock(mut q: Queue, stamp: u32, now: f64) {
+    if q.stamp is .Some(before) {
+        let step = ((stamp.to_u64() + 4_294_967_296 - before.to_u64()) & 4_294_967_295).to_i64()
+        q.sent += if step < 2_147_483_648 { step } else { step - 4_294_967_296 }
+    }
+    let way = now - q.sent.to_f64() / 48.0
+    // Some apps stop their clock while nobody talks. That is a pause, not a slow network.
+    if q.next is .None && q.waiting.is_empty() && way > q.quickest + 200.0 { q.quickest = way }
+    // A new start of their clock, or of the network's way.
+    if q.stamp is .None || way < q.quickest || way > q.quickest + 2_000.0 { q.quickest = way }
+    q.stamp = .Some(stamp)
+    // Bad moments are remembered for about ten seconds.
+    q.late = std.num.max(q.late * 0.998, std.num.min(way - q.quickest, 200.0))
+    // Their clock may be a little slower than this one.
+    q.quickest += 0.01
+}
+
+/// `stamp` is the packet's own time, and `now` when it came, in milliseconds.
+pub fn Queue.push(mut q: Queue, sequence: u16, stamp: u32, now: f64, move sound: Vec<u8>) {
+    if q.next is .Some(next) {
+        if apart(sequence, next) > APART { q.waiting = []; q.stop(); q.stamp = .None }
+        else if earlier(sequence, next) { q.late = std.num.min(q.late + 10.0, 200.0); return }
+    } else if !q.waiting.is_empty() && apart(sequence, q.waiting[0].sequence) > APART { q.waiting = []; q.stamp = .None }
     let at = q.waiting.len()
     while at > 0 && earlier(sequence, q.waiting[at - 1].sequence) { at -= 1 }
     if at > 0 && q.waiting[at - 1].sequence == sequence { return }
+    q.clock(stamp, now)
     q.waiting.insert(at, Waiting { sequence, sound }) catch { _ => return }
     while q.waiting.len() > MOST {
         let _ = q.first()
@@ -109,41 +161,50 @@ pub fn Queue.push(mut q: Queue, sequence: u16, move sound: Vec<u8>) {
 
 /// The next 20 ms.
 pub fn Queue.play(mut q: Queue) -> Play {
-    let .Some(next) = q.next else {
-        if q.waiting.len() < START { return .Nothing }
-        q.next = .Some(following(q.waiting[0].sequence))
-        return .Sound(q.first())
+    if q.next is .None {
+        if q.waiting.is_empty() { return .Nothing }
+        q.held += 1
+        // A word shorter than the wait plays too.
+        if q.waiting.len() < q.target() && q.held <= q.target() { return .Nothing }
+        q.stop()
+        q.next = .Some(q.waiting[0].sequence)
     }
+    let .Some(next) = q.next else { return .Nothing }
+    if !q.waiting.is_empty() && apart(next, q.waiting[0].sequence) > HOLE { next = q.waiting[0].sequence }
     if !q.waiting.is_empty() && q.waiting[0].sequence == next {
         q.missing = 0
         q.next = .Some(following(next))
         let sound = q.first()
-        q.fewest = std.num.min(q.fewest, q.waiting.len())
-        q.counted += 1
-        if q.counted == 50 {
-            // More than the start's wait for a whole second: one frame goes, and the delay shrinks.
-            if q.fewest >= START && q.waiting[0].sequence == following(next) {
-                q.next = .Some(following(following(next)))
-                sound = q.first()
-            }
-            q.counted = 0
-            q.fewest = MOST
+        q.ended = sound == silence()
+        // Too much waits for a while: two go at once, and the delay shrinks.
+        if q.waiting.len() > q.target() + 1 { q.spare += 1 } else { q.spare = 0 }
+        if q.spare > 25 && q.waiting[0].sequence == following(next) {
+            q.spare = if q.waiting.len() > q.target() + 6 { 20 } else { 0 }
+            q.next = .Some(following(following(next)))
+            q.skipped += 1
+            return .Hurry(sound, q.first())
         }
         return .Sound(sound)
     }
     q.missing += 1
-    if q.missing >= GONE {
-        q.next = .None
-        q.missing = 0
-        q.counted = 0
-        q.fewest = MOST
-        return .Nothing
-    }
+    if q.waiting.is_empty() && (q.ended || q.missing >= GONE) { q.stop(); return .Nothing }
     q.concealed += 1
     // With nothing after it, the packet is late rather than lost, so it still plays next.
-    if q.waiting.is_empty() { return .Conceal }
+    if q.waiting.is_empty() {
+        if q.missing == 1 { q.late = std.num.min(q.late + 20.0, 200.0) }
+        return .Conceal
+    }
     q.next = .Some(following(next))
     if q.waiting[0].sequence == following(next) { .Rebuild(q.waiting[0].sound.clone()) } else { .Conceal }
+}
+
+/// Over 5 ms, `skipped` turns into `into`, so that the jump between them doesn't click.
+pub fn splice(skipped: Vec<i16>, mut into: Vec<i16>) {
+    let most = std.num.min(SAMPLES / 4, std.num.min(skipped.len(), into.len()))
+    for i in 0..most {
+        let part = (i / 2).to_f64() / (most / 2).to_f64()
+        into[i] = (skipped[i].to_f64() * (1.0 - part) + into[i].to_f64() * part).to_i16()
+    }
 }
 
 /// The mean square of a frame, where 1 is as loud as it gets.
@@ -154,25 +215,93 @@ pub fn power(pcm: Vec<i16>) -> f64 {
     sum / pcm.len().to_f64()
 }
 
-/// -50 dBFS: quieter sound is the room, not a voice.
-const OPEN_POWER: f64 = 0.000_01
+/// The gate opens for what is this much louder than the room, 8 dB.
+const OVER_ROOM: f64 = 6.0
+/// But never for less than -57 dBFS, and always for more than -34 dBFS, whatever the room is like.
+const FAINTEST: f64 = 0.000_002
+const LOUDEST: f64 = 0.000_4
 /// Frames that must be loud before the gate opens, so that a click doesn't open it.
 const OPEN_AFTER: u64 = 2
-/// Stays open for 400 ms after the last loud frame.
-const HOLD: u64 = 20
+/// Stays open for 600 ms after the last loud frame, so that the end of a word is never cut.
+const HOLD: u64 = 30
 /// Sent from before it opened, because words start quietly.
 const BEFORE: u64 = 4
 
-/// Only lets the microphone through while somebody talks.
-pub struct Gate { priv loud: u64 = 0, priv hold: u64 = 0, priv kept: Vec<Vec<i16>> = [] }
+/// Only lets the microphone through while somebody talks. It learns how loud the room is, so that neither a quiet
+/// microphone is cut nor a noisy one is always open, and how much it hears of the speakers, so that the others
+/// neither hear themselves nor make this account look like it talks.
+pub struct Gate {
+    priv loud: u64 = 0, priv hold: u64 = 0, priv kept: Vec<Vec<i16>> = [],
+    /// The quietest frame of the last stretch and of this one. Nobody talks for that long without a gap, so this is
+    /// what the room sounds like.
+    priv before: f64 = 1.0, priv room: f64 = 1.0, priv heard: u64 = 0,
+    /// How loud each of the last frames from the speakers was.
+    priv played: Vec<f64> = [],
+    /// The most that the microphone heard of the speakers in this stretch, and what it heard last.
+    priv back: f64 = 0.0, priv last: f64 = 0.0, priv frames: u64 = 0,
+    /// The same for the last stretches.
+    priv echoes: Vec<f64> = [],
+}
+/// How many frames a stretch has: 1.5 s.
+const STRETCH: u64 = 75
+/// The speakers reach the microphone and the sound of the room settles within this many frames, 640 ms.
+const ECHO: u64 = 32
+/// Speakers quieter than -40 dBFS make no echo that matters.
+const ECHO_FROM: f64 = 0.000_1
+/// No echo is louder than this part of what plays. Without it, somebody who talks for a long time while the others
+/// do too would pass for an echo.
+const MOST_ECHO: f64 = 0.1
+/// Somebody who talks over the others is at least this much louder than their loudest echo, 6 dB.
+const OVER_ECHO: f64 = 4.0
+/// Frames of the hold that still count as talking on screen, 240 ms.
+const SHOWN: u64 = 12
 
 pub fn Gate.new() -> Gate { Gate {} }
+/// The microphone closed. What the room is like stays known.
+pub fn Gate.rest(mut g: Gate) { g.loud = 0; g.hold = 0; g.kept = [] }
+/// What the speakers play now.
+pub fn Gate.plays(mut g: Gate, pcm: Vec<i16>) {
+    g.played.push(power(pcm))
+    if g.played.len() > ECHO { let _ = g.played.remove(0) catch { _ => 0.0 } }
+}
+/// The loudest echo to expect now. The part that comes back is among the least of the last stretches, because in some of
+/// them this account only listened. The very least may be a stretch where they only whispered.
+fn Gate.echo(mut g: Gate, now: f64) -> f64 {
+    let loudest = 0.0
+    for one in g.played { loudest = std.num.max(loudest, one) }
+    // One loud frame is a click, and not an echo.
+    let both = std.num.min(now, g.last)
+    g.last = now
+    if loudest < ECHO_FROM { return 0.0 }
+    g.back = std.num.max(g.back, both / loudest)
+    g.frames += 1
+    if g.frames == STRETCH {
+        g.echoes.push(g.back)
+        if g.echoes.len() > 8 { let _ = g.echoes.remove(0) catch { _ => 0.0 } }
+        g.frames = 0
+        g.back = 0.0
+    }
+    // Until something is known, 13 dB less than what plays.
+    if g.echoes.is_empty() { return loudest * 0.05 }
+    let least = 1.0
+    let second = 1.0
+    for one in g.echoes { if one < least { second = least; least = one } else { second = std.num.min(second, one) } }
+    loudest * std.num.min(if g.echoes.len() > 2 { second } else { least }, MOST_ECHO)
+}
 pub fn Gate.is_open(g: Gate) -> bool { g.hold > 0 }
+/// Whether the picture lights up. It ends before the gate closes.
+pub fn Gate.talks(g: Gate) -> bool { g.hold + SHOWN > HOLD }
 
 /// Takes a frame of the microphone and gives the ones to send, a little later than they came.
 /// An empty answer is silence.
 pub fn Gate.pass(mut g: Gate, move pcm: Vec<i16>) -> Option<Vec<i16>> {
-    if power(pcm) >= OPEN_POWER { g.loud += 1 } else { g.loud = 0 }
+    let now = power(pcm)
+    if g.heard == STRETCH { g.heard = 0; g.before = g.room; g.room = 1.0 }
+    g.heard += 1
+    // Microphones start with exact silence, which no room has.
+    if now > 0.000_000_001 { g.room = std.num.min(g.room, now) }
+    let enough = std.num.max(std.num.clamp(std.num.min(g.before, g.room) * OVER_ROOM, FAINTEST, LOUDEST), g.echo(now) * OVER_ECHO)
+    if now >= enough { g.loud += 1 } else { g.loud = 0 }
     if g.loud >= OPEN_AFTER { g.hold = HOLD } else if g.hold > 0 { g.hold -= 1 }
     g.kept.push(pcm)
     if g.kept.len() <= BEFORE { return .None }
@@ -188,5 +317,5 @@ pub fn mix(mut into: Vec<i16>, voice: Vec<i16>, from: u64) {
     }
 }
 
-/// Loud enough to light somebody's picture.
-pub fn is_loud(pcm: Vec<i16>) -> bool { power(pcm) >= OPEN_POWER }
+/// Loud enough to light somebody's picture: -60 dBFS. Their app already decided that they talk.
+pub fn is_loud(pcm: Vec<i16>) -> bool { power(pcm) >= 0.000_001 }

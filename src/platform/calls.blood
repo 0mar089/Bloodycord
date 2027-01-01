@@ -16,6 +16,10 @@ pub struct Sound {
     /// A moderator muted this account, or it may not speak here.
     pub silenced: bool = false,
     pub input: str = "", pub output: str = "",
+    /// What is done to the microphone's sound.
+    pub noise: bool = true, pub echo: bool = true, pub gain: bool = false,
+    /// In percent.
+    pub volume_in: u64 = 100, pub volume_out: u64 = 100,
 }
 
 pub enum Order {
@@ -445,6 +449,8 @@ fn Ears.settle(mut e: Ears, sound: Sound, now: u64, tell: std.sync.Channel<Told>
         e.list = audio.devices()
         say(tell, place, .Devices(e.list.clone()))
     }
+    let clean = (if sound.noise { 1i32 } else { 0i32 }) + (if sound.echo { 2i32 } else { 0i32 }) + (if sound.gain { 4i32 } else { 0i32 })
+    bloodycord.voice_native.Native.audio_tune(audio, clean, std.num.min(sound.volume_in, 200u64).to_i32(), std.num.min(sound.volume_out, 200u64).to_i32())
     let trouble = ""
     let talks = !sound.muted && !sound.deafened && !sound.silenced
     for side in [bloodycord.voice_native.Side.Input, bloodycord.voice_native.Side.Output] {
@@ -495,6 +501,10 @@ const LIGHT_NS: u64 = 300_000_000
 const KEEPALIVE_NS: u64 = 5_000_000_000
 /// After a pause this long the clock starts again instead of rushing out what it missed.
 const STALLED_NS: u64 = 100_000_000
+/// A microphone that brings nothing for this many ticks has stopped, and a sentence ends.
+const DUMB: u64 = 10
+/// Speakers that take nothing for this many ticks don't work, and time goes on without them.
+const STUCK: u64 = 10
 const SPEAKERS_MOST: u64 = 64
 
 struct Voice {
@@ -505,6 +515,9 @@ struct Voice {
     timestamp: u32 = 0,
     speaking: bool = false,
     silent: u64 = 0,
+    /// Ticks without anything from the microphone, and without room in the speakers.
+    dumb: u64 = 0,
+    stuck: u64 = 0,
     shown: Vec<i64> = [],
     secured: bool = false,
 }
@@ -536,25 +549,52 @@ fn transmit(l: Link, mut v: Voice, opus: Vec<u8>, first: bool) needs { std.sys.N
     if seal.close_packet(packet, 12) is .Some(sealed) { send_sound(l, sealed) }
 }
 
-/// One tick of the microphone. False when the connection dropped.
+/// Sends what the microphone brought since the last tick, which can be none or several frames: its clock is its own.
+/// False when the connection dropped.
 fn talk(mut ws: http.WsConn, l: Link, mut v: Voice, e: Ears) -> bool needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, tls.Tls, bloodycord.voice_native.Native } {
-    let out: Option<Vec<i16>> = .None
-    let short = false
+    let came: u64 = 0
     if e.audio is .Some(audio) && e.input is .Some(_) {
-        match audio.read() { .Some(pcm) => out = v.gate.pass(pcm), .None => short = v.speaking && audio.state(.Input) == .Running }
-    } else { v.gate = bloodycord.sound.Gate.new() }
+        while came < 12 {
+            let .Some(pcm) = audio.read() else { break }
+            came += 1
+            let out = v.gate.pass(pcm)
+            if !utter(mut ws, l, mut v, out) { return false }
+        }
+    } else { v.gate.rest(); v.dumb = DUMB }
+    if came > 0 { v.dumb = 0; return true }
+    v.dumb += 1
+    // Without a microphone time goes on by this clock, and a sentence that was cut still gets its end.
+    if v.dumb <= DUMB { return true }
+    utter(mut ws, l, mut v, .None)
+}
+
+/// 20 ms of this account's time: a frame of a voice, or nothing said.
+fn utter(mut ws: http.WsConn, l: Link, mut v: Voice, out: Option<Vec<i16>>) -> bool needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, tls.Tls, bloodycord.voice_native.Native } {
     let alive = true
     if out is .Some(pcm) {
         if !v.speaking { v.speaking = true; alive = send(mut ws, bloodycord.voice.speaking(true, l.ssrc)); send_first(l, mut v, pcm) }
         else if v.encoder is .Some(encoder) { if encoder.encode(pcm) is .Some(opus) { transmit(l, mut v, opus, false) } }
         v.silent = bloodycord.sound.SILENT_FRAMES
-    } else if v.speaking && !short {
+    } else if v.speaking {
         // The others' apps would stretch the last word without these.
         if v.silent > 0 { v.silent -= 1; transmit(l, mut v, bloodycord.sound.silence(), false) }
         else { v.speaking = false; alive = send(mut ws, bloodycord.voice.speaking(false, l.ssrc)) }
     }
     v.timestamp = ((v.timestamp.to_u64() + bloodycord.sound.FRAME) & 4_294_967_295).to_u32()
     alive
+}
+
+/// Gives the speakers as much as they used. Without speakers everyone's time goes on all the same.
+fn play(mut v: Voice, e: Ears, echo: bool, now: u64) needs { bloodycord.voice_native.Native } {
+    let .Some(audio) = e.audio else { let _ = listen(mut v, now); return }
+    if e.output is .None || audio.state(.Output) != .Running { v.stuck = 0; let _ = listen(mut v, now); return }
+    let room = std.num.min(audio.room(), 8u64)
+    if room == 0 { v.stuck += 1 } else { v.stuck = 0 }
+    for _i in 0..(if v.stuck > STUCK { 1u64 } else { room }) {
+        let mixed = listen(mut v, now)
+        if echo { v.gate.plays(mixed) }
+        audio.write(mixed)
+    }
 }
 
 fn send_first(l: Link, mut v: Voice, pcm: Vec<i16>) needs { std.sys.Net, bloodycord.voice_native.Native } {
@@ -589,7 +629,7 @@ fn receive(mut l: Link, mut v: Voice, data: Vec<u8>, now: u64) needs { bloodycor
     let .Some(i) = at else { return }
     v.speakers[i].user = user
     v.speakers[i].heard = now
-    v.speakers[i].queue.push(packet.sequence, opus)
+    v.speakers[i].queue.push(packet.sequence, packet.timestamp, now.to_f64() / 1_000_000.0, opus)
 }
 
 /// The next 20 ms of everyone, mixed.
@@ -609,6 +649,10 @@ fn listen(mut v: Voice, now: u64) -> Vec<i16> needs { bloodycord.voice_native.Na
                 .Sound(opus) => match decoder.decode(opus) { .Some(pcm) => .Some(pcm), .None => decoder.conceal() }
                 .Rebuild(opus) => decoder.rebuild(opus)
                 .Conceal => decoder.conceal()
+                .Hurry(opus, after) => {
+                    let skipped = decoder.decode(opus) ?? []
+                    match decoder.decode(after) { .Some(pcm) => { bloodycord.sound.splice(skipped, mut pcm); .Some(pcm) }, .None => .Some(skipped) }
+                }
             }
             v.speakers[i].rest = sound ?? []
             v.speakers[i].at = 0
@@ -626,7 +670,7 @@ fn listen(mut v: Voice, now: u64) -> Vec<i16> needs { bloodycord.voice_native.Na
 
 fn show_speaking(mut v: Voice, a: bloodycord.voice.Assignment, now: u64, tell: std.sync.Channel<Told>) {
     let users: Vec<i64> = []
-    if v.gate.is_open() { users.push(a.user) }
+    if v.gate.talks() { users.push(a.user) }
     for speaker in v.speakers { if speaker.loud != 0 && now - speaker.loud < LIGHT_NS && !users.contains(speaker.user) { users.push(speaker.user) } }
     if users != v.shown { v.shown = users.clone(); say(tell, a.place, .Speaking(users)) }
 }
@@ -695,15 +739,16 @@ fn converse(a: bloodycord.voice.Assignment, mut ws: http.WsConn, mut l: Link, mu
         }
         now = std.sys.Clock.now()
         if now > due + STALLED_NS {
-            let missed = (now - due) / bloodycord.sound.TICK_NS
-            v.timestamp = ((v.timestamp.to_u64() + missed * bloodycord.sound.FRAME) & 4_294_967_295).to_u32()
+            if v.dumb > DUMB {
+                let missed = (now - due) / bloodycord.sound.TICK_NS
+                v.timestamp = ((v.timestamp.to_u64() + missed * bloodycord.sound.FRAME) & 4_294_967_295).to_u32()
+            }
             due = now
         }
         due += bloodycord.sound.TICK_NS
         e.settle(sound, now, tell, a.place)
         if !talk(mut ws, l, mut v, e) { return .Closed(0) }
-        let mixed = listen(mut v, now)
-        if e.audio is .Some(audio) && !sound.deafened { audio.write(mixed) }
+        play(mut v, e, sound.echo, now)
         show_speaking(mut v, a, now, tell)
     }
 }

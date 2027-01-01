@@ -477,8 +477,10 @@ pub fn device_now(s: AppState, input: bool) -> str {
     "System default"
 }
 
-/// Echo cancellation and noise suppression don't exist here, and the menu of the microphone says so.
-pub const NO_PROCESSING: str = "Bloodycord doesn't cancel echo or suppress noise yet. Use headphones."
+/// What the menu of the microphone says about its processing.
+fn processing_words(s: AppState) -> str {
+    if option_on(s, "voice_echo") { "Echo cancellation is on. Headphones still work best." } else { "Echo cancellation is off. Use headphones." }
+}
 
 fn device_list(s: AppState, input: bool, t: Chrome, mut v: ui.View<Action>) {
     let chosen = preference(s, if input { "voice_input" } else { "voice_output" }, "")

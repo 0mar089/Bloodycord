@@ -58,8 +58,6 @@ pub fn section_name(s: AppState, section: Section) -> str {
 
 const NO_SOUND: str = "Bloodycord only makes sound in calls. It has no notification sounds yet."
 const NO_BOARD: str = "Bloodycord has no soundboard."
-const NO_VOLUME: str = "Calls use your system's volume."
-const NO_CLEANING: str = "Not available yet. The microphone goes out as it is."
 const NO_VIDEO: str = "Bloodycord has voice calls only, without video."
 const NO_GAMES: str = "Bloodycord doesn't look at running programs, so there is no game to share or save."
 
@@ -79,14 +77,14 @@ pub fn cards(s: AppState, section: Section) -> Vec<Card> {
     match section {
         .Voice => [
             Card { title: "Devices", entries: [
-                device_entry(s, true), missing_as("Input volume", .Range { low: 0, high: 200, step: 1, unit: "%", marks: [] }, "100", NO_VOLUME),
-                device_entry(s, false), missing_as("Output volume", .Range { low: 0, high: 200, step: 1, unit: "%", marks: [] }, "100", NO_VOLUME),
+                device_entry(s, true), Entry { key: "voice_input_volume", name: "Input volume", hint: "How loud the others hear you.", kind: .Range { low: 0, high: 200, step: 5, unit: "%", marks: [] }, initial: "100" },
+                device_entry(s, false), Entry { key: "voice_output_volume", name: "Output volume", hint: "How loud you hear the others.", kind: .Range { low: 0, high: 200, step: 5, unit: "%", marks: [] }, initial: "100" },
                 missing_as("Microphone test", .Press("Test", .Close), "", "Not available yet. Your system's sound settings can test it."),
             ] },
             Card { title: "Input", entries: [missing_as("Input mode", .Choice([("0", "Voice activity"), ("1", "Push to talk")]), "0", "Calls use voice activity: only what is louder than the background goes out."), missing_as("Sensitivity", .Range { low: 0, high: 100, step: 1, unit: "%", marks: [] }, "50", "It is always automatic for now.")] },
-            Card { title: "Processing", entries: [missing("Noise suppression", NO_CLEANING), missing("Echo cancellation", "Not available yet. Use headphones, or the others will hear themselves."), missing("Automatic gain", NO_CLEANING)] },
+            Card { title: "Processing", entries: [on_off("voice_noise", "Noise suppression", "Takes away steady sounds such as fans."), on_off("voice_echo", "Echo cancellation", "Takes what your speakers play out of your microphone. Headphones still work best."), on_off("voice_gain", "Automatic gain", "Makes a quiet voice louder.")] },
             Card { title: "Video", entries: [missing_as("Camera", .Choice([("0", "Not available")]), "0", NO_VIDEO), missing("Hardware video encoding", NO_VIDEO), missing("Show the pointer when sharing a screen", NO_VIDEO)] },
-            Card { title: "Advanced voice", entries: [missing("Raw microphone", "The microphone's sound is never changed, so there is nothing to turn off."), missing("Stereo microphone", "Not available yet."), missing_as("Bitrate", .Range { low: 8, high: 384, step: 8, unit: " kbps", marks: [] }, "128", "Calls send up to 128 kbps.")] },
+            Card { title: "Advanced voice", entries: [missing("Raw microphone", "Turn off the three switches of Processing to send the sound as it is."), missing("Stereo microphone", "Not available yet."), missing_as("Bitrate", .Range { low: 8, high: 384, step: 8, unit: " kbps", marks: [] }, "64", "Calls send 64 kbps, as Discord's channels do unless they say otherwise.")] },
             Card { title: "When a call starts", entries: [on_off("muted", "Join muted", "The bar at the bottom changes the same setting while you're not in a call."), on_off("deafened", "Join deafened", "")] },
         ]
         .Sounds => [

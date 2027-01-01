@@ -356,10 +356,14 @@ pub fn note_call_news(mut s: AppState, told: bloodycord.calls.Told) {
     }
 }
 
+fn percent(s: AppState, key: str) -> u64 { std.num.parse_u64(preference(s, key, "100")) catch { _ => 100u64 } }
+
 fn tell_sound(mut s: AppState) {
     let now = bloodycord.calls.Sound {
         muted: s.call.muted, deafened: s.call.deafened || made_deaf(s), silenced: silenced(s),
         input: preference(s, "voice_input", ""), output: preference(s, "voice_output", ""),
+        noise: option_on(s, "voice_noise"), echo: option_on(s, "voice_echo"), gain: option_on(s, "voice_gain"),
+        volume_in: percent(s, "voice_input_volume"), volume_out: percent(s, "voice_output_volume"),
     }
     if s.call.told is .Some(before) && before == now { return }
     s.call.told = .Some(now.clone())
