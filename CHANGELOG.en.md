@@ -19,6 +19,7 @@
 - The green border no longer stays on this account because of a fan or of the other person's voice from the speakers. The microphone learns how the room sounds.
 - Noise suppression, echo cancellation, automatic gain and both volumes, in Settings, Voice. Some echo can remain without headphones.
 - Soft sounds, made by the program, for muting, deafening, entering and leaving a call, and for incoming and outgoing calls. Settings, Sounds has a switch and a volume.
+- The code for calls and for signing in now exists on Windows and macOS: microphone, speakers, encryption and the system's keyring. It builds and its tests pass on GitHub's computers, but nobody has opened the window, signed in or called there. `scripts/native-deps.ps1` and `scripts/native-deps.sh` get the libraries.
 
 **Messages**
 

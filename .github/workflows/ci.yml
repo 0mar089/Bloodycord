@@ -62,7 +62,7 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          clang -O1 -fms-runtime-lib=dll -DSODIUM_STATIC -D_CRT_SECURE_NO_WARNINGS -Inative-deps/include -Lnative-deps/lib -o native-deps/bin/check.exe tools/native_check.c src/platform/native/voice_media.c src/platform/native/voice_dave.c src/platform/native/voice_audio.c src/platform/native/session_crypto.c src/platform/native/secrets.c -lopus -lsodium -lspeexdsp -lbcrypt -ladvapi32 -lole32 -luser32
+          clang -O1 -fms-runtime-lib=dll -DSODIUM_STATIC -D_CRT_SECURE_NO_WARNINGS -Inative-deps/include -Lnative-deps/lib -o native-deps/bin/check.exe tools/native_check.c src/platform/native/voice_media.c src/platform/native/voice_dave.c src/platform/native/voice_audio.c src/platform/native/session_crypto.c src/platform/native/secrets.c -lopus -lsodium -lspeexdsp -lbcrypt -ladvapi32 -lole32 -luser32 -Xlinker /NODEFAULTLIB:libcmt -lmsvcrt -lucrt -lvcruntime
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           native-deps\bin\check.exe secrets
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

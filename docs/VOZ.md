@@ -61,7 +61,9 @@ La lógica es la misma. Cambian las bibliotecas del sistema:
 | Token guardado | `secret-tool` | Administrador de credenciales | Llavero |
 | libdave | `scripts/build-libdave.sh` | La compilación oficial de Discord, con su hash fijado | Igual que en Windows |
 
-@@CHECKED@@
+**Comprobado en las máquinas de GitHub**, sin ventana, sin cuenta y sin Discord: la app compila, pasan todas las pruebas y `tools/native_check.c` comprueba el códec, los dos cifrados, la clave del inicio de sesión y que libdave abre y crea su paquete de claves. En macOS, además, abre los altavoces y el micrófono y comprueba su ritmo. En Windows, además, guarda, lee y borra un token inventado; esas máquinas no tienen tarjeta de sonido.
+
+**Sin comprobar:** la ventana, entrar en Discord, una llamada completa y, en macOS, el llavero. El audio con miniaudio hizo una llamada completa contra el servidor local, pero en Linux.
 
 En macOS, el sistema pide permiso para el micrófono al programa desde el que se abre Bloodycord, por ejemplo la terminal.
 
