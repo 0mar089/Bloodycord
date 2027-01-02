@@ -5,6 +5,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 #ifdef _WIN32
 #include <windows.h>
 #define rest(ms) Sleep(ms)
@@ -43,6 +44,9 @@ int32_t bloodycord_rsa_encrypt(void *, const uint8_t *, size_t, uint8_t *, size_
 int32_t bloodycord_secret_save(int64_t, const uint8_t *, size_t);
 int32_t bloodycord_secret_load(int64_t, uint8_t *, size_t);
 int32_t bloodycord_secret_clear(int64_t);
+
+/* A computer of CI sleeps for much longer than asked. */
+static double now(void) { struct timespec t; timespec_get(&t, TIME_UTC); return (double)t.tv_sec + (double)t.tv_nsec / 1e9; }
 
 static int failed;
 static void good(const char *what, int yes) { printf("  %s  %s\n", yes ? "ok" : "FAILED", what); fflush(stdout); failed += !yes; }
@@ -98,16 +102,19 @@ int main(int count, char **words) {
             static const int16_t nothing[1920];
             long played = 0;
             good("the speakers open", bloodycord_audio_open(audio, 1, (const uint8_t *)"", 0) == 0);
-            for (int i = 0; i < 100; i++) { for (int room = bloodycord_audio_room(audio); room-- > 0; played++) bloodycord_audio_write(audio, nothing, 1920); rest(10); }
-            printf("      %ld frames of 20 ms in 1 s\n", played);
-            good("they take sound at their own pace", played > 35 && played < 75 && bloodycord_audio_state(audio, 1) == 2);
+            double from = now();
+            while (now() - from < 2) { for (int room = bloodycord_audio_room(audio); room-- > 0; played++) bloodycord_audio_write(audio, nothing, 1920); rest(10); }
+            double wanted = (now() - from) * 50;
+            printf("      %ld frames of 20 ms where the clock says %.0f\n", played, wanted);
+            good("they take sound at their own pace", played > wanted * .85 && played < wanted * 1.15 + 15 && bloodycord_audio_state(audio, 1) == 2);
         } else good("without speakers opening fails", bloodycord_audio_open(audio, 1, (const uint8_t *)"", 0) != 0);
         if (ins) {
             long came = 0;
             int opened = bloodycord_audio_open(audio, 0, (const uint8_t *)"", 0) == 0;
-            for (int i = 0; i < 100; i++) { while (bloodycord_audio_read(audio, heard, 1920) > 0) came++; rest(10); }
+            double from = now();
+            while (now() - from < 2) { while (bloodycord_audio_read(audio, heard, 1920) > 0) came++; rest(10); }
             /* A system can refuse the microphone to a program that nobody allowed. */
-            printf("      microphone: %s, %ld frames in 1 s\n", opened ? "open" : "refused", came);
+            printf("      microphone: %s, %ld frames in 2 s\n", opened ? "open" : "refused", came);
         }
         bloodycord_audio_free(audio);
     }
