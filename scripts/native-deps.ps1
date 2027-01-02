@@ -24,7 +24,7 @@ Copy-Item -Recurse -Force "$Installed\$Triplet\include\*" native-deps\include
 $Names = @{
     "opus.lib" = "opus"; "libsodium.lib" = "sodium"; "speexdsp.lib" = "speexdsp"; "libspeexdsp.lib" = "speexdsp"
     "libpng16.lib" = "png"; "jpeg.lib" = "jpeg"; "libwebp.lib" = "webp"; "webp.lib" = "webp"
-    "libsharpyuv.lib" = "sharpyuv"; "sharpyuv.lib" = "sharpyuv"; "zlib.lib" = "z"; "zs.lib" = "z"; "z.lib" = "z"
+    "libsharpyuv.lib" = "sharpyuv"; "sharpyuv.lib" = "sharpyuv"; "zlib.lib" = "z"; "zs.lib" = "z"; "z.lib" = "z"; "libzs.lib" = "z"; "libz.lib" = "z"
 }
 Get-ChildItem "$Installed\$Triplet\lib\*.lib" | ForEach-Object {
     if ($Names.ContainsKey($_.Name)) { Copy-Item -Force $_.FullName "native-deps\lib\$($Names[$_.Name]).lib" }
