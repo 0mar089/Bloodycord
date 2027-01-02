@@ -142,10 +142,11 @@ pub fn mode_of(name: str) -> Option<Mode> {
     match name { "aead_aes256_gcm_rtpsize" => .Some(.Aes), "aead_xchacha20_poly1305_rtpsize" => .Some(.XChaCha), _ => .None }
 }
 
-/// The best way to encrypt that both sides know. Discord always offers XChaCha20.
-pub fn choose_mode(offered: Vec<str>) -> Option<Mode> {
+/// The best way to encrypt that both sides know. Discord always offers XChaCha20. AES is for computers that have
+/// instructions for it, which `fast` says.
+pub fn choose_mode(offered: Vec<str>, fast: bool) -> Option<Mode> {
     let known: Vec<Mode> = [.Aes, .XChaCha]
-    for mode in known { if offered.contains(mode.wire()) { return .Some(mode) } }
+    for mode in known { if (fast || mode != .Aes) && offered.contains(mode.wire()) { return .Some(mode) } }
     .None
 }
 

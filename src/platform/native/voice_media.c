@@ -1,4 +1,4 @@
-/* Opus and Discord's transport encryption for calls, over libopus, libsodium and OpenSSL 3.
+/* Opus and Discord's transport encryption for calls, over libopus, libsodium and, on Linux, OpenSSL 3.
  *
  * No cipher or codec is written here: this file only calls the libraries. Keys and the packet counter
  * stay in native memory and are cleansed on release. Every function returns a length or 0 on success,
@@ -13,14 +13,79 @@
 #define MODE_AES 1
 #define MODE_XCHACHA 2
 
-#ifdef __linux__
+#if defined(__linux__) || defined(_WIN32) || defined(__APPLE__)
 
-#include <openssl/crypto.h>
-#include <openssl/err.h>
-#include <openssl/evp.h>
-#include <openssl/rand.h>
 #include <opus/opus.h>
 #include <sodium.h>
+
+#ifdef __linux__
+#include <openssl/err.h>
+#include <openssl/evp.h>
+
+typedef EVP_CIPHER_CTX *aes_t;
+
+static int aes_start(aes_t *aes, const uint8_t key[32]) { (void)key; *aes = EVP_CIPHER_CTX_new(); return *aes != NULL; }
+static void aes_end(aes_t *aes) { EVP_CIPHER_CTX_free(*aes); }
+
+static int aes_seal(aes_t *aes, const uint8_t *key, const uint8_t *nonce, const uint8_t *in, size_t len, size_t clear, uint8_t *out, uint8_t *tag) {
+    int n = 0, tail = 0;
+    int good = EVP_EncryptInit_ex(*aes, EVP_aes_256_gcm(), NULL, key, nonce) > 0 &&
+               EVP_EncryptUpdate(*aes, NULL, &n, in, (int)clear) > 0 &&
+               EVP_EncryptUpdate(*aes, out, &n, in + clear, (int)(len - clear)) > 0 &&
+               EVP_EncryptFinal_ex(*aes, out + n, &tail) > 0 &&
+               EVP_CIPHER_CTX_ctrl(*aes, EVP_CTRL_GCM_GET_TAG, SEAL_TAG, tag) > 0;
+    ERR_clear_error();
+    return good;
+}
+
+static int aes_open(aes_t *aes, const uint8_t *key, const uint8_t *nonce, const uint8_t *in, size_t len, size_t clear, uint8_t *out, const uint8_t *tag) {
+    int n = 0, tail = 0;
+    uint8_t copy[SEAL_TAG];
+    memcpy(copy, tag, SEAL_TAG);
+    int good = EVP_DecryptInit_ex(*aes, EVP_aes_256_gcm(), NULL, key, nonce) > 0 &&
+               EVP_DecryptUpdate(*aes, NULL, &n, in, (int)clear) > 0 &&
+               EVP_DecryptUpdate(*aes, out, &n, in + clear, (int)(len - clear)) > 0 &&
+               EVP_CIPHER_CTX_ctrl(*aes, EVP_CTRL_GCM_SET_TAG, SEAL_TAG, copy) > 0 &&
+               EVP_DecryptFinal_ex(*aes, out + n, &tail) > 0;
+    ERR_clear_error();
+    return good;
+}
+#else
+/* libsodium's AES needs a processor with instructions for it. Without them the other mode is used, which every
+ * voice server has. */
+typedef crypto_aead_aes256gcm_state *aes_t;
+
+static int aes_start(aes_t *aes, const uint8_t key[32]) {
+    *aes = NULL;
+    if (!crypto_aead_aes256gcm_is_available()) return 1;
+#ifdef _WIN32
+    *aes = _aligned_malloc(sizeof **aes, 64);
+#else
+    if (posix_memalign((void **)aes, 64, sizeof **aes)) *aes = NULL;
+#endif
+    return *aes && crypto_aead_aes256gcm_beforenm(*aes, key) == 0;
+}
+
+static void aes_end(aes_t *aes) {
+    if (!*aes) return;
+    sodium_memzero(*aes, sizeof **aes);
+#ifdef _WIN32
+    _aligned_free(*aes);
+#else
+    free(*aes);
+#endif
+}
+
+static int aes_seal(aes_t *aes, const uint8_t *key, const uint8_t *nonce, const uint8_t *in, size_t len, size_t clear, uint8_t *out, uint8_t *tag) {
+    (void)key;
+    return *aes && crypto_aead_aes256gcm_encrypt_detached_afternm(out, tag, NULL, in + clear, len - clear, in, clear, NULL, nonce, *aes) == 0;
+}
+
+static int aes_open(aes_t *aes, const uint8_t *key, const uint8_t *nonce, const uint8_t *in, size_t len, size_t clear, uint8_t *out, const uint8_t *tag) {
+    (void)key;
+    return *aes && crypto_aead_aes256gcm_decrypt_detached_afternm(out, NULL, in + clear, len - clear, tag, in, clear, nonce, *aes) == 0;
+}
+#endif
 
 void *bloodycord_opus_encoder(int32_t bitrate) {
     int error = OPUS_OK;
@@ -61,8 +126,17 @@ struct seal {
     int mode;
     uint32_t counter;
     uint8_t key[32];
-    EVP_CIPHER_CTX *aes;
+    aes_t aes;
 };
+
+/* Whether this computer can use the faster mode. */
+int32_t bloodycord_seal_fast(void) {
+#ifdef __linux__
+    return 1;
+#else
+    return sodium_init() >= 0 && crypto_aead_aes256gcm_is_available();
+#endif
+}
 
 void *bloodycord_seal_new(int32_t mode, const uint8_t *key, size_t len) {
     if (len != 32 || (mode != MODE_AES && mode != MODE_XCHACHA) || sodium_init() < 0) return NULL;
@@ -70,10 +144,10 @@ void *bloodycord_seal_new(int32_t mode, const uint8_t *key, size_t len) {
     if (!seal) return NULL;
     seal->mode = mode;
     memcpy(seal->key, key, 32);
-    seal->aes = EVP_CIPHER_CTX_new();
-    if (!seal->aes || RAND_bytes((unsigned char *)&seal->counter, sizeof seal->counter) != 1) {
-        EVP_CIPHER_CTX_free(seal->aes);
-        OPENSSL_cleanse(seal, sizeof *seal);
+    randombytes_buf(&seal->counter, sizeof seal->counter);
+    if (!aes_start(&seal->aes, key) || (mode == MODE_AES && !seal->aes)) {
+        aes_end(&seal->aes);
+        sodium_memzero(seal, sizeof *seal);
         free(seal);
         return NULL;
     }
@@ -82,8 +156,8 @@ void *bloodycord_seal_new(int32_t mode, const uint8_t *key, size_t len) {
 
 void bloodycord_seal_free(void *handle) {
     struct seal *seal = handle;
-    EVP_CIPHER_CTX_free(seal->aes);
-    OPENSSL_cleanse(seal, sizeof *seal);
+    aes_end(&seal->aes);
+    sodium_memzero(seal, sizeof *seal);
     free(seal);
 }
 
@@ -102,14 +176,7 @@ int32_t bloodycord_seal_packet(void *handle, const uint8_t *in, size_t len, size
     put_counter(nonce, seal->counter++);
     memcpy(out, in, clear);
     if (seal->mode == MODE_AES) {
-        int n = 0, tail = 0;
-        int good = EVP_EncryptInit_ex(seal->aes, EVP_aes_256_gcm(), NULL, seal->key, nonce) > 0 &&
-                   EVP_EncryptUpdate(seal->aes, NULL, &n, in, (int)clear) > 0 &&
-                   EVP_EncryptUpdate(seal->aes, out + clear, &n, in + clear, (int)(len - clear)) > 0 &&
-                   EVP_EncryptFinal_ex(seal->aes, out + clear + n, &tail) > 0 &&
-                   EVP_CIPHER_CTX_ctrl(seal->aes, EVP_CTRL_GCM_GET_TAG, SEAL_TAG, out + len) > 0;
-        ERR_clear_error();
-        if (!good) return -1;
+        if (!aes_seal(&seal->aes, seal->key, nonce, in, len, clear, out + clear, out + len)) return -1;
     } else if (crypto_aead_xchacha20poly1305_ietf_encrypt_detached(out + clear, out + len, NULL, in + clear, len - clear,
                                                                    in, clear, NULL, nonce, seal->key) != 0) {
         return -1;
@@ -128,17 +195,8 @@ int32_t bloodycord_seal_open(void *handle, const uint8_t *in, size_t len, size_t
     memcpy(nonce, in + plain + SEAL_TAG, SEAL_COUNTER);
     memcpy(out, in, clear);
     if (seal->mode == MODE_AES) {
-        int n = 0, tail = 0;
-        uint8_t tag[SEAL_TAG];
-        memcpy(tag, in + plain, SEAL_TAG);
-        int good = EVP_DecryptInit_ex(seal->aes, EVP_aes_256_gcm(), NULL, seal->key, nonce) > 0 &&
-                   EVP_DecryptUpdate(seal->aes, NULL, &n, in, (int)clear) > 0 &&
-                   EVP_DecryptUpdate(seal->aes, out + clear, &n, in + clear, (int)(plain - clear)) > 0 &&
-                   EVP_CIPHER_CTX_ctrl(seal->aes, EVP_CTRL_GCM_SET_TAG, SEAL_TAG, tag) > 0 &&
-                   EVP_DecryptFinal_ex(seal->aes, out + clear + n, &tail) > 0;
-        ERR_clear_error();
-        if (!good) {
-            OPENSSL_cleanse(out, plain);
+        if (!aes_open(&seal->aes, seal->key, nonce, in, plain, clear, out + clear, in + plain)) {
+            sodium_memzero(out, plain);
             return -1;
         }
     } else if (crypto_aead_xchacha20poly1305_ietf_decrypt_detached(out + clear, NULL, in + clear, plain - clear, in + plain,
@@ -156,6 +214,7 @@ int32_t bloodycord_opus_encode(void *e, const int16_t *pcm, size_t n, uint8_t *o
 void *bloodycord_opus_decoder(void) { return NULL; }
 void bloodycord_opus_decoder_free(void *decoder) { (void)decoder; }
 int32_t bloodycord_opus_decode(void *d, const uint8_t *in, size_t n, int16_t *pcm, size_t cap, int32_t fec) { (void)d; (void)in; (void)n; (void)pcm; (void)cap; (void)fec; return -1; }
+int32_t bloodycord_seal_fast(void) { return 0; }
 void *bloodycord_seal_new(int32_t mode, const uint8_t *key, size_t len) { (void)mode; (void)key; (void)len; return NULL; }
 void bloodycord_seal_free(void *seal) { (void)seal; }
 int32_t bloodycord_seal_packet(void *s, const uint8_t *in, size_t n, size_t clear, uint8_t *out, size_t cap) { (void)s; (void)in; (void)n; (void)clear; (void)out; (void)cap; return -1; }

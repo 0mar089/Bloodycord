@@ -83,7 +83,7 @@ struct device { int output; char name[256], label[256]; };
 /* What both ways of reaching the devices share. */
 struct common {
     lock_t lock;                      /* Of the queues and everything about their lengths. */
-    struct ring heard, playing, far;
+    struct ring heard, playing, played_back;
     size_t chunk, recent, spare;      /* The most the speakers ask for at once, and what running dry added. */
     unsigned asked, calm;
     int primed;                       /* Enough waits to play. */
@@ -100,7 +100,7 @@ static void common_start(struct common *c) {
     lock_init(&c->lock);
     c->heard = (struct ring){c->heard_data, HEARD_MOST, 0, 0};
     c->playing = (struct ring){c->play_data, PLAY_MOST, 0, 0};
-    c->far = (struct ring){c->far_data, FAR_MOST, 0, 0};
+    c->played_back = (struct ring){c->far_data, FAR_MOST, 0, 0};
     c->volume_in = c->volume_out = 1.0f;
 }
 
@@ -180,7 +180,7 @@ static void playing_go(struct common *c, int16_t *out, size_t count) {
     if (c->clean & CLEAN_ECHO) {
         for (size_t i = 0; i + 1 < count; i += 2) {
             int16_t both = (int16_t)(((int)out[i] + out[i + 1]) / 2);
-            push(&c->far, &both, 1);
+            push(&c->played_back, &both, 1);
         }
     }
     lock_give(&c->lock);
@@ -190,7 +190,7 @@ static void queue_reset(struct common *c, int output) {
     lock_take(&c->lock);
     clear(output ? &c->playing : &c->heard);
     if (output) { c->primed = 0; c->asked = 0; c->chunk = c->recent = 0; c->spare = 0; c->calm = 0; }
-    clear(&c->far);
+    clear(&c->played_back);
     c->following = 0;
     lock_give(&c->lock);
 }
@@ -223,7 +223,7 @@ static void build(struct common *c, int clean) {
 
 /* Takes 20 ms of the microphone and cleans them. 1 when they were all there. */
 static int32_t heard_take(struct common *c, int16_t *out, size_t count) {
-    int16_t far[CHANNEL] = {0}, near[CHANNEL], clean[CHANNEL];
+    int16_t loud[CHANNEL] = {0}, mine[CHANNEL], clean[CHANNEL];
     if (count != FRAME) return 0;
     lock_take(&c->lock);
     int full = c->heard.len >= count;
@@ -233,24 +233,24 @@ static int32_t heard_take(struct common *c, int16_t *out, size_t count) {
         pull(&c->heard, out, count);
         if (wanted & CLEAN_ECHO) {
             /* One frame of what played goes with each frame heard, so that the distance between both stays. */
-            if (c->following ? c->far.len > CHANNEL * 6 : c->far.len >= CHANNEL * 2) {
+            if (c->following ? c->played_back.len > CHANNEL * 6 : c->played_back.len >= CHANNEL * 2) {
                 /* Older sound would come after its own echo. */
-                size_t old = c->far.len - CHANNEL * 2;
-                c->far.at = (c->far.at + old) % c->far.cap;
-                c->far.len -= old;
+                size_t old = c->played_back.len - CHANNEL * 2;
+                c->played_back.at = (c->played_back.at + old) % c->played_back.cap;
+                c->played_back.len -= old;
                 c->following = 1;
             }
-            if (c->following && c->far.len < CHANNEL) c->following = 0;
-            if (c->following) pull(&c->far, far, CHANNEL);
+            if (c->following && c->played_back.len < CHANNEL) c->following = 0;
+            if (c->following) pull(&c->played_back, loud, CHANNEL);
         }
     }
     lock_give(&c->lock);
     if (!full) return 0;
     if (wanted != c->built) build(c, wanted);
     if (c->tidy) {
-        for (size_t i = 0; i < CHANNEL; i++) near[i] = (int16_t)(((int)out[i * 2] + out[i * 2 + 1]) / 2);
-        if (c->echo) speex_echo_cancellation(c->echo, near, far, clean);
-        else memcpy(clean, near, sizeof clean);
+        for (size_t i = 0; i < CHANNEL; i++) mine[i] = (int16_t)(((int)out[i * 2] + out[i * 2 + 1]) / 2);
+        if (c->echo) speex_echo_cancellation(c->echo, mine, loud, clean);
+        else memcpy(clean, mine, sizeof clean);
         speex_preprocess_run(c->tidy, clean);
         for (size_t i = 0; i < CHANNEL; i++) out[i * 2] = out[i * 2 + 1] = clean[i];
     }
@@ -313,7 +313,7 @@ uint32_t bloodycord_audio_dry(void *handle) {
 void bloodycord_audio_tune(void *handle, int32_t clean, int32_t in_percent, int32_t out_percent) {
     struct common *c = handle;
     lock_take(&c->lock);
-    if ((clean ^ c->clean) & CLEAN_ECHO) { clear(&c->far); c->following = 0; }
+    if ((clean ^ c->clean) & CLEAN_ECHO) { clear(&c->played_back); c->following = 0; }
     c->clean = clean;
     c->volume_in = (float)in_percent / 100.0f;
     c->volume_out = (float)out_percent / 100.0f;

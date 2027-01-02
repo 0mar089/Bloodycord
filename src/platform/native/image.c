@@ -14,7 +14,7 @@ struct picture { uint32_t w, h; uint8_t *rgba; };
 
 static bool fits(uint32_t w, uint32_t h) { return w > 0 && h > 0 && w <= MAX_SIDE && h <= MAX_SIDE && (uint64_t)w * h <= MAX_PIXELS; }
 
-#ifdef __linux__
+#if defined(__linux__) || defined(_WIN32) || defined(__APPLE__)
 #include <jpeglib.h>
 #include <png.h>
 #include <webp/decode.h>

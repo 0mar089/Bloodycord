@@ -353,7 +353,7 @@ fn enter(a: bloodycord.voice.Assignment, mut ws: http.WsConn, mut l: Link, mut s
     }
     let .Some((ssrc, ip, port, modes)) = ready else { fail End.Closed(0) }
     l.ssrc = ssrc
-    let .Some(mode) = bloodycord.voice.choose_mode(modes) else { fail End.Failed("The voice server has no encryption that Bloodycord knows.") }
+    let .Some(mode) = bloodycord.voice.choose_mode(modes, bloodycord.voice_native.Native.seal_fast() != 0) else { fail End.Failed("The voice server has no encryption that Bloodycord knows.") }
     let server = std.sys.IpAddr.parse(ip) catch { _ => fail End.Failed("The voice server sent no address.") }
     let socket = std.sys.dial_udp(std.sys.SocketAddr.from_ip(server, port)) catch { _ => fail End.Failed("Couldn't open a connection for the sound.") }
     if std.mem.replace(mut l.udp, .Some(socket)) is .Some(before) { std.sys.Net.close_quiet(move before) }
