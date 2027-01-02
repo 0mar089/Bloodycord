@@ -1,6 +1,6 @@
 # Llamadas de voz
 
-Canales de voz de servidor y llamadas privadas de dos personas, con audio en los dos sentidos. Solo en Linux.
+Canales de voz de servidor y llamadas privadas de dos personas, con audio en los dos sentidos. En Linux, y sin probar con una ventana real en [Windows y macOS](#windows-y-macos).
 
 **Estado:** en una llamada privada real dos personas se oyeron, con sonido mejorable y con el borde verde siempre en quien llamaba. Lo que se corrigió después solo está probado contra un servidor de voz local, con la biblioteca de cifrado de Discord y sonido sintético. Falta repetir la llamada real y probar un canal de servidor.
 
@@ -48,6 +48,22 @@ Los sonidos propios (silenciar, ensordecer, entrar, salir y los dos tonos de lla
 - Una caída se reanuda o se vuelve a conectar, con tres intentos. Un rechazo no se reintenta. Expulsión, canal borrado y sesión iniciada en otro sitio terminan la llamada con su motivo.
 - Una llamada privada se cuelga sola tras tres minutos sin nadie más.
 - Cerrar sesión, cambiar de cuenta y cerrar la app terminan la llamada.
+
+## Windows y macOS
+
+La lógica es la misma. Cambian las bibliotecas del sistema:
+
+| Parte | Linux | Windows | macOS |
+|---|---|---|---|
+| Micrófono y altavoces | PulseAudio o PipeWire | WASAPI, con miniaudio | Core Audio, con miniaudio |
+| AES-256-GCM | OpenSSL | libsodium, si el procesador tiene las instrucciones; si no, XChaCha20 | Igual que en Windows |
+| Clave del inicio de sesión | OpenSSL | CNG | Security |
+| Token guardado | `secret-tool` | Administrador de credenciales | Llavero |
+| libdave | `scripts/build-libdave.sh` | La compilación oficial de Discord, con su hash fijado | Igual que en Windows |
+
+@@CHECKED@@
+
+En macOS, el sistema pide permiso para el micrófono al programa desde el que se abre Bloodycord, por ejemplo la terminal.
 
 ## Limitaciones
 

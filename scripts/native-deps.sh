@@ -11,7 +11,7 @@ rm -rf native-deps
 mkdir -p native-deps/include native-deps/lib
 for one in "${formulas[@]}"; do
     from=$(brew --prefix "$one")
-    cp -R "$from/include/." native-deps/include/
+    cp -RL "$from/include/." native-deps/include/
     # The static ones, so that the program runs on a Mac without Homebrew.
     cp "$from"/lib/*.a native-deps/lib/
 done

@@ -2,7 +2,8 @@ namespace bloodycord.browser
 
 /// Opens a page in the person's default browser, which keeps running after Bloodycord closes.
 pub fn open(url: str) -> bool needs { std.sys.Process } {
-    let cmd = std.sys.command("xdg-open")
+    let cmd = std.sys.command(if std.os.windows() { "rundll32" } else if std.os.macos() { "open" } else { "xdg-open" })
+    if std.os.windows() { std.sys.arg(mut cmd, "url.dll,FileProtocolHandler") }
     std.sys.arg(mut cmd, url)
     launch(cmd)
 }

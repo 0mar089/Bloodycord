@@ -89,10 +89,10 @@ Blood's `ui` package provides native backends for Linux, macOS and Windows.
 | System | Builds and passes the tests | Window | Sign in to Discord |
 |---|---|---|---|
 | **Linux x86-64** | ✅ On every change (CI) | ✅ Tested on Ubuntu 24.04 | ✅ With a QR code |
-| **Windows 10/11 x86-64** | ✅ On every change (CI) | ⚠️ Not tested | ❌ Not available |
-| **macOS** | ⚠️ Not checked: its CI job is manual | ⚠️ Not tested | ❌ Not available |
+| **Windows 10/11 x86-64** | ✅ On every change (CI) | ⚠️ Not tested | ⚠️ With a QR code, not tested |
+| **macOS** | ⚠️ Not checked: its CI job is manual | ⚠️ Not tested | ⚠️ With a QR code, not tested |
 
-On Windows and macOS only the offline demo can be used, and nobody has confirmed yet how the window looks.
+On Windows and macOS the code to sign in and to call is there, but nobody has opened the window on them yet. What was checked on each system is in [Voice calls](docs/VOZ.md#windows-y-macos) (Spanish).
 
 **Linux distributions**
 
@@ -113,8 +113,8 @@ The macOS workflow is available through GitHub Actions → **Run workflow**. Lin
 | System | To build | To use |
 |---|---|---|
 | Linux x86-64 | Blood 0.0.28, clang 19 or newer, `wgpu-native v29` and the libraries in [Build from source](#build-from-source) | glibc 2.38 or later and a graphics driver with Vulkan. To stay signed in, `secret-tool` and a keyring such as GNOME Keyring or KWallet |
-| Windows 10/11 x86-64 | Blood 0.0.28, Clang, lld-link, MSVC Build Tools and Windows SDK | Not checked |
-| macOS | Blood 0.0.28 and Xcode Command Line Tools 16.3+ | Not checked |
+| Windows 10/11 x86-64 | Blood 0.0.28, Clang, lld-link, MSVC Build Tools, Windows SDK and [vcpkg](https://vcpkg.io) | Not checked |
+| macOS | Blood 0.0.28 and Xcode Command Line Tools 16.3+, with [Homebrew](https://brew.sh) | Not checked |
 
 ### See the demo without an account
 
@@ -156,7 +156,9 @@ On Windows PowerShell:
 .\bloodycord.exe
 ```
 
-Choose **Continue offline** for the demo, or **Show QR code** on Linux. Sign-in requires OpenSSL 3 for the QR session key. Persistent sessions need `secret-tool` and a Secret Service keyring; otherwise the session lasts until the app closes.
+The first time, both scripts build the missing libraries with vcpkg and download `libdave.dll`, which has to stay beside the program. On macOS `./scripts/native-deps.sh` does it, before `./scripts/build.sh`; then copy `native-deps/bin/libdave.dylib` beside the program.
+
+Choose **Continue offline** for the demo, or **Show QR code** to sign in. On Linux, sign-in requires OpenSSL 3, and persistent sessions need `secret-tool` and a Secret Service keyring. Windows uses its Credential Manager and macOS its Keychain. Without a keyring the session lasts until the app closes.
 
 The first build downloads AWS-LC from `anoma.ly` and checks its SHA-256. The Linux build also needs clang 19 or newer, `libssl-dev`, `libharfbuzz-dev`, `libpng-dev`, `libjpeg-dev`, `libwebp-dev`, `libavformat-dev`, `libopus-dev`, `libsodium-dev`, `libspeexdsp-dev`, `libpulse-dev` and `libavcodec-dev`. Lottie stickers move when `librlottie0-1` is installed.
 

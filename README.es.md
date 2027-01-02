@@ -89,10 +89,10 @@ El paquete `ui` de Blood ofrece backends nativos para Linux, macOS y Windows.
 | Sistema | Compila y pasa las pruebas | Ventana | Entrar en Discord |
 |---|---|---|---|
 | **Linux x86-64** | ✅ En cada cambio (CI) | ✅ Probada en Ubuntu 24.04 | ✅ Con código QR |
-| **Windows 10/11 x86-64** | ✅ En cada cambio (CI) | ⚠️ Sin probar | ❌ No disponible |
-| **macOS** | ⚠️ Sin comprobar: la prueba de CI es manual | ⚠️ Sin probar | ❌ No disponible |
+| **Windows 10/11 x86-64** | ✅ En cada cambio (CI) | ⚠️ Sin probar | ⚠️ Con código QR, sin probar |
+| **macOS** | ⚠️ Sin comprobar: la prueba de CI es manual | ⚠️ Sin probar | ⚠️ Con código QR, sin probar |
 
-En Windows y macOS solo se puede usar la demo sin conexión, y nadie ha confirmado todavía cómo se ve la ventana.
+En Windows y macOS el código para entrar y para las llamadas está hecho, pero nadie ha abierto todavía la ventana ahí. Lo comprobado en cada sistema está en [Llamadas de voz](docs/VOZ.md#windows-y-macos).
 
 **Distribuciones de Linux**
 
@@ -113,8 +113,8 @@ El workflow de macOS se puede lanzar desde GitHub Actions → **Run workflow**. 
 | Sistema | Para compilar | Para usarlo |
 |---|---|---|
 | Linux x86-64 | Blood 0.0.28, clang 19 o posterior, `wgpu-native v29` y las bibliotecas de [Compilar desde el código](#compilar-desde-el-código) | glibc 2.38 o posterior y un controlador gráfico con Vulkan. Para conservar la sesión, `secret-tool` y un llavero como GNOME Keyring o KWallet |
-| Windows 10/11 x86-64 | Blood 0.0.28, Clang, lld-link, MSVC Build Tools y Windows SDK | Sin comprobar |
-| macOS | Blood 0.0.28 y Xcode Command Line Tools 16.3+ | Sin comprobar |
+| Windows 10/11 x86-64 | Blood 0.0.28, Clang, lld-link, MSVC Build Tools, Windows SDK y [vcpkg](https://vcpkg.io) | Sin comprobar |
+| macOS | Blood 0.0.28 y Xcode Command Line Tools 16.3+, con [Homebrew](https://brew.sh) | Sin comprobar |
 
 ### Ver la demo sin cuenta
 
@@ -156,7 +156,9 @@ En Windows PowerShell:
 .\bloodycord.exe
 ```
 
-Pulsa **Continue offline** para la demo o **Show QR code** en Linux. El login requiere OpenSSL 3 para la clave de la sesión QR. Para conservar sesiones necesitas `secret-tool` y un llavero Secret Service; sin él, la sesión dura hasta cerrar la app.
+La primera vez, los dos scripts compilan con vcpkg las bibliotecas que faltan y descargan `libdave.dll`, que tiene que quedar junto al programa. En macOS lo hace `./scripts/native-deps.sh`, antes de `./scripts/build.sh`; después copia `native-deps/bin/libdave.dylib` junto al programa.
+
+Pulsa **Continue offline** para la demo o **Show QR code** para entrar. En Linux, el login requiere OpenSSL 3 y, para conservar sesiones, `secret-tool` y un llavero Secret Service. Windows usa su Administrador de credenciales y macOS su llavero. Sin llavero, la sesión dura hasta cerrar la app.
 
 La primera compilación descarga AWS-LC de `anoma.ly` y comprueba su SHA-256. El build de Linux también necesita clang 19 o posterior, `libssl-dev`, `libharfbuzz-dev`, `libpng-dev`, `libjpeg-dev`, `libwebp-dev`, `libavformat-dev`, `libopus-dev`, `libsodium-dev`, `libspeexdsp-dev`, `libpulse-dev` y `libavcodec-dev`. Los stickers Lottie se mueven si está instalado `librlottie0-1`.
 
