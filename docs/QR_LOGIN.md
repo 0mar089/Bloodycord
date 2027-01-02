@@ -1,6 +1,6 @@
 # QR sign-in
 
-Bloodycord signs in with Discord's remote-auth protocol v2. A phone that already uses the account scans a QR code and approves the session. It works on Linux only, because the keyring and the QR session key are only built and tested there.
+Bloodycord signs in with Discord's remote-auth protocol v2. A phone that already uses the account scans a QR code and approves the session. On Windows and macOS the key and the keyring have their own code, which has never signed in to Discord.
 
 **Risk:** Discord does not allow unofficial clients or automated use of user accounts, and it can suspend the account. Any account used here can be lost, a secondary one included.
 

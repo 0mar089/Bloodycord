@@ -1,5 +1,6 @@
-/// Keeps the session tokens in the desktop keyring through libsecret's `secret-tool`, one entry for each account.
-/// A token travels over a pipe, never as a command argument, and has no file fallback.
+/// Keeps the session tokens in the system's keyring, one entry for each account: libsecret's `secret-tool` on Linux,
+/// where a token travels over a pipe and never as a command argument, and Windows' Credential Manager and macOS'
+/// Keychain through `secrets.c`. There is no file fallback.
 namespace bloodycord.keyring
 
 @derive(Copy, Eq, Show)
@@ -22,24 +23,36 @@ fn tool(verb: str, extra: Vec<str>, account: i64) -> std.sys.Command {
     cmd
 }
 
-pub fn save(account: i64, token: str) needs { std.sys.Process } fails { KeyringError } {
-    if !std.os.linux() { fail .Unavailable }
+pub fn save(account: i64, token: str) needs { std.sys.Process, bloodycord.rsa.Native } fails { KeyringError } {
+    if !std.os.linux() {
+        let data = std.bytes.of_str(token)
+        let status = bloodycord.rsa.Native.secret_save(account, data.slice(0, data.len()))
+        for i in 0..data.len() { data[i] = 0 }
+        if status != 0 { fail .Unavailable }
+        return
+    }
     let child = std.sys.spawn_io(tool("store", ["--label=Bloodycord session"], account), std.sys.SpawnOptions.piped()) catch { _ => fail .Unavailable }
     let wrote = try { child.write_all(token)?; true } catch { _ => false }
     let exit = child.close_exit() catch { _ => fail .Unavailable }
     if !wrote || exit != (std.sys.Exit.Code { code: 0 }) { fail .Unavailable }
 }
 
-pub fn load(account: i64) -> Option<str> needs { std.sys.Process } {
-    if !std.os.linux() { return .None }
+pub fn load(account: i64) -> Option<str> needs { std.sys.Process, bloodycord.rsa.Native } {
+    if !std.os.linux() {
+        let room: Vec<u8> = Vec.filled(2_560, 0)
+        let count = bloodycord.rsa.Native.secret_load(account, mut room.slice_mut(0, 2_560))
+        let found: Option<str> = if count > 0 { .Some(std.text.from_utf8_lossy(room.slice(0, count.to_u64()))) } else { .None }
+        for i in 0..room.len() { room[i] = 0 }
+        return found
+    }
     let out = std.sys.Process.run(tool("lookup", [], account)) catch { _ => return .None }
     let token = out.stdout.trim()
     if token.is_empty() { .None } else { .Some(token) }
 }
 
 /// Returns false when the entry is still there.
-pub fn clear(account: i64) -> bool needs { std.sys.Process } {
-    if !std.os.linux() { return true }
+pub fn clear(account: i64) -> bool needs { std.sys.Process, bloodycord.rsa.Native } {
+    if !std.os.linux() { return bloodycord.rsa.Native.secret_clear(account) == 0 }
     // `clear` also exits with 1 when nothing was stored.
     let _: Option<std.sys.Output> = try std.sys.Process.run(tool("clear", [], account))
     let .Some(left) = load(account) else { return true }

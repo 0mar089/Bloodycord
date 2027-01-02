@@ -151,12 +151,12 @@ pub fn work(commands: std.sync.Channel<Command>, notices: std.sync.Channel<Notic
     }
 }
 
-fn forget(id: i64, notices: std.sync.Channel<Notice>) needs { std.sys.Process } {
+fn forget(id: i64, notices: std.sync.Channel<Notice>) needs { std.sys.Process, bloodycord.rsa.Native } {
     if !bloodycord.keyring.clear(id) { tell(notices, .StillSaved(id)) }
 }
 
 /// Takes the saved session of another account. Without one, the account before stays. Returns false when the app closes.
-fn switch_to(mut token: Option<str>, mut held: i64, id: i64, commands: std.sync.Channel<Command>, notices: std.sync.Channel<Notice>) -> bool needs { std.sys.Process } {
+fn switch_to(mut token: Option<str>, mut held: i64, id: i64, commands: std.sync.Channel<Command>, notices: std.sync.Channel<Notice>) -> bool needs { std.sys.Process, bloodycord.rsa.Native } {
     let .Some(next) = bloodycord.keyring.load(id) else {
         tell(notices, .NoSession(id))
         return true
@@ -292,7 +292,7 @@ fn stay_online(token: str, mut held: i64, commands: std.sync.Channel<Command>, n
 }
 
 fn keep_online(token: str, mut held: i64, commands: std.sync.Channel<Command>, notices: std.sync.Channel<Notice>, uploads: std.sync.Channel<Heavy>, link: Linking, mut wire: Wire, orders: std.sync.Channel<bloodycord.calls.Order>, at: bloodycord.tls_ws.Endpoints) -> Next
-    needs { std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, std.sys.Process, http.HostLookup, http.Client, tls.Tls, std.tasks.Tasks } {
+    needs { std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, std.sys.Process, http.HostLookup, http.Client, tls.Tls, std.tasks.Tasks, bloodycord.rsa.Native } {
     let delay: u64 = 1
     loop {
         let started = std.sys.Clock.now()
@@ -333,7 +333,7 @@ fn keep_online(token: str, mut held: i64, commands: std.sync.Channel<Command>, n
 }
 
 fn connected(token: str, mut held: i64, commands: std.sync.Channel<Command>, notices: std.sync.Channel<Notice>, uploads: std.sync.Channel<Heavy>, link: Linking, mut wire: Wire, orders: std.sync.Channel<bloodycord.calls.Order>, at: bloodycord.tls_ws.Endpoints) -> Ending
-    needs { std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, std.sys.Process, http.HostLookup, http.Client, tls.Tls } {
+    needs { std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, std.sys.Process, http.HostLookup, http.Client, tls.Tls, bloodycord.rsa.Native } {
     let conn = bloodycord.tls_ws.open(at.gateway, at.loopback) catch { http.WsConnError.Protocol(_) | http.WsConnError.Transport(_) => return .Dropped }
     let ending = converse(token, mut held, mut conn, commands, notices, uploads, link, mut wire, orders, at)
     // The others see it at once instead of when Discord notices.
@@ -396,7 +396,7 @@ fn change_own(token: str, mut shown: Shown, notices: std.sync.Channel<Notice>, a
 }
 
 fn converse(token: str, mut held: i64, mut conn: http.WsConn, commands: std.sync.Channel<Command>, notices: std.sync.Channel<Notice>, uploads: std.sync.Channel<Heavy>, link: Linking, mut wire: Wire, orders: std.sync.Channel<bloodycord.calls.Order>, at: bloodycord.tls_ws.Endpoints) -> Ending
-    needs { std.sys.Fs, std.sys.Process, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, http.Client, tls.Tls } {
+    needs { std.sys.Fs, std.sys.Process, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, http.Client, tls.Tls, bloodycord.rsa.Native } {
     let sequence: Option<u64> = .None
     let every: u64 = 41_250_000_000
     let beat = std.sys.Clock.now() + every

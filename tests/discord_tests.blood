@@ -73,7 +73,6 @@ test "QR sign-in steps decode and the nonce proof is a hash" {
     assert bloodycord.qr_login.parse(r#"{"op":"pending_login","ticket":"t"}"#)? is .Approved("t")
     assert bloodycord.qr_login.scanned("1:0:0:mara:x") == (bloodycord.session.Who { id: 1, name: "mara:x" })
     assert bloodycord.qr_login.scanned("1:0:abc:mara").avatar == "avatars/1/abc"
-    if !std.os.linux() { return }
     provide { bloodycord.rsa.Native } {
         assert bloodycord.qr_login.proof(b"abc")? == "ungWv48Bz-pBQUDeXa4iI7ADYaOWF3qctBD_YfIAFa0"
     }
