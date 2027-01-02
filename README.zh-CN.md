@@ -89,10 +89,10 @@ Blood 的 `ui` 包为 Linux、macOS 和 Windows 提供原生后端。
 | 系统 | 构建并通过测试 | 窗口 | 登录 Discord |
 |---|---|---|---|
 | **Linux x86-64** | ✅ 每次改动都检查（CI） | ✅ 已在 Ubuntu 24.04 上测试 | ✅ 使用二维码 |
-| **Windows 10/11 x86-64** | ✅ 每次改动都检查（CI） | ⚠️ 未测试 | ❌ 不可用 |
-| **macOS** | ⚠️ 未检查：CI 任务需手动运行 | ⚠️ 未测试 | ❌ 不可用 |
+| **Windows 10/11 x86-64** | ✅ 每次改动都检查（CI） | ⚠️ 未测试 | ⚠️ 使用二维码，未测试 |
+| **macOS** | ⚠️ 未检查：CI 任务需手动运行 | ⚠️ 未测试 | ⚠️ 使用二维码，未测试 |
 
-在 Windows 和 macOS 上只能使用离线演示，窗口的实际显示效果尚未有人确认。
+Windows 和 macOS 上的登录和通话代码已经完成，但还没有人在这两个系统上打开过窗口。各系统已检查的内容见[语音通话](docs/VOZ.md#windows-y-macos)（西班牙语）。
 
 **Linux 发行版**
 
@@ -113,8 +113,8 @@ macOS workflow 可以在 GitHub Actions → **Run workflow** 中手动运行。L
 | 系统 | 构建所需 | 使用所需 |
 |---|---|---|
 | Linux x86-64 | Blood 0.0.28、clang 19 或更高版本、`wgpu-native v29`，以及[从源代码构建](#从源代码构建)中列出的库 | glibc 2.38 或更高版本，以及支持 Vulkan 的显卡驱动。若要保持登录，还需要 `secret-tool` 和密钥环（如 GNOME Keyring 或 KWallet） |
-| Windows 10/11 x86-64 | Blood 0.0.28、Clang、lld-link、MSVC Build Tools 和 Windows SDK | 未检查 |
-| macOS | Blood 0.0.28 和 Xcode Command Line Tools 16.3+ | 未检查 |
+| Windows 10/11 x86-64 | Blood 0.0.28、Clang、lld-link、MSVC Build Tools、Windows SDK 和 [vcpkg](https://vcpkg.io) | 未检查 |
+| macOS | Blood 0.0.28 、Xcode Command Line Tools 16.3+ 和 [Homebrew](https://brew.sh) | 未检查 |
 
 ### 无需账号查看演示
 
@@ -156,9 +156,11 @@ Windows PowerShell：
 .\bloodycord.exe
 ```
 
-选择 **Continue offline** 打开本地演示，或在 Linux 上选择 **Show QR code**。登录需要 OpenSSL 3 来处理 QR 会话密钥。保存会话还需要 `secret-tool` 和运行中的 Secret Service 密钥环；否则会话仅持续到应用关闭。
+首次运行时，两个脚本会用 vcpkg 编译缺少的库，并下载必须与程序放在一起的 `libdave.dll`。在 macOS 上先运行 `./scripts/native-deps.sh`，再运行 `./scripts/build.sh`，然后把 `native-deps/bin/libdave.dylib` 复制到程序旁边。
 
-首次构建会从 `anoma.ly` 下载 AWS-LC 并校验其 SHA-256。Linux 构建还需要 clang 19 或更高版本、`libssl-dev`、`libharfbuzz-dev`、`libpng-dev`、`libjpeg-dev`、`libwebp-dev`、`libavformat-dev`、`libopus-dev`、`libsodium-dev`, `libspeexdsp-dev`、`libpulse-dev` 和 `libavcodec-dev`。安装 `librlottie0-1` 后可播放 Lottie 贴纸。
+选择 **Continue offline** 打开本地演示，或选择 **Show QR code** 登录。在 Linux 上，登录需要 OpenSSL 3，保存会话还需要 `secret-tool` 和运行中的 Secret Service 密钥环。Windows 使用凭据管理器，macOS 使用钥匙串。没有密钥环时，会话仅持续到应用关闭。
+
+首次构建会从 `anoma.ly` 下载 AWS-LC 并校验其 SHA-256。Linux 构建还需要 clang 19 或更高版本、`libssl-dev`、`libharfbuzz-dev`、`libpng-dev`、`libjpeg-dev`、`libwebp-dev`、`libavformat-dev`、`libopus-dev`、`libsodium-dev`、`libspeexdsp-dev`、`libpulse-dev` 和 `libavcodec-dev`。安装 `librlottie0-1` 后可播放 Lottie 贴纸。
 
 ### Debian 和 Ubuntu 软件包
 

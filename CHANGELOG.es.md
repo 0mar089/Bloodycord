@@ -19,6 +19,7 @@
 - El borde verde ya no se queda en tu cuenta por un ventilador o por la voz del otro en los altavoces. El micrófono aprende cómo suena la habitación.
 - Supresión de ruido, cancelación de eco, ganancia automática y los dos volúmenes, en Ajustes, Voz. Sin auriculares puede quedar algo de eco.
 - Sonidos suaves, hechos por el programa, al silenciar, ensordecer, entrar y salir de una llamada, y para las llamadas entrantes y salientes. En Ajustes, Sonidos hay un interruptor y un volumen.
+- El código de las llamadas y del inicio de sesión ya existe para Windows y macOS: micrófono, altavoces, cifrado y el llavero del sistema. Compila y pasa las pruebas en las máquinas de GitHub, pero nadie ha abierto ahí la ventana, ni ha entrado, ni ha llamado. `scripts/native-deps.ps1` y `scripts/native-deps.sh` consiguen las bibliotecas.
 
 **Mensajes**
 

@@ -3,7 +3,7 @@
 ## Token de sesión
 
 - Solo lo maneja el proceso de red (`src/platform/session.blood`). La interfaz recibe eventos que no lo contienen.
-- Se guarda en el llavero del sistema con `secret-tool` (libsecret), en una entrada por cuenta. Viaja por una tubería, nunca como argumento.
+- Se guarda en el llavero del sistema con `secret-tool` (libsecret), en una entrada por cuenta. Viaja por una tubería, nunca como argumento. En Windows se usa el Administrador de credenciales y en macOS el llavero.
 - Si el llavero no está disponible, la sesión dura hasta cerrar la app. No hay copia en SQLite ni en archivos.
 - **Cerrar sesión** borra el token de esa cuenta y sus datos de Discord en SQLite. Las demás cuentas no cambian. No revoca la sesión en Discord: hazlo en Ajustes > Dispositivos.
 - El token pasa por memoria normal. Se borra la copia principal, pero no se garantiza que no quede ninguna otra.
